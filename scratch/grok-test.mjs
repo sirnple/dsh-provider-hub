@@ -14,6 +14,7 @@ function b64(value) {
   return Buffer.from(JSON.stringify(value)).toString('base64url')
 }
 const ACCESS = `${b64({ alg: 'none' })}.${b64({ sub: 'user-1', email: 'grok@example.com', tier: 'supergrok' })}.sig`
+const SUBJECT_ONLY = `${b64({ alg: 'none' })}.${b64({ sub: '60c790c7-96a2-4d85-8c9c-fd8180c289f7', tier: 1 })}.sig`
 
 function sse(frames) {
   return frames.map((frame) => `event: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`).join('')
@@ -92,6 +93,7 @@ async function activate(options = {}) {
 const calls = []
 let tokenMode = 'pending'
 let stream = TEXT_STREAM
+let profileAvailable = true
 globalThis.fetch = async (url, init) => {
   const target = String(url)
   calls.push({ url: target, method: init?.method ?? 'GET', headers: init?.headers ?? {}, body: init?.body })
@@ -126,6 +128,7 @@ globalThis.fetch = async (url, init) => {
     }), { status: 200 })
   }
   if (target.includes('/user?include=subscription')) {
+    if (!profileAvailable) throw new Error('profile endpoint offline')
     return new Response(JSON.stringify({ email: 'grok@example.com', subscriptionTier: 'GrokPro' }), { status: 200 })
   }
   if (target.endsWith('/responses')) {
@@ -302,7 +305,59 @@ globalThis.fetch = async (url, init) => {
   assert.ok(balance, 'the snapshot carries the balance entry')
   assert.equal(balance.meters[0].id, 'weekly', 'the snapshot carries the weekly meter')
   host.disposers.forEach((dispose) => dispose())
-  console.log('ok 8 a fresh account is probed on the first read')
+console.log('ok 8 a fresh account is probed on the first read')
+}
+
+// ------------------------------------- 9. placeholder labels resolve the identity
+{
+  const tokens = { accessToken: ACCESS, refreshToken: 'r', expiresAt: Date.now() + 3_600_000, email: 'grok@example.com' }
+  for (const placeholder of ['Grok Build 账号', 'Grok Build account', 'GROK_BUILD_OAUTH', 'Grok Build · 60c790c7']) {
+    const host = await activate({
+      tokens,
+      providers: [{ id: 'grok-build', name: 'Grok Build', catalog: false, accounts: [{ id: 'a1', label: placeholder, ref: 'GROK_BUILD_OAUTH' }] }],
+    })
+    const snapshot = await (await host.routes.get('/api/provider-accounts-usage').fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-usage'))).json()
+    assert.equal(snapshot.accounts[0].label, 'grok@example.com', `the ${placeholder} placeholder is replaced by the signed-in email`)
+    host.disposers.forEach((dispose) => dispose())
+  }
+  const custom = await activate({ tokens })
+  const customSnapshot = await (await custom.routes.get('/api/provider-accounts-usage').fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-usage'))).json()
+  assert.equal(customSnapshot.accounts[0].label, 'Grok', 'a deliberately custom account label stays intact')
+  custom.disposers.forEach((dispose) => dispose())
+console.log('ok 9 generic Grok labels resolve to the signed-in email')
+}
+
+// -------------------------- 10. real tokens without an email claim use /user
+{
+  const host = await activate({
+    tokens: { accessToken: SUBJECT_ONLY, refreshToken: 'r', expiresAt: Date.now() + 3_600_000, userId: '60c790c7-96a2-4d85-8c9c-fd8180c289f7' },
+    providers: [{ id: 'grok-build', name: 'Grok Build', catalog: false, accounts: [{ id: 'a1', label: 'Grok Build 账号', ref: 'GROK_BUILD_OAUTH' }] }],
+  })
+  const snapshot = await (await host.routes.get('/api/provider-accounts-usage').fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-usage'))).json()
+  assert.equal(snapshot.accounts[0].label, 'grok@example.com', 'a subject-only production token resolves its email from /user')
+  const stored = JSON.parse(host.credentials.get('GROK_BUILD_OAUTH'))
+  assert.equal(stored.email, 'grok@example.com', 'the resolved email is persisted in the credential bundle')
+  const status = await (await host.routes.get('/api/provider-accounts-grok/status').fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-grok/status'))).json()
+  assert.equal(status.email, 'grok@example.com', 'the settings status reports the resolved identity')
+  host.disposers.forEach((dispose) => dispose())
+console.log('ok 10 a subject-only token resolves and persists the email from /user')
+}
+
+// ------------------- 11. an offline profile still yields a distinct subject id
+{
+  profileAvailable = false
+  const host = await activate({
+    tokens: { accessToken: SUBJECT_ONLY, refreshToken: 'r', expiresAt: Date.now() + 3_600_000, userId: '60c790c7-96a2-4d85-8c9c-fd8180c289f7' },
+    providers: [{ id: 'grok-build', name: 'Grok Build', catalog: false, accounts: [{ id: 'a1', label: 'Grok Build 账号', ref: 'GROK_BUILD_OAUTH' }] }],
+  })
+  const snapshot = await (await host.routes.get('/api/provider-accounts-usage').fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-usage'))).json()
+  assert.equal(snapshot.accounts[0].label, 'Grok Build · 60c790c7', 'the OAuth subject identifies the account while the profile endpoint is offline')
+  const status = await (await host.routes.get('/api/provider-accounts-grok/status').fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-grok/status'))).json()
+  assert.equal(status.email, undefined)
+  assert.equal(status.displayLabel, 'Grok Build · 60c790c7', 'the settings status also carries the stable account label')
+  profileAvailable = true
+  host.disposers.forEach((dispose) => dispose())
+  console.log('ok 11 an offline profile falls back to the short OAuth subject')
 }
 
 console.log('\nALL GROK CHECKS PASSED')

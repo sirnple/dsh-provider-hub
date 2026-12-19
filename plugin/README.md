@@ -55,37 +55,119 @@ routes that lose catalog metadata, reasoning levels and pricing.
 
 ## 用量与余额
 
-The usage surface lives in the **conversation header**, not in Settings: a compact pill at the
-top-right of the chat header (slot `conversation.session.header.utilities`) that opens the full
-panel in a portal — no navigation away from the conversation.
+The usage surface is a custom section of the **built-in Session panel**, not a Settings page and not
+a separate header popover. It registers on `conversation.session.panel.section` with id
+`provider-usage` and `order: 50`, so it renders directly below the built-in Environment section
+(`order: 0`) and above Change requests (`order: 100`). The host owns the panel toggle, persisted
+dock preference, narrow-window overlay fallback, Escape/outside dismissal, 300–360 px responsive
+width, rounded surface, elevation, scrolling and section collapse. Usage therefore follows the same
+show/hide and docking logic as Environment and keeps the exact same width and surface style; no
+separate header pill, dialog, portal or geometry code is involved.
 
-The collapsed pill is **purely graphical**: three stacked mini bars (one per quota window, each toned
-by its own state) and the expand caret — no percentage and no balance text, so a crowded header never
-overflows and nothing competes with the conversation title. The numbers stay available on demand: the
-pill's tooltip and accessible label carry every window, and opening it shows the full per-account
-panel. Providers without quota windows (DeepSeek) contribute no bars; their balances appear in the
-popover.
-
-The pill refreshes itself every 30 s while the chat is visible; a usage read older than five minutes
-also makes the Host probe the provider consoles again in the background, so the numbers do not go
-stale between manual refreshes.
+The section refreshes itself every 15 s while the built-in panel is visible and Chat is the active
+view, reading once on mount and on returning from a hidden document. When the panel is hidden the
+section unmounts and its timer is cleared. A usage read older than five minutes also makes the Host
+probe the provider consoles again in the background, so the numbers do not go stale between manual
+refreshes. A failed refresh keeps the last successful fields and quota meters, marks them
+`stale: true` with `lastOkAt`, and retries a failed round after `30 s` instead of waiting the full
+five minutes. The bars stay on the account row while the amber availability icon reports the
+probe problem. A first failure with no cached reading shows no meters rather than inventing zero
+bars. Raw probe exceptions remain only in the local ledger and never enter the page snapshot.
 
 All numbers come from this Host process, so they work without reading any provider dashboard HTML.
-The panel is deliberately **compressed**: one row per account, quotas as bars, usage as one line.
+The section follows the host's own type scale and rhythm: 13px primary account labels, 12px
+secondary/tertiary metadata, 6px row insets and 16px status glyphs, with no outlined chips.
+
+Each provider is its own filled card using the same `--dsw-alias-bg-module-platform` surface,
+`--dsw-radius-sm` corners and 4px list gap as the built-in Change-requests cards. The card header
+is 36px high and leads with one 16px official provider logo tile (the host's native icon box) and a
+single 13px semibold provider
+name; the technical id stays in `data-provider`, `aria-label` and the name's hover title instead of
+being repeated on screen. All 23 presets and the known catalog providers
+map to inline vector marks (OpenCode, OpenAI, Anthropic, DeepSeek, OpenRouter, Google, Groq,
+Mistral, xAI, Grok, Huawei, WorkBuddy, Z.AI, Moonshot/Kimi, Qwen, MiniMax, Cerebras, Together,
+Fireworks, NVIDIA, Hugging Face) stored in `PROVIDER_LOGOS`; the standalone client makes no logo
+requests at runtime. Icon artwork comes from [Iconify Logos](https://icon-sets.iconify.design/logos/),
+the [official Groq favicon](https://groq.com/favicon.svg), the
+[official OpenCode brand kit](https://opencode.ai/brand), and
+[theSVG WorkBuddy](https://thesvg.org/icon/workbuddy). An unknown custom provider id keeps the
+fallback: a stable two-letter mark and FNV-hashed tile hue. Multiple accounts of one provider stay
+together inside that provider's card, separated by a hairline rule when there is more than one.
 
 Each account row is:
 
-- **visibility** — the account label, a `当前` badge, and that account's prepaid chip;
-- **quota** — three inline meters (`5h` / `wk` / `mo` or the localized short tags), each a filled bar
-  toned green → amber → red with its percentage (`role="progressbar"` + `aria-valuenow`); the bar's
-  `aria-valuetext`/tooltip carries `$used / $limit` and the reset time, so the dollars do not
-  occupy a row;
-- **usage** — one line: `Today 12.3K · 12 req · 1 fail`, followed by a 14-bar sparkline of the
-  account's daily tokens; a last error stays one muted line.
+- **identity** — a `16px` native `user-outline` account glyph starts the row at the `6px` card
+  inset, directly beneath the provider logo. The account label stays at `30px` (`6px` inset +
+  `16px` icon + `8px` effective gap), aligned with the provider-name column. There is no
+  active-account dot after the label: the row always ends with its single availability icon,
+  with the provider-reported prepaid balance as plain tabular text immediately before it on the
+  right. The quota, balance-field and usage blocks use a `24px` left margin so their contents
+  stay aligned to the account label;
+- **quota** — a bounded left group of three inline meters. Each begins with an icon-only `12px`
+  decorative period glyph; no abbreviation or percentage is painted beside the bar. The 5-hour
+  glyph is the native `clock-outline`; credits use the native `gauge-outline`; the native library
+  has no calendar, so weekly uses a matching calendar with one range bar and monthly a calendar
+  with a six-dot date grid. Each meter is a filled bar
+  toned green → amber → red. Percentages are no longer painted
+  beside the bars; each bar keeps its percentage in `role="progressbar"` + `aria-valuenow`, and
+  its `aria-valuetext`/tooltip carries `$used / $limit` and the exact reset time. The right side
+  shows a rate-limited warning (red, with the window names and reset in the title) when any
+  window is exhausted; otherwise it shows a clock and the countdown to the nearest reset. If no
+  restart timestamp exists, that side stays empty rather than repeating a percent;
+- **usage** — two compact icon lines. The first line leads with the conversation's 16px
+  `database-outline` artwork (rendered at 14px) and today's total tokens (`input + output`), then
+  an up arrow with the input subtotal and a down arrow with the output subtotal. A 40px 14-bar
+  sparkline is right-aligned on this same token-usage line; its bars are each trailing day's
+  token total (`input + output`, not request counts). The second line uses the same native icon
+  family's `paper-plane-outline` for requests on the left, with a circled cross for failures
+  anchored at the right edge. The two usage
+  lines keep the same 3px vertical gap as the other account-row blocks (`.pu-row`). Their leading
+  icons occupy identical 14px boxes; the paper-plane glyph keeps the native `0 .5 15 15`
+  viewBox so its optical center lines up with the database cylinder. Numeric values are 12px
+  tabular type; the two totals
+  (tokens, requests) are semibold, supporting numbers are medium, and zero-valued metrics recede
+  to tertiary regular weight. There are no visible caption words. Every metric instead carries a
+  complete localized `aria-label`/`title` (`Total tokens today: …`, `Input tokens today: …`,
+  `Output tokens today: …`, `Requests today: …`, `Failures today: …`) and the group title keeps
+  the full localized summary. The database and paper-plane path data are copied from this Harness
+  client's `dsh-client-ui-primitives` artwork so the account panel matches the conversation.
 
-A provider that reports no ratio (DeepSeek) shows its balance fields as chips in the same row
-instead of bars. There is no summary card, no stacked bar, and no large chart — those were the bulk
-of the previous page.
+All visible countdown phrases plus every quota, `aria-label` and `title` value come from the `en`
+and `zh` dictionaries through `t()`. Period glyphs are `aria-hidden` and contain no text, so
+assistive technology reads the full localized window name (`5-hour` / `Weekly` / `Monthly` or
+`5 小时` / `每周` / `每月`) from the meter's progressbar label and tooltip.
+
+A provider that reports no ratio (DeepSeek) shows its balance fields as labelled inline values instead
+of bars. There is no summary card, no stacked bar, and no large chart — those were the bulk of the
+previous page.
+
+Providers and accounts fold independently. Each provider header is a native button with the
+Harness `chevron-down-outline` disclosure glyph (rotated right when collapsed); it controls that
+provider's account group, including the empty-account notice. Each account identity is also a
+button with its own chevron: collapsing hides that account's `.pu-rowBody` (period meters, reset
+summary, balance fields and both usage lines) while the identity row keeps the account glyph,
+label, prepaid balance and rightmost availability icon visible. Both controls expose
+`aria-expanded` and `aria-controls`, rotate the chevron through CSS, and use native buttons so
+Enter and Space work. A provider fold preserves the fold state of each account inside it.
+Collapsed ids and keys are stored in `localStorage` under
+`dsh-provider-accounts.usage.collapsed.v1`; malformed or unavailable storage starts expanded.
+
+Failure details never expand inside the panel. Every account row ends with one `16px`
+availability icon: a green circled check (`Available` / `可用`) for a usable account with no
+reported problem; an amber warning triangle when the balance probe is unavailable but there is
+no request error; and a red warning triangle when the last request error is present. Request
+exceptions are never shown as provider text: the Host snapshot projects `lastError` to the
+stable `code` and timestamp only (the raw ledger text stays local for diagnosis), and the client
+maps `QUOTA`, `RATE_LIMIT` / `RATE_LIMITED`, `AUTH` / `INVALID_CREDENTIAL`,
+`MISSING_CREDENTIAL` and unknown codes to localized user-facing phrases. Hovering or
+keyboard-focusing the icon opens a fixed tooltip portaled to `document.body`, carrying the
+localized `Available` phrase, balance-probe status, or friendly request-failure explanation;
+Escape, blur, or pointer leave hides it. Load failures and the unsupported Host state show a short `Usage unavailable` line
+with an icon and Retry, while a balance-refresh result briefly appears as a check or warning icon
+beside the refresh action. The refresh action itself is a quiet 24px ghost button with a small
+circular-arrow glyph; its text lives in `aria-label`/`title`, not in the toolbar. The snapshot age
+is likewise a 12px clock glyph plus the relative time (`刚刚`, `1 分钟前`), with the full
+`Updated …` phrase reserved for its accessible label.
 
 - **本地用量台账** — every model attempt on a managed route is attributed to the account the route
   resolved at that moment: requests, failures, input/output/cache/reasoning tokens, last-used time,
@@ -104,11 +186,12 @@ of the previous page.
   The `console/api/*` calls are undocumented enrichment: they are tried separately and their
   failure never hides the official usage percentages. A refused probe is recorded for that account
   alone and rendered as a warning inside its own row (for example an account with a valid key but no
-- The ledger is read on open and then every 15 s while the panel is open (the pill every 30 s), paused
-while the tab is hidden. **刷新余额** is the only manual action: it re-probes every configured account,
-because it costs upstream calls.
+- The ledger is read when the section mounts and then every 15 s while the built-in Session panel is
+  open, paused while the tab is hidden and stopped when the panel hides and unmounts the section.
+  **刷新余额** is the only manual action: it re-probes every configured account, because it costs
+  upstream calls.
 
-### Read API the pill uses
+### Read API the section uses
 
 Both endpoints are exact Fetch routes on the authenticated `/api` bridge, so the browser calls them
 with a plain same-origin `fetch` and no Remote contribution of its own:
@@ -130,6 +213,14 @@ service, only requests to x.ai:
   `authorization_pending` / `slow_down` handling and refresh-token rotation.
 - **Token storage** as a write-only credential bundle under `GROK_BUILD_OAUTH`; the access token is
   refreshed automatically when it is within a minute of expiry.
+- **Account identity** uses the token's `email` claim when present. Build access tokens observed
+  in practice carry only `sub`; the plugin then reads the signed-in profile from
+  `/user?include=subscription` and stores its email in the credential bundle. A sign-in that
+  raced the first status read could previously persist the localized fallback (`Grok Build 账号` /
+  `Grok Build account`); the usage snapshot substitutes the verified email for that placeholder
+  and the settings page repairs the stored label once. When the profile endpoint is unreachable,
+  the stable OAuth subject is shown instead as `Grok Build · <first 8 id characters>`, so two
+  accounts never collapse into one generic name. A user-chosen custom label stays unchanged.
 - **Upstream**: `https://cli-chat-proxy.grok.com/v1` with the CLI identity headers
   (`x-xai-token-auth: xai-grok-cli`, `x-grok-client-version: 1.0.60`,
   `x-grok-client-identifier: grok-shell`, `x-grok-client-mode: headless`,
@@ -222,8 +313,10 @@ allowed to throw into the model pipeline.
   at the cost of losing catalog model metadata, reasoning levels and pricing.
 - **Local usage starts when the plugin does.** Requests made before installation are not
   reconstructed from history.
-- **Balance probes are best-effort.** Provider consoles change without notice; a failed probe is a
-  warning line, never an error page. Deleted providers keep their historical ledger rows.
+- **Balance probes are best-effort.** Provider consoles change without notice; a failed probe shows
+  the localized `Balance unavailable` tooltip plus the last good meters when cached, never raw
+  exception text or an error page. The OpenCode usage request allows `15 s` before timing out.
+  Deleted providers keep their historical ledger rows.
 - **No spend estimates.** The harness records tokens, not money; provider-reported dollar figures
   are shown only when the provider supplies them.
 
@@ -233,7 +326,8 @@ allowed to throw into the model pipeline.
 - Host harness (`scratch/usage-test.mjs`): 8 scenarios over the real `apply()` — accounting,
   failure codes, unmanaged-route isolation, persistence + reload, both Fetch routes, the OpenCode
   adapter against a stubbed console (including the structured gauges: percent per window, USD
-  used/limit, reset times, `rate-limited` status), and a refused probe recorded instead of thrown.
+  used/limit, reset times, `rate-limited` status), a failed refresh retaining its cached meters
+  across a persisted reload, and a refused probe recorded locally without raw text in the page.
 - Host failover harness (`scratch/failover-test.mjs`): 18 scenarios (pass-through identity, quota
   switch A→B, no retry after content, hop budget, exhausted accounts, disabled toggle, unlisted
   codes, abort, edit failure, live toggle).
@@ -244,16 +338,26 @@ allowed to throw into the model pipeline.
   `llm/adapters-updated` signal.
 - Browser harnesses: SSR render; jsdom mount + real button clicks for the providers page;
   reference-uniqueness; full flow set (import, catalog add, custom endpoint + discovery, account
-  add/edit/delete, route recreation, delete provider, conflict, read-only); and the usage-pill
-  harness (registration shape — header utility, not a settings section; the pill's expanded state and
-  portal; the compact popover's provider blocks and account rows; three `role="progressbar"` meters
-  with `aria-valuenow`/tone/dollars/reset tooltip; the one-line usage text; the 14-bar sparkline;
-  balance-only chip fallback; empty/404/non-JSON/network states; refresh and balance POST; polling,
-  visibility and unmount cleanup; and a Chinese render pass). A cross-check harness feeds the real
-  Host snapshot into the panel.
+  add/edit/delete, route recreation, delete provider, conflict, read-only); and the usage-section
+  harness (registration shape — `conversation.session.panel.section` with `order: 50`, not a
+  Settings section and not a separate header utility; direct section rendering without its own
+  dialog, portal or pill; one labelled filled card per provider with inline official vector logos;
+  account rows; three `role="progressbar"` meters with `aria-valuenow`/tone/dollars/reset tooltip
+  and no painted percentages; bounded left meter group with right-side nearest-reset countdown
+  or rate-limited status; right-aligned failures;
+  two usage icon lines carrying total/input/output tokens, requests and failures with localized
+  accessible labels, full tooltips and a receded zero state; the
+  14-bar sparkline; balance-only labelled fields; a single right-aligned availability icon with
+  green/amber/red states, hover/focus tooltip and hidden verbose copy, with no active-label dot;
+  icon-only refresh and clock toolbar controls; short unsupported/load-error states;
+  balance POST status icon; independent provider/account folding with `aria-expanded`/`aria-controls`,
+  native chevrons, preserved nested state, localStorage remount persistence and expand-on-click
+  round trips; polling, visibility and unmount cleanup; and a Chinese render pass). A
+  cross-check harness feeds the real Host snapshot into the section.
 - Live install: the Host row activates, `provider-accounts` appears as a settings namespace, the
-  providers page registers in `settings.section`, the usage pill registers in the conversation
-  header, and settings writes land in the profile patch.
+  providers page registers in `settings.section`, usage registers in
+  `conversation.session.panel.section` below Environment, and settings writes land in the profile
+  patch.
 
 ## Layout
 
@@ -262,7 +366,7 @@ package.json         bundle manifest (dsh.bundle.patch + dsh.client)
 cordis.patch.yml     inserts the single Host row
 index.js             Host half: Config schema, page policy opt-out, failover, usage ledger,
                      balance adapters, two exact Fetch routes
-client.js            browser half: both Settings pages (plain JS + React from the module table)
+client.js            browser half: Settings page + Session-panel usage section
 locale/en.json       display metadata (title/description) for Plugin Manager and Settings
 locale/zh.json
 icon.svg             original artwork, distributed under the same license as this bundle

@@ -25,11 +25,14 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import {
+  GROK_REF,
   GROK_PROVIDER,
   bindGrokAdapter,
   clearGrokTokens,
   createGrokAdapter,
+  enrichGrokIdentity,
   ensureGrokTokens,
+  grokAccountIdentity,
   grokBillingFromBundle,
   pollGrokDevice,
   probeGrok,
@@ -392,6 +395,9 @@ function pruneUsage() {
             status: typeof meter.status === 'string' ? meter.status : undefined,
           }))
         : [],
+      ...(raw.ok !== true && raw.stale === true
+        ? { stale: true, ...(typeof raw.lastOkAt === 'number' && Number.isFinite(raw.lastOkAt) ? { lastOkAt: raw.lastOkAt } : {}) }
+        : {}),
       error: raw.ok === true ? undefined : String(raw.error ?? '').slice(0, 300),
     }
   }
@@ -522,14 +528,42 @@ function recordSwitch(providerId, fromRef, toRef, failure) {
   usageDirty = true
 }
 
+/**
+ * The OAuth sign-in label is only a placeholder until the token's own email is
+ * known. Keep a deliberately chosen custom label, but let the real identity
+ * replace the fallback written by an early login or by either UI locale.
+ */
+function grokAccountLabel(ref, rawLabel, identity) {
+  if (ref !== GROK_REF || identity === undefined) return rawLabel
+  const generic = rawLabel.length === 0
+    || rawLabel === ref
+    || rawLabel === 'Grok Build'
+    || /^Grok Build(?: 账号| account)$/i.test(rawLabel)
+    || /^Grok Build · [0-9a-f]{8}$/i.test(rawLabel)
+  return generic ? identity : rawLabel
+}
+
+/** Project one balance entry for the page without its raw probe exception. */
+function balanceSnapshot(entry) {
+  if (entry === null || typeof entry !== 'object') return entry
+  const { error: _rawError, ...wire } = entry
+  return wire
+}
+
 /** Render one account row of the snapshot the page consumes. */
-function accountSnapshot(provider, account, entry, active) {
+function accountSnapshot(provider, account, entry, active, grokIdentity) {
   const row = entry ?? {}
+  const storedLabel = typeof account.label === 'string' && account.label.length > 0 ? account.label : account.ref
+  // The ledger retains raw failure text for local diagnosis, but the page only
+  // needs the stable failure class. Never send the raw exception to the UI.
+  const lastError = row.lastError !== null && typeof row.lastError === 'object'
+    ? { code: typeof row.lastError.code === 'string' ? row.lastError.code.slice(0, 80) : '', at: count(row.lastError.at) }
+    : null
   return {
     providerId: provider.id,
     providerName: typeof provider.name === 'string' && provider.name.length > 0 ? provider.name : provider.id,
     ref: account.ref,
-    label: typeof account.label === 'string' && account.label.length > 0 ? account.label : account.ref,
+    label: provider.id === GROK_PROVIDER ? grokAccountLabel(account.ref, storedLabel, grokIdentity) : storedLabel,
     active: active === true,
     requests: count(row.requests),
     failures: count(row.failures),
@@ -540,7 +574,7 @@ function accountSnapshot(provider, account, entry, active) {
     cacheWrite: count(row.cacheWrite),
     reasoning: count(row.reasoning),
     lastUsedAt: count(row.lastUsedAt) || null,
-    lastError: row.lastError ?? null,
+    lastError,
     days: row.days ?? {},
   }
 }
@@ -552,7 +586,7 @@ function accountSnapshot(provider, account, entry, active) {
  * @param {object} config - this plugin's configuration.
  * @returns {object} JSON-safe snapshot of providers, per-account usage and balances.
  */
-function usageSnapshot(ctx, config) {
+function usageSnapshot(ctx, config, grokIdentity) {
   const providers = []
   const accounts = []
   for (const provider of configuredProviders(config)) {
@@ -566,15 +600,28 @@ function usageSnapshot(ctx, config) {
     })
     for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
       if (typeof account?.ref !== 'string' || account.ref.length === 0) continue
-      accounts.push(accountSnapshot(provider, account, usage.accounts[usageKey(provider.id, account.ref)], account.ref === activeRef))
+      accounts.push(accountSnapshot(provider, account, usage.accounts[usageKey(provider.id, account.ref)], account.ref === activeRef, grokIdentity))
     }
   }
   return {
     updatedAt: usage.updatedAt,
     providers,
     accounts,
-    balances: usage.balances,
+    balances: Object.fromEntries(Object.entries(usage.balances).map(([key, entry]) => [key, balanceSnapshot(entry)])),
   }
+}
+
+/** Read-model snapshot with the verified OAuth email applied to placeholder labels. */
+async function usageSnapshotLive(ctx, config) {
+  let identity
+  try {
+    let tokens = await readGrokTokens(ctx)
+    if (tokens !== undefined) tokens = await enrichGrokIdentity(ctx, tokens)
+    identity = grokAccountIdentity(tokens)
+  } catch {
+    identity = undefined
+  }
+  return usageSnapshot(ctx, config, identity)
 }
 
 // ---------------------------------------------------------------------------
@@ -669,7 +716,7 @@ BALANCE_ADAPTERS.set('opencode-zen', async ({ key }) => {
     }
     return found
   }
-  const usage = await fetchJson(OPENCODE_USAGE_URL, { headers })
+  const usage = await fetchJson(OPENCODE_USAGE_URL, { headers }, 15_000)
   if (!usage.ok) throw new Error(`usage endpoint answered ${usage.status}`)
   const windows = usage.body?.usage
   if (windows === null || typeof windows !== 'object') throw new Error('usage response carried no windows')
@@ -881,8 +928,48 @@ const BALANCE_STALE_MS = 5 * 60_000
  * again instead of being trusted for the whole staleness window.
  */
 const BALANCE_SHAPE_VERSION = 2
+/**
+ * The last successful reading a failed refresh may keep showing. Meters and
+ * fields are copied forward only when they belong to this route kind and the
+ * current shape version; the failure stays explicit through `ok: false` and
+ * `stale: true`, so the page can mark the probe unavailable without blanking
+ * the quota row.
+ */
+function cachedBalanceReading(previous, kind) {
+  if (previous === null || typeof previous !== 'object') return undefined
+  if (previous.kind !== kind || previous.version !== BALANCE_SHAPE_VERSION) return undefined
+  if (previous.ok !== true && previous.stale !== true) return undefined
+  const lastOkAt = typeof previous.lastOkAt === 'number' && Number.isFinite(previous.lastOkAt)
+    ? previous.lastOkAt
+    : previous.ok === true && typeof previous.fetchedAt === 'number' && Number.isFinite(previous.fetchedAt)
+      ? previous.fetchedAt
+      : undefined
+  return {
+    fields: Array.isArray(previous.fields) ? previous.fields : [],
+    meters: Array.isArray(previous.meters) ? previous.meters : [],
+    ...(lastOkAt === undefined ? {} : { lastOkAt }),
+  }
+}
+
+/** A failed probe keeps the previous good reading, clearly marked stale. */
+function failedBalanceRecord(kind, previous, error) {
+  const cached = cachedBalanceReading(previous, kind)
+  return {
+    kind,
+    ok: false,
+    version: BALANCE_SHAPE_VERSION,
+    fetchedAt: Date.now(),
+    fields: cached === undefined ? [] : cached.fields,
+    meters: cached === undefined ? [] : cached.meters,
+    error: String(error ?? '').slice(0, 300),
+    ...(cached === undefined ? {} : { stale: true, ...(cached.lastOkAt === undefined ? {} : { lastOkAt: cached.lastOkAt }) }),
+  }
+}
 /** When the last probe round finished. */
 let lastBalanceProbeAt = 0
+/** Retry a failed round sooner than the normal five-minute staleness window. */
+let lastBalanceProbeFailed = false
+const BALANCE_RETRY_MS = 30_000
 /** Whether a background probe round is already running. */
 let balanceProbeRunning = false
 
@@ -912,7 +999,9 @@ async function testAccountKey(ctx, config, providerId, ref) {
 
   const key = usageKey(provider.id, account.ref)
   const record = (ok, fields, meters, error) => {
-    usage.balances[key] = { kind, ok, version: BALANCE_SHAPE_VERSION, fetchedAt: Date.now(), fields, meters, error }
+    usage.balances[key] = ok
+      ? { kind, ok: true, version: BALANCE_SHAPE_VERSION, fetchedAt: Date.now(), fields, meters, error }
+      : failedBalanceRecord(kind, usage.balances[key], error)
     usageDirty = true
     saveUsage()
   }
@@ -970,7 +1059,8 @@ function maybeRefreshBalances(ctx, config) {
   const missing = hasUnprobedAccount(config)
   // A missing (or outdated) entry means the provider, the account or this Host's
   // parsing is new; staleness alone must not hide a quota for five minutes.
-  if (Date.now() - lastBalanceProbeAt < BALANCE_STALE_MS && !missing) return undefined
+  const wait = lastBalanceProbeFailed ? BALANCE_RETRY_MS : BALANCE_STALE_MS
+  if (Date.now() - lastBalanceProbeAt < wait && !missing) return undefined
   balanceProbeRunning = true
   const round = refreshBalances(ctx, config)
     .then(() => {
@@ -995,6 +1085,7 @@ function maybeRefreshBalances(ctx, config) {
 async function refreshBalances(ctx, config) {
   const credentials = optionalService(ctx, 'credentials')
   let probed = 0
+  lastBalanceProbeFailed = false
   for (const provider of configuredProviders(config)) {
     const kind = balanceKindFor(provider)
     if (!BALANCE_ADAPTERS.has(kind)) continue
@@ -1011,7 +1102,8 @@ async function refreshBalances(ctx, config) {
         const result = await probeProviderBalance({ key: value, provider, account })
         outcome = { kind, ok: true, version: BALANCE_SHAPE_VERSION, fetchedAt: Date.now(), fields: result.fields ?? [], meters: result.meters ?? [], error: undefined }
       } catch (error) {
-        outcome = { kind, ok: false, version: BALANCE_SHAPE_VERSION, fetchedAt: Date.now(), fields: [], meters: [], error: messageOf(error).slice(0, 300) }
+        lastBalanceProbeFailed = true
+        outcome = failedBalanceRecord(kind, usage.balances[key], messageOf(error))
       }
       usage.balances[key] = outcome
       probed += 1
@@ -1443,11 +1535,12 @@ export function apply(ctx, config) {
       const result = await pollGrokDevice(ctx, deviceCode)
       return { ok: true, ...result }
     })
-    route(GROK_ROUTE + '/status', ['GET'], async () => {
-      const tokens = await readGrokTokens(ctx)
-      if (tokens === undefined) return { ok: true, signedIn: false }
-      const fresh = await ensureGrokTokens(ctx)
-      let billing
+		route(GROK_ROUTE + '/status', ['GET'], async () => {
+			const tokens = await readGrokTokens(ctx)
+			if (tokens === undefined) return { ok: true, signedIn: false }
+			const fresh = await ensureGrokTokens(ctx)
+			const active = await enrichGrokIdentity(ctx, fresh ?? tokens)
+			let billing
       try {
         billing = await grokBillingFromBundle(JSON.stringify(fresh ?? tokens))
       } catch {
@@ -1456,9 +1549,10 @@ export function apply(ctx, config) {
       return {
         ok: true,
         signedIn: true,
-        email: tokens.email,
-        userId: tokens.userId,
-        expiresAt: (fresh ?? tokens).expiresAt,
+				email: active.email,
+				userId: active.userId,
+				displayLabel: grokAccountIdentity(active),
+				expiresAt: active.expiresAt,
         plan: billing?.plan,
         quota: billing === undefined ? undefined : {
           percent: billing.percent,
@@ -1498,7 +1592,7 @@ export function apply(ctx, config) {
         if (repair !== undefined) {
           await Promise.race([repair, new Promise((resolve) => setTimeout(resolve, 4_000))])
         }
-        return jsonResponse(usageSnapshot(ctx, config))
+        return jsonResponse(await usageSnapshotLive(ctx, config))
       },
     }))
     child.effect(() => child.connection.fetch.register({
@@ -1529,7 +1623,7 @@ export function apply(ctx, config) {
         } catch (error) {
           warn(ctx, 'balance refresh failed', error)
         }
-        return jsonResponse(usageSnapshot(ctx, config))
+        return jsonResponse(await usageSnapshotLive(ctx, config))
       },
     }))
     // A cold start probes balances once so the page opens with a number when

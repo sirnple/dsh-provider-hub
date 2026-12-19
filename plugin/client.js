@@ -104,6 +104,12 @@ window.__ModuleLoader__.load({
 		const GROK_PROVIDER = 'grok-build'
 		/** Credential reference holding the OAuth bundle. */
 		const GROK_REF = 'GROK_BUILD_OAUTH'
+		/** Email when known, otherwise a short stable OAuth subject for display. */
+		function grokIdentityLabel(email, userId) {
+			if (typeof email === 'string' && email.trim().length > 0) return email.trim()
+			const compact = typeof userId === 'string' ? userId.replace(/[^0-9a-z]/gi, '') : ''
+			return compact.length >= 8 ? `Grok Build · ${compact.slice(0, 8)}` : undefined
+		}
 		/** How often a mounted usage page re-reads the snapshot. */
 		const USAGE_POLL_MS = 15_000
 		/** How long a balance-refresh status line stays on screen. */
@@ -258,45 +264,104 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pa-testLine{display:flex;align-items:center;gap:6px;margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
 .pa-testOk{color:var(--dsw-alias-state-success-primary)}
 .pa-testError{color:var(--dsw-alias-state-error-primary)}
-.pa-hud{display:inline-flex;flex:0 1 auto;align-items:center;gap:6px;min-width:0;max-width:100%;overflow:hidden;padding:3px 8px;border:.5px solid var(--dsw-alias-border-l3);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:16px;white-space:nowrap;cursor:pointer}
-.pa-hud:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.pa-hud[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l4)}
-.pa-hud:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-.pa-hudEmpty{overflow:hidden;color:var(--dsw-alias-label-tertiary);text-overflow:ellipsis}
-.pa-hudGroup{display:inline-flex;flex:none;align-items:center;gap:4px;min-width:0}
-.pa-hudStack{display:inline-flex;flex:none;flex-direction:column;gap:2px;width:18px}
-.pa-hudBar{display:block;height:3px;overflow:hidden;border-radius:999px;background:var(--dsw-alias-border-l2)}
-.pa-hudBarFill{display:block;height:100%;border-radius:inherit;transition:width .2s ease}
-.pa-hudCaret{flex:none;color:var(--dsw-alias-label-tertiary)}
-.pa-hudPanel{position:fixed;z-index:60;width:min(560px,94vw);max-height:min(72vh,660px);overflow:auto;padding:14px 16px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-alias-elevation-prominent);overscroll-behavior:contain}
-.pa-hudPanel .pa-section{max-width:none}
-.pu-pop{display:flex;flex-direction:column;gap:8px;min-width:0}
-.pu-popHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;min-width:0}
-.pu-popTitle{margin:0;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:20px}
-.pu-popActions{display:flex;flex:none;align-items:center;gap:6px}
-.pu-popMeta{margin:0;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}
-.pu-block{display:flex;flex-direction:column;gap:6px;min-width:0}
-.pu-blockHead{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding-top:6px;border-top:.5px solid var(--dsw-alias-border-l1)}
-.pu-blockName{overflow:hidden;max-width:180px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;text-overflow:ellipsis;white-space:nowrap}
-.pu-rows{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;padding:0;list-style:none}
-.pu-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;padding:6px 8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md)}
-.pu-rowLabel{overflow:hidden;max-width:160px;color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px;text-overflow:ellipsis;white-space:nowrap}
-.pu-quota{display:flex;flex-wrap:wrap;align-items:center;gap:3px 10px;min-width:0}
-.pu-meter{display:inline-flex;align-items:center;gap:4px}
-.pu-meterTag{color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:14px}
-.pu-track{display:block;width:42px;height:4px;overflow:hidden;border-radius:999px;background:var(--dsw-alias-border-l2)}
+/* Usage is a section inside the built-in Session panel: it inherits the panel's width,
+   radius, surface, shadow and hide/dock logic. Type and spacing follow the host's
+   rows: 13px primary labels, 12px secondary metadata, 6px row inset, 16px status glyphs. */
+.pu-panel{display:flex;flex-direction:column;min-width:0;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13)}
+.pu-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0;min-height:24px;padding:0 6px 2px}
+.pu-meta{display:inline-flex;align-items:center;gap:4px;margin:0;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px}
+.pu-meta svg{display:block;flex:none;width:12px;height:12px}
+.pu-actions{display:flex;align-items:center;gap:4px;min-width:0;margin-left:auto}
+.pu-status{display:inline-flex;align-items:center;flex:none}
+.pu-refresh{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.pu-refresh:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.pu-refresh:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active)}
+.pu-refresh:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.pu-refresh:disabled{opacity:.4;cursor:default}
+.pu-refresh svg{flex:none;width:14px;height:14px}
+.pu-refresh[data-busy] svg{animation:pu-spin .9s linear infinite}
+@keyframes pu-spin{to{transform:rotate(360deg)}}
+.pu-statusIcon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-state-error-primary);cursor:default;outline:0}
+.pu-statusIcon svg{display:block;width:16px;height:16px}
+.pu-statusIcon[data-tone='warn']{color:var(--dsw-alias-state-warn-label)}
+.pu-statusIcon[data-tone='ok']{color:var(--dsw-alias-state-success-primary)}
+.pu-statusIcon[data-tone='info']{color:var(--dsw-alias-label-tertiary)}
+.pu-statusIcon:hover[data-tone='info']{color:var(--dsw-alias-label-secondary)}
+.pu-statusIcon:hover{opacity:.82}
+.pu-statusIcon:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.pu-tooltip{position:fixed;z-index:1100;box-sizing:border-box;width:max-content;max-width:min(264px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:4px 8px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-tooltip-bg);color:var(--dsw-alias-tooltip-label);font-size:13px;line-height:20px;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;animation:pu-tooltip-in 150ms var(--ds-ease-in-out)}
+.pu-tooltip[data-side='left']{transform:translate(-100%,-50%)}
+.pu-tooltip[data-side='top']{transform:translate(-50%,-100%)}
+.pu-tooltip[data-side='bottom']{transform:translate(-50%,0)}
+@keyframes pu-tooltip-in{from{opacity:0}}
+.pu-list{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pu-block{display:flex;flex-direction:column;min-width:0;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform)}
+.pu-blockHead{display:flex;align-items:center;gap:8px;min-width:0;min-height:36px;padding:0 6px}
+.pu-blockToggle{display:inline-flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;padding:0;border:0;border-radius:var(--dsw-radius-xs);background:0 0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pu-blockToggle:focus-visible,.pu-rowToggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.pu-blockChevron,.pu-rowChevron{display:inline-flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;color:var(--dsw-alias-label-tertiary)}
+.pu-blockChevron{margin-left:auto}
+.pu-blockChevron svg,.pu-rowChevron svg{display:block;flex:none;width:14px;height:14px;transition:transform .15s ease}
+.pu-blockToggle:hover .pu-blockChevron,.pu-rowToggle:hover .pu-rowChevron{color:var(--dsw-alias-label-secondary)}
+.pu-blockToggle[aria-expanded='false'] .pu-blockChevron svg,.pu-rowToggle[aria-expanded='false'] .pu-rowChevron svg{transform:rotate(-90deg)}
+.pu-providerBody[hidden],.pu-rowBody[hidden]{display:none}
+.pu-providerMark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;box-sizing:border-box;overflow:hidden;border-radius:4px;background:color-mix(in srgb,var(--pu-mark-color,#64748b) 16%,transparent);color:color-mix(in srgb,var(--pu-mark-color,#64748b) 70%,var(--dsw-alias-label-primary));font-size:8px;font-weight:700;line-height:1;letter-spacing:0}
+.pu-providerMark[data-logo]{padding:1px;background:#fff;color:#111;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.08)}
+.pu-providerMark[data-logo] > svg{display:block;width:100%;height:100%}
+.pu-providerMark[data-logo='xai']{padding:1px;background:#050505;box-shadow:none}
+.pu-providerMark[data-logo='groq']{padding:0;background:#f43e01;box-shadow:none}
+.pu-providerMark[data-logo='workbuddy'],.pu-providerMark[data-logo='zai'],.pu-providerMark[data-logo='zai-coding-cn']{padding:0;background:transparent;box-shadow:none}
+.pu-blockName{flex:0 1 auto;min-width:0;overflow:hidden;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);font-weight:600;line-height:20px;text-overflow:ellipsis;white-space:nowrap}
+.pu-blockHead > .pu-statusIcon{flex:none;margin-left:auto}
+.pu-rows{display:flex;flex-direction:column;gap:0;min-width:0;margin:0;padding:0 8px 6px 6px;list-style:none}
+.pu-row{display:flex;flex-direction:column;gap:3px;min-width:0;padding:4px 0 6px}
+.pu-row + .pu-row{padding-top:8px;border-top:.5px solid var(--dsw-alias-border-l1)}
+.pu-rowHead{display:flex;align-items:center;gap:6px;min-width:0;min-height:20px}
+.pu-rowToggle{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;max-width:100%;padding:0;border:0;border-radius:var(--dsw-radius-xs);background:0 0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pu-rowChevron{margin-left:1px}
+.pu-rowBody{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pu-accountIcon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;margin-right:2px;color:var(--dsw-alias-label-tertiary)}
+.pu-accountIcon svg{display:block;width:16px;height:16px}
+.pu-rowLabel{flex:0 1 auto;min-width:0;overflow:hidden;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);text-overflow:ellipsis;white-space:nowrap}
+.pu-rowStatus{display:inline-flex;align-items:center;gap:6px;flex:none;min-width:0;margin-left:auto}
+.pu-balance{color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12);line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pu-fields{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;min-width:0;margin-left:24px}
+.pu-field{display:inline-flex;align-items:baseline;gap:4px;min-width:0}
+.pu-fieldLabel{flex:none;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px;white-space:nowrap}
+.pu-fieldValue{min-width:0;overflow:hidden;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12);line-height:18px;font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
+.pu-quota{display:flex;align-items:center;gap:8px;min-width:0;margin-left:24px}
+.pu-quotaMeters{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;max-width:196px}
+.pu-meter{display:inline-flex;align-items:center;gap:4px;flex:1 1 0;min-width:0}
+.pu-meterTag{display:inline-flex;align-items:center;justify-content:center;flex:none;width:12px;height:12px;color:var(--dsw-alias-label-tertiary)}
+.pu-meterTag svg{display:block;flex:none;width:12px;height:12px}
+.pu-track{display:block;flex:1 1 20px;min-width:16px;height:4px;overflow:hidden;border-radius:999px;background:var(--dsw-alias-border-l2)}
 .pu-fill{display:block;height:100%;border-radius:inherit;transition:width .2s ease}
-.pu-pct{color:var(--dsw-alias-label-secondary);font-size:10px;line-height:14px;font-variant-numeric:tabular-nums}
-.pu-chip{flex:none;padding:0 5px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code);font-size:10px;line-height:15px}
-.pu-usage{display:flex;align-items:center;gap:8px;min-width:0;width:100%}
-.pu-usageText{overflow:hidden;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px;text-overflow:ellipsis;white-space:nowrap}
-.pu-spark{display:block;flex:none;width:56px;height:14px;margin-left:auto}
+.pu-quotaSummary{display:inline-flex;align-items:center;gap:3px;flex:none;margin-left:auto;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px;white-space:nowrap}
+.pu-quotaSummary[data-tone='danger']{color:var(--dsw-alias-state-error-primary)}
+.pu-quotaSummaryIcon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:12px;height:12px}
+.pu-quotaSummaryIcon svg{display:block;width:12px;height:12px}
+.pu-usage{display:flex;align-items:stretch;gap:0;min-width:0;margin-left:24px}
+.pu-usageLines{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-width:0}
+.pu-line{display:flex;align-items:center;min-width:0;width:100%;white-space:nowrap}
+.pu-flows{display:inline-flex;align-items:center;gap:6px;margin-left:8px}
+.pu-metric{display:inline-flex;align-items:center;gap:3px;flex:none;min-width:0}
+.pu-line > .pu-metric + .pu-metric{margin-left:12px}
+.pu-line > .pu-metric[data-kind='failures']{margin-left:auto}
+.pu-metricIcon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;color:var(--dsw-alias-label-tertiary)}
+.pu-metricIcon svg{display:block;width:14px;height:14px}
+.pu-metricValue{color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12);font-weight:500;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pu-metric[data-major] .pu-metricValue{font-weight:600}
+.pu-metric[data-major] .pu-metricIcon{color:var(--dsw-alias-label-secondary)}
+.pu-metric[data-zero] .pu-metricValue{color:var(--dsw-alias-label-tertiary);font-weight:400}
+.pu-metric[data-major][data-zero] .pu-metricIcon{color:var(--dsw-alias-label-tertiary)}
+.pu-spark{display:block;flex:none;align-self:center;width:40px;height:16px;margin-left:auto}
 .pu-sparkBar{fill:var(--dsw-alias-state-business-primary)}
 .pu-sparkEmpty{fill:var(--dsw-alias-border-l2)}
-.pu-error{margin:0;color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px;overflow-wrap:anywhere}
-.pu-warn{margin:0;color:var(--dsw-alias-state-warn-label);font-size:11px;line-height:16px}
-.pu-empty{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
-@media (prefers-reduced-motion:reduce){.pa-thumb{transition:none}.pu-fill{transition:none}}
+.pu-state{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 6px}
+.pu-stateText{min-width:0;overflow:hidden;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12);line-height:18px;text-overflow:ellipsis;white-space:nowrap}
+.pu-state > .pu-refresh{margin-left:auto}
+.pu-empty{margin:0;padding:4px 6px;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px}
+@media (prefers-reduced-motion:reduce){.pa-thumb{transition:none}.pu-fill{transition:none}.pu-refresh[data-busy] svg,.pu-tooltip{animation:none}}
 .pa-grokDetail{display:flex;flex-direction:column;gap:4px;min-width:0;max-width:100%}
 .pa-grokStatus{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
 .pa-accountUsage{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:100%}
@@ -320,12 +385,13 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pu-gaugeFillDanger{background:var(--dsw-alias-state-error-primary)}
 `
 		const CSS_TAG_ID = '@sirnple/dsh-provider-hub/client.css'
-		if (typeof document !== 'undefined' && document.querySelector('style[data-plugin-css=' + JSON.stringify(CSS_TAG_ID) + ']') === null) {
-			const tag = document.createElement('style')
+		if (typeof document !== 'undefined') {
+			const selector = 'style[data-plugin-css=' + JSON.stringify(CSS_TAG_ID) + ']'
+			const tag = document.querySelector(selector) ?? document.createElement('style')
 			tag.dataset.plugin = '@sirnple/dsh-provider-hub'
 			tag.dataset.pluginCss = CSS_TAG_ID
 			tag.textContent = CSS
-			document.head.appendChild(tag)
+			if (!tag.isConnected) document.head.appendChild(tag)
 		}
 		//#endregion
 
@@ -552,6 +618,12 @@ select.pa-input{cursor:pointer;max-width:240px}
 			credentialConfigured: 'API key configured',
 			credentialMissing: 'API key missing',
 			activeAccount: 'Current',
+			accountAvailable: 'Available',
+			requestErrorQuota: 'Quota exhausted. Wait for the reset or switch accounts.',
+			requestErrorRateLimit: 'Too many requests. Retry later or switch accounts.',
+			requestErrorAuth: 'Credentials were rejected. Check the key or sign in again.',
+			requestErrorMissing: 'Credentials are missing. Configure a valid key or switch accounts.',
+			requestErrorUnknown: 'The request failed. Retry later or switch accounts.',
 			switchAccount: 'Switch account',
 			switchGroupLabel: 'Accounts of {provider}',
 			switchHint: 'takes effect on the next model request',
@@ -682,12 +754,12 @@ select.pa-input{cursor:pointer;max-width:240px}
 			discoverFound: '{count} models found',
 			nativeProviderHint: 'Served by the plugin\'s built-in adapter (OAuth). No llm-pi-ai route is needed — sign in on the account below, then pick the Grok Build models.',
 			usageNav: 'Usage & balance',
-			hudTagFiveHour: '5h',
-			hudTagWeekly: 'wk',
-			hudTagMonthly: 'mo',
-			hudTagCredits: 'cr',
-			usageTitle: 'Usage and balance',
 			usageLine: 'Today {tokens} · {requests} req · {failures} fail',
+			usageTokens: 'Total tokens today: {tokens}',
+			usageTokensInput: 'Input tokens today: {tokens}',
+			usageTokensOutput: 'Output tokens today: {tokens}',
+			usageRequests: 'Requests today: {requests}',
+			usageFailures: 'Failures today: {failures}',
 			sparkLabel: 'Daily tokens, last 14 days · {tokens}',
 			updatedAt: 'Updated {time}',
 			never: 'never',
@@ -705,11 +777,11 @@ select.pa-input{cursor:pointer;max-width:240px}
 			balanceRefreshFailed: 'Refreshing balances failed · {message}',
 			balanceRefreshUnsupported: 'This Host version does not provide the balance service.',
 			usageUnsupported: 'This Host version does not provide the usage service, so usage and balance cannot be shown here. Update the Host half of this bundle to enable it.',
+			usageUnavailable: 'Usage unavailable',
 			usageHttpError: 'The usage service answered HTTP {status}.',
 			usageNetworkError: 'Could not reach the usage service ({message}).',
 			usageInvalidBody: 'The usage service answered with something that is not JSON.',
 			balanceUnavailable: 'Balance unavailable',
-			balanceUnavailableLine: 'Balance unavailable · {message}',
 			balanceFieldBalance: 'Balance',
 			balanceFieldGranted: 'Granted',
 			balanceFieldToppedUp: 'Topped up',
@@ -769,6 +841,12 @@ select.pa-input{cursor:pointer;max-width:240px}
 			credentialConfigured: 'API 密钥已配置',
 			credentialMissing: 'API 密钥缺失',
 			activeAccount: '当前',
+			accountAvailable: '可用',
+			requestErrorQuota: '额度已用尽，请等待重置或切换账号。',
+			requestErrorRateLimit: '请求过于频繁，请稍后重试或切换账号。',
+			requestErrorAuth: '凭据被拒绝，请检查密钥或重新登录。',
+			requestErrorMissing: '缺少凭据，请配置有效密钥或切换账号。',
+			requestErrorUnknown: '请求失败，请稍后重试或切换账号。',
 			switchAccount: '切换账号',
 			switchGroupLabel: '{provider} 的账号',
 			switchHint: '下一次模型请求生效',
@@ -899,12 +977,12 @@ select.pa-input{cursor:pointer;max-width:240px}
 			discoverFound: '找到 {count} 个模型',
 			nativeProviderHint: '该提供商由插件内置适配器（OAuth）直接提供，不需要 llm-pi-ai 路由。先在下方账号上登录，然后在模型选择器里选 Grok Build 分组。',
 			usageNav: '用量与余额',
-			hudTagFiveHour: '5h',
-			hudTagWeekly: '周',
-			hudTagMonthly: '月',
-			hudTagCredits: '额',
-			usageTitle: '用量与余额',
 			usageLine: '今日 {tokens} · 请求 {requests} · 失败 {failures}',
+			usageTokens: '今日 tokens 总量：{tokens}',
+			usageTokensInput: '今日输入 tokens：{tokens}',
+			usageTokensOutput: '今日输出 tokens：{tokens}',
+			usageRequests: '今日请求：{requests}',
+			usageFailures: '今日失败：{failures}',
 			sparkLabel: '近 14 天 tokens · {tokens}',
 			updatedAt: '更新于 {time}',
 			never: '从未',
@@ -922,11 +1000,11 @@ select.pa-input{cursor:pointer;max-width:240px}
 			balanceRefreshFailed: '刷新余额失败 · {message}',
 			balanceRefreshUnsupported: '本版本未提供余额服务。',
 			usageUnsupported: '当前 Host 版本未提供用量服务，本页无法显示用量与余额。请更新本插件包的 Host 半以启用。',
+			usageUnavailable: '用量不可用',
 			usageHttpError: '用量服务返回 HTTP {status}。',
 			usageNetworkError: '无法连接用量服务（{message}）。',
 			usageInvalidBody: '用量服务返回的内容不是 JSON。',
 			balanceUnavailable: '余额不可用',
-			balanceUnavailableLine: '余额不可用 · {message}',
 			balanceFieldBalance: '余额',
 			balanceFieldGranted: '赠送额度',
 			balanceFieldToppedUp: '充值余额',
@@ -1592,7 +1670,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			if (providerId === undefined || providerId.length === 0) return undefined
 			const lastUsedAt = countOf(raw.lastUsedAt)
 			const lastError = raw.lastError !== null && typeof raw.lastError === 'object'
-				? { code: asString(raw.lastError.code) ?? '', message: asString(raw.lastError.message) ?? '', at: countOf(raw.lastError.at) }
+				? { code: asString(raw.lastError.code) ?? '', at: countOf(raw.lastError.at) }
 				: undefined
 			return {
 				providerId,
@@ -1646,6 +1724,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 		function normalizeUsageBalance(raw) {
 			if (raw === null || typeof raw !== 'object') return undefined
 			const ok = raw.ok === true
+			const stale = !ok && raw.stale === true
 			const fields = Array.isArray(raw.fields)
 				? raw.fields
 					.filter((field) => field !== null && typeof field === 'object')
@@ -1653,9 +1732,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 					.map((field) => ({ key: asString(field.key) ?? '', value: asString(field.value) ?? '' }))
 					.filter((field) => field.key.length > 0)
 				: []
-			// A failed probe carries no usable gauges: drawing its empty meters would
-			// show a stale-looking 0 % bar instead of the warning line.
-			const meters = ok && Array.isArray(raw.meters)
+			// A failed refresh may carry the last good reading marked stale; keep
+			// drawing those meters while the availability icon reports the warning.
+			const meters = (ok || stale) && Array.isArray(raw.meters)
 				? raw.meters
 					.map(normalizeUsageMeter)
 					.filter((meter) => meter !== undefined)
@@ -1665,10 +1744,11 @@ select.pa-input{cursor:pointer;max-width:240px}
 			return {
 				kind: asString(raw.kind) ?? '',
 				ok,
+				stale,
 				fetchedAt: countOf(raw.fetchedAt),
+				lastOkAt: countOf(raw.lastOkAt),
 				fields,
 				meters,
-				error: asString(raw.error) ?? '',
 			}
 		}
 
@@ -1830,11 +1910,11 @@ function usageSlice(data, providerId, account) {
 			return value
 		}
 
-		/** The first inline balance error of a snapshot, for the transient status line. */
-		function firstBalanceError(data) {
+		/** Whether any balance probe in this snapshot failed, for the transient status line. */
+		function hasBalanceErrors(data) {
 			if (data === null || data === undefined) return undefined
 			for (const balance of Object.values(data.balances)) {
-				if (balance.ok !== true && balance.error.length > 0) return balance.error
+				if (balance.ok !== true) return true
 			}
 			return undefined
 		}
@@ -2486,7 +2566,7 @@ function usageSlice(data, providerId, account) {
 								oauthPollRef.current = null
 								setOauthStatus('ok')
 								setOauthDevice(null)
-								setOauthEmail(result.tokens?.email)
+						setOauthEmail(grokIdentityLabel(result.tokens?.email, result.tokens?.userId))
 								if (typeof result.tokens?.email === 'string' && result.tokens.email.length > 0) setLabel(result.tokens.email)
 								return
 							}
@@ -2790,7 +2870,7 @@ function usageSlice(data, providerId, account) {
 		/** One account row with its activate/test/edit/delete actions. */
 		function AccountRow({ t, provider, providerIndex, account, accountIndex, active, configured, disabled, testState, onAction, onTest, onProbe, native, grok, onGrokLogin, onGrokLogout, usage }) {
 			const key = `account:${providerIndex}:${accountIndex}`
-			const meters = usage?.balance === undefined || usage.balance.ok !== true ? [] : usage.balance.meters
+			const meters = usage?.balance === undefined || (usage.balance.ok !== true && usage.balance.stale !== true) ? [] : usage.balance.meters
 			const totals = usage?.totals
 			const balanceFailure = usage?.balance !== undefined && usage.balance.ok !== true ? usage.balance : undefined
 			const usageDetail = meters.length === 0 && totals === undefined && balanceFailure === undefined
@@ -2806,12 +2886,11 @@ function usageSlice(data, providerId, account) {
 						requests: formatCount(totals.requests),
 						failures: formatCount(totals.failures),
 					})),
-					balanceFailure === undefined ? null : h('span', { className: 'pa-usageWarn' },
-						balanceFailure.error.length === 0 ? t('balanceUnavailable') : copy(t('balanceUnavailableLine'), { message: balanceFailure.error })))
+					balanceFailure === undefined ? null : h('span', { className: 'pa-usageWarn' }, t('balanceUnavailable')))
 			const grokDetail = native === true
 				? h('span', { className: 'pa-grokDetail' },
 					h('span', { className: cx('pa-grokStatus', grok?.status === 'failed' && 'pa-error') }, grok?.status === 'signedIn'
-						? copy(t('grokSignedIn'), { account: grok.email ?? t('grokAccount') })
+						? copy(t('grokSignedIn'), { account: grok.email ?? grok.displayLabel ?? t('grokAccount') })
 						: grok?.status === 'waiting'
 							? t('grokWaiting')
 							: grok?.status === 'failed'
@@ -3051,11 +3130,23 @@ function usageSlice(data, providerId, account) {
 				try {
 					const response = await fetch(GROK_URL + '/status', { credentials: 'same-origin' })
 					const body = await response.json()
-					setGrok(body !== null && typeof body === 'object' && body.signedIn === true
-						? { status: 'signedIn', email: body.email, plan: body.plan, quota: body.quota, expiresAt: body.expiresAt }
-						: { status: 'signedOut' })
+					const next = body !== null && typeof body === 'object' && body.signedIn === true
+						? {
+							status: 'signedIn',
+							email: body.email,
+							userId: body.userId,
+							displayLabel: grokIdentityLabel(body.email, body.userId) ?? body.displayLabel,
+							plan: body.plan,
+							quota: body.quota,
+							expiresAt: body.expiresAt,
+						}
+						: { status: 'signedOut' }
+					setGrok(next)
+					return next
 				} catch {
-					setGrok({ status: 'unavailable' })
+					const next = { status: 'unavailable' }
+					setGrok(next)
+					return next
 				}
 			}, [])
 			React.useEffect(() => {
@@ -3064,6 +3155,30 @@ function usageSlice(data, providerId, account) {
 					if (grokPollRef.current !== null) clearInterval(grokPollRef.current)
 				}
 			}, [loadGrok])
+			// Early sign-ins could persist the localized fallback before the token
+			// email was read. Once the status confirms the identity, repair only
+			// that placeholder; a custom account label remains untouched.
+			React.useEffect(() => {
+				if (grok.status !== 'signedIn') return undefined
+				const label = typeof grok.email === 'string' && grok.email.length > 0 ? grok.email : grok.displayLabel
+				if (typeof label !== 'string' || label.length === 0) return undefined
+				const providers = state.providers ?? []
+				const providerIndex = providers.findIndex((provider) => provider.id === GROK_PROVIDER)
+				if (providerIndex < 0) return undefined
+				const provider = providers[providerIndex]
+				const accountIndex = provider.accounts.findIndex((account) => account.ref === GROK_REF)
+				if (accountIndex < 0) return undefined
+				const account = provider.accounts[accountIndex]
+				const placeholder = account.label.length === 0 || account.label === GROK_REF || account.label === 'Grok Build'
+					|| /^Grok Build(?: 账号| account| · [0-9a-f]{8})$/i.test(account.label)
+				if (!placeholder) return undefined
+				let cancelled = false
+				void operations.updateAccount({ providerIndex, accountIndex, provider, account, label, key: '' }).then((result) => {
+					if (!cancelled && result?.kind === 'ok') return controller.load()
+					return undefined
+				}).catch(() => {})
+				return () => { cancelled = true }
+			}, [grok.status, grok.email, grok.displayLabel, state.providers, operations, controller])
 			const stopGrokPolling = () => {
 				if (grokPollRef.current !== null) clearInterval(grokPollRef.current)
 				grokPollRef.current = null
@@ -3072,12 +3187,13 @@ function usageSlice(data, providerId, account) {
 				stopGrokPolling()
 				setGrokDevice(null)
 				setGrokBusy(false)
-				await loadGrok()
+				const status = await loadGrok()
+				const email = status.status === 'signedIn' && typeof status.email === 'string' && status.email.length > 0 ? status.email : undefined
 				// Give the provider an entry so its billing lands in the quota pill.
 				const providers = state.providers ?? []
 				if (!providers.some((provider) => provider.id === GROK_PROVIDER)) {
 					const index = providers.length
-					await operations.ensureGrokProvider({ index, label: grok.email ?? t('grokAccount') })
+					await operations.ensureGrokProvider({ index, label: email ?? status.displayLabel ?? t('grokAccount') })
 					await controller.load()
 				}
 			}
@@ -3338,18 +3454,341 @@ function usageSlice(data, providerId, account) {
 		}
 		//#endregion
 
-		//#region usage popover
-		/** One quota window as a compact inline meter (bar + short tag + number). */
+		//#region usage panel section
+		/** Refresh glyph shared by the balance action and retry control. */
+		function RefreshGlyph() {
+			return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true' },
+				h('path', {
+					d: 'M13 8a5 5 0 1 1-1.46-3.54M13 2.8v3.2H9.8',
+					fill: 'none',
+					stroke: 'currentColor',
+					strokeWidth: 1.3,
+					strokeLinecap: 'round',
+					strokeLinejoin: 'round',
+				}))
+		}
+
+		/** Known provider monograms and brand hues; unknown providers derive both from their id. */
+/**
+ * Official provider marks fetched from Iconify Logos (the SVG Logos collection),
+ * with Groq from groq.com/favicon.svg, OpenCode from opencode.ai/brand, WorkBuddy
+ * from thesvg.org, and Huawei/NVIDIA from Simple Icons. Inline vectors keep the
+ * standalone client offline and theme-safe; monogram fallback covers custom ids.
+ */
+const PROVIDER_LOGOS = {
+	'opencode-go': '<svg viewBox="0 0 240 300" fill="none" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#clip0_1401_86274)"><mask id="mask0_1401_86274" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="300"><path d="M240 0H0V300H240V0Z" fill="white"/></mask><g mask="url(#mask0_1401_86274)"><path d="M180 240H60V120H180V240Z" fill="#D2D2D2"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="#1F1F1F"/></g></g><defs><clipPath id="clip0_1401_86274"><rect width="240" height="300" fill="white"/></clipPath></defs></svg>',
+	'opencode-zen': '<svg viewBox="0 0 240 300" fill="none" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#clip0_1401_86274)"><mask id="mask0_1401_86274" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="300"><path d="M240 0H0V300H240V0Z" fill="white"/></mask><g mask="url(#mask0_1401_86274)"><path d="M180 240H60V120H180V240Z" fill="#D2D2D2"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="#1F1F1F"/></g></g><defs><clipPath id="clip0_1401_86274"><rect width="240" height="300" fill="white"/></clipPath></defs></svg>',
+	openai: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 260"><path d="M239.184 106.203a64.72 64.72 0 0 0-5.576-53.103C219.452 28.459 191 15.784 163.213 21.74A65.586 65.586 0 0 0 52.096 45.22a64.72 64.72 0 0 0-43.23 31.36c-14.31 24.602-11.061 55.634 8.033 76.74a64.67 64.67 0 0 0 5.525 53.102c14.174 24.65 42.644 37.324 70.446 31.36a64.72 64.72 0 0 0 48.754 21.744c28.481.025 53.714-18.361 62.414-45.481a64.77 64.77 0 0 0 43.229-31.36c14.137-24.558 10.875-55.423-8.083-76.483m-97.56 136.338a48.4 48.4 0 0 1-31.105-11.255l1.535-.87l51.67-29.825a8.6 8.6 0 0 0 4.247-7.367v-72.85l21.845 12.636c.218.111.37.32.409.563v60.367c-.056 26.818-21.783 48.545-48.601 48.601M37.158 197.93a48.35 48.35 0 0 1-5.781-32.589l1.534.921l51.722 29.826a8.34 8.34 0 0 0 8.441 0l63.181-36.425v25.221a.87.87 0 0 1-.358.665l-52.335 30.184c-23.257 13.398-52.97 5.431-66.404-17.803M23.549 85.38a48.5 48.5 0 0 1 25.58-21.333v61.39a8.29 8.29 0 0 0 4.195 7.316l62.874 36.272l-21.845 12.636a.82.82 0 0 1-.767 0L41.353 151.53c-23.211-13.454-31.171-43.144-17.804-66.405zm179.466 41.695l-63.08-36.63L161.73 77.86a.82.82 0 0 1 .768 0l52.233 30.184a48.6 48.6 0 0 1-7.316 87.635v-61.391a8.54 8.54 0 0 0-4.4-7.213m21.742-32.69l-1.535-.922l-51.619-30.081a8.39 8.39 0 0 0-8.492 0L99.98 99.808V74.587a.72.72 0 0 1 .307-.665l52.233-30.133a48.652 48.652 0 0 1 72.236 50.391zM88.061 139.097l-21.845-12.585a.87.87 0 0 1-.41-.614V65.685a48.652 48.652 0 0 1 79.757-37.346l-1.535.87l-51.67 29.825a8.6 8.6 0 0 0-4.246 7.367zm11.868-25.58L128.067 97.3l28.188 16.218v32.434l-28.086 16.218l-28.188-16.218z"/></svg>',
+	anthropic: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 176"><path fill="#181818" d="m147.487 0l70.081 175.78H256L185.919 0zM66.183 106.221l23.98-61.774l23.98 61.774zM70.07 0L0 175.78h39.18l14.33-36.914h73.308l14.328 36.914h39.179L110.255 0z"/></svg>',
+	deepseek: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 189"><path fill="#4d6bfe" d="M253.314 15.812c-2.711-1.329-3.88 1.203-5.465 2.49c-.542.414-1.001.954-1.46 1.452c-3.963 4.232-8.594 7.013-14.643 6.68c-8.845-.497-16.396 2.284-23.071 9.048c-1.419-8.341-6.133-13.322-13.309-16.517c-3.754-1.66-7.55-3.32-10.179-6.931c-1.836-2.572-2.336-5.436-3.254-8.258c-.584-1.702-1.168-3.445-3.13-3.736c-2.127-.331-2.961 1.452-3.796 2.947c-3.337 6.101-4.63 12.824-4.506 19.63c.292 15.315 6.759 27.515 19.608 36.19c1.46.995 1.836 1.99 1.377 3.444c-.876 2.988-1.92 5.893-2.837 8.88c-.584 1.91-1.46 2.325-3.504 1.494c-7.051-2.945-13.142-7.304-18.524-12.574c-9.136-8.84-17.397-18.592-27.701-26.228a121 121 0 0 0-7.343-5.022c-10.513-10.209 1.377-18.593 4.13-19.588c2.879-1.038 1.002-4.607-8.302-4.565s-17.814 3.154-28.66 7.304c-1.586.623-3.255 1.079-4.966 1.452c-9.845-1.867-20.066-2.283-30.747-1.079c-20.108 2.241-36.17 11.745-47.976 27.972C.872 59.802-2.466 81.963 1.623 105.079c4.297 24.36 16.729 44.53 35.837 60.301c19.816 16.35 42.637 24.36 68.67 22.825c15.81-.913 33.416-3.029 53.275-19.837c5.005 2.49 10.262 3.486 18.982 4.233c6.717.623 13.183-.332 18.19-1.369c7.842-1.66 7.3-8.923 4.464-10.25c-22.988-10.708-17.94-6.35-22.529-9.878c11.681-13.82 29.287-28.18 36.17-74.702c.543-3.693.084-6.018 0-9.006c-.041-1.825.376-2.53 2.462-2.739c5.757-.664 11.348-2.24 16.48-5.062c14.893-8.134 20.9-21.498 22.318-37.517c.21-2.449-.041-4.98-2.628-6.266M123.526 159.985c-22.278-17.513-33.083-23.282-37.547-23.033c-4.172.25-3.42 5.022-2.503 8.135c.96 3.07 2.211 5.187 3.963 7.884c1.21 1.785 2.045 4.44-1.21 6.433c-7.175 4.44-19.65-1.494-20.234-1.784c-14.518-8.55-26.658-19.839-35.21-35.276c-8.261-14.858-13.058-30.794-13.851-47.81c-.21-4.107 1-5.56 5.09-6.307c5.38-.996 10.93-1.204 16.311-.416C61.073 71.131 80.43 81.3 96.66 97.401c9.261 9.172 16.27 20.129 23.488 30.836c7.676 11.37 15.936 22.203 26.45 31.084c3.712 3.112 6.674 5.478 9.511 7.221c-8.552.955-22.82 1.163-32.582-6.557m10.68-68.684a3.27 3.27 0 0 1 3.296-3.278c.418 0 .793.082 1.127.206c.46.167.876.416 1.21.789c.584.581.918 1.41.918 2.283a3.267 3.267 0 0 1-3.296 3.278c-1.835 0-3.254-1.452-3.254-3.278m33.167 17.016c-2.128.872-4.255 1.618-6.3 1.701c-3.17.166-6.633-1.121-8.51-2.698c-2.92-2.449-5.006-3.817-5.882-8.092c-.376-1.826-.167-4.649.167-6.267c.75-3.486-.084-5.726-2.545-7.76c-2.003-1.661-4.548-2.117-7.343-2.117c-1.043 0-2.002-.457-2.712-.83c-1.168-.581-2.127-2.034-1.21-3.818c.293-.58 1.711-1.992 2.045-2.24c3.797-2.16 8.177-1.453 12.224.165c3.755 1.535 6.592 4.358 10.68 8.341c4.172 4.814 4.923 6.143 7.3 9.753c1.879 2.822 3.59 5.727 4.757 9.048c.71 2.075-.209 3.776-2.67 4.814z"/></svg>',
+	openrouter: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 181"><path fill="#7624f4" d="M198.973 0c29.97 0 54.265 24.296 54.265 54.265s-24.294 54.266-54.265 54.266l53.826 53.826c6.838 6.837 1.995 18.528-7.673 18.528H90.442C40.492 180.885 0 140.392 0 90.442S40.492 0 90.442 0zM90.443 36.177c-29.97 0-54.266 24.295-54.266 54.265s24.295 54.265 54.265 54.265s54.265-24.295 54.265-54.265s-24.295-54.265-54.265-54.265"/></svg>',
+	google: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 262"><path fill="#4285f4" d="M255.878 133.451c0-10.734-.871-18.567-2.756-26.69H130.55v48.448h71.947c-1.45 12.04-9.283 30.172-26.69 42.356l-.244 1.622l38.755 30.023l2.685.268c24.659-22.774 38.875-56.282 38.875-96.027"/><path fill="#34a853" d="M130.55 261.1c35.248 0 64.839-11.605 86.453-31.622l-41.196-31.913c-11.024 7.688-25.82 13.055-45.257 13.055c-34.523 0-63.824-22.773-74.269-54.25l-1.531.13l-40.298 31.187l-.527 1.465C35.393 231.798 79.49 261.1 130.55 261.1"/><path fill="#fbbc05" d="M56.281 156.37c-2.756-8.123-4.351-16.827-4.351-25.82c0-8.994 1.595-17.697 4.206-25.82l-.073-1.73L15.26 71.312l-1.335.635C5.077 89.644 0 109.517 0 130.55s5.077 40.905 13.925 58.602z"/><path fill="#eb4335" d="M130.55 50.479c24.514 0 41.05 10.589 50.479 19.438l36.844-35.974C195.245 12.91 165.798 0 130.55 0C79.49 0 35.393 29.301 13.925 71.947l42.211 32.783c10.59-31.477 39.891-54.251 74.414-54.251"/></svg>',
+	groq: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 33 33"><g clip-path="url(#a)"><path fill="#F43E01" d="M.54.39h32v32h-32z"/><path fill="#fff" d="m18.445 4.406-9.468 13.74 7.341.665-1.69 9.578 9.469-13.74-7.342-.664 1.69-9.579Z"/></g><defs><clipPath id="a"><path fill="#fff" d="M.54.39h32v32h-32z"/></clipPath></defs></svg>',
+	mistral: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 233"><path d="M186.182 0h46.545v46.545h-46.545z"/><path fill="#f7d046" d="M209.455 0H256v46.545h-46.545z"/><path d="M0 0h46.545v46.545H0zm0 46.545h46.545V93.09H0zm0 46.546h46.545v46.545H0zm0 46.545h46.545v46.545H0zm0 46.546h46.545v46.545H0z"/><path fill="#f7d046" d="M23.273 0h46.545v46.545H23.273z"/><path fill="#f2a73b" d="M209.455 46.545H256V93.09h-46.545zm-186.182 0h46.545V93.09H23.273z"/><path d="M139.636 46.545h46.545V93.09h-46.545z"/><path fill="#f2a73b" d="M162.909 46.545h46.545V93.09h-46.545zm-93.091 0h46.545V93.09H69.818z"/><path fill="#ee792f" d="M116.364 93.091h46.545v46.545h-46.545zm46.545 0h46.545v46.545h-46.545zm-93.091 0h46.545v46.545H69.818z"/><path d="M93.091 139.636h46.545v46.545H93.091z"/><path fill="#eb5829" d="M116.364 139.636h46.545v46.545h-46.545z"/><path fill="#ee792f" d="M209.455 93.091H256v46.545h-46.545zm-186.182 0h46.545v46.545H23.273z"/><path d="M186.182 139.636h46.545v46.545h-46.545z"/><path fill="#eb5829" d="M209.455 139.636H256v46.545h-46.545z"/><path d="M186.182 186.182h46.545v46.545h-46.545z"/><path fill="#eb5829" d="M23.273 139.636h46.545v46.545H23.273z"/><path fill="#ea3326" d="M209.455 186.182H256v46.545h-46.545zm-186.182 0h46.545v46.545H23.273z"/></svg>',
+	xai: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#fff" fill-rule="evenodd" d="M6.469 8.776L16.512 23h-4.464L2.005 8.776zm-.004 7.9l2.233 3.164L6.467 23H2zM22 2.582V23h-3.659V7.764zM22 1l-9.952 14.095l-2.233-3.163L17.533 1z"/></svg>',
+	'grok-build': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 246"><path d="M63.83 56.843c27.469-27.48 67.635-34.865 101.712-21.87l2.314.917c7.645 2.844 14.309 6.89 19.507 10.651l-28.857 13.342c-26.869-11.286-57.649-3.609-76.435 15.2c-25.405 25.414-30.539 69.484-.764 97.96L0 245.764c4.296-5.923 9.457-11.573 14.75-17.178l5.815-6.13l2.608-2.774c15.53-16.655 28.81-33.77 20.496-56.709l-.766-1.98c-14.592-35.497-6.094-77.096 20.928-104.15m156.956-21.587L256 0l-10.128 14.069c-21.094 29.716-30.456 48.424-21.11 88.659l-.065-.065c7.23 30.728-.503 64.803-25.472 89.802c-31.478 31.538-81.852 38.558-123.336 10.17l28.923-13.407c26.476 10.41 55.442 5.839 76.26-15.003c20.818-20.844 25.493-51.2 15.03-76.462c-1.989-4.79-7.952-5.992-12.125-2.909L98.87 157.755L220.786 35.147z"/></svg>',
+	'huawei-maas': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#e60012" d="M3.67 6.14S1.82 7.91 1.72 9.78v.35c.08 1.51 1.22 2.4 1.22 2.4c1.83 1.79 6.26 4.04 7.3 4.55c0 0 .06.03.1-.01l.02-.04v-.04C7.52 10.8 3.67 6.14 3.67 6.14M9.65 18.6c-.02-.08-.1-.08-.1-.08l-7.38.26c.8 1.43 2.15 2.53 3.56 2.2c.96-.25 3.16-1.78 3.88-2.3c.06-.05.04-.09.04-.09zm.08-.78C6.49 15.63.21 12.28.21 12.28c-.15.46-.2.9-.21 1.3v.07c0 1.07.4 1.82.4 1.82c.8 1.69 2.34 2.2 2.34 2.2c.7.3 1.4.31 1.4.31c.12.02 4.4 0 5.54 0c.05 0 .08-.05.08-.05v-.06c0-.03-.03-.05-.03-.05M9.06 3.19a3.42 3.42 0 0 0-2.57 3.15v.41c.03.6.16 1.05.16 1.05c.66 2.9 3.86 7.65 4.55 8.65c.05.05.1.03.1.03a.1.1 0 0 0 .06-.1c1.06-10.6-1.11-13.42-1.11-13.42c-.32.02-1.19.23-1.19.23m8.299 2.27s-.49-1.8-2.44-2.28c0 0-.57-.14-1.17-.22c0 0-2.18 2.81-1.12 13.43c.01.07.06.08.06.08c.07.03.1-.03.1-.03c.72-1.03 3.9-5.76 4.55-8.64c0 0 .36-1.4.02-2.34m-2.92 13.07s-.07 0-.09.05c0 0-.01.07.03.1c.7.51 2.85 2 3.88 2.3c0 0 .16.05.43.06h.14c.69-.02 1.9-.37 3-2.26l-7.4-.25zm7.83-8.41c.14-2.06-1.94-3.97-1.94-3.98c0 0-3.85 4.66-6.67 10.8c0 0-.03.08.02.13l.04.01h.06c1.06-.53 5.46-2.77 7.28-4.54c0 0 1.15-.93 1.21-2.42m1.52 2.14s-6.28 3.37-9.52 5.55c0 0-.05.04-.03.11c0 0 .03.06.07.06c1.16 0 5.56 0 5.67-.02c0 0 .57-.02 1.27-.29c0 0 1.56-.5 2.37-2.27c0 0 .73-1.45.17-3.14"/></svg>',
+	workbuddy: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 280"><g fill="none"><g clip-path="url(#SVGlmbeLd1A)"><rect width="280" height="280" fill="url(#SVGA1Npkd1r)" rx="60.421"/><g filter="url(#SVG1OG3AbNG)"><circle cx="88.25" cy="244.86" r="98.567" fill="#32e6b9" fill-opacity=".4"/></g><g filter="url(#SVG2jOUydHg)"><circle cx="223.384" cy="290.328" r="90.093" fill="#ffe355" fill-opacity=".49"/></g><path fill="url(#SVGYRtF9d8a)" fill-rule="evenodd" d="M204.15 6.894c2.746-2.463 2.911-2.558 4.924-2.679c3.262-.238 6.25 1.327 11.336 5.958c11.881 10.796 28.424 32.992 38.709 51.948l3.974 7.356l5.614 2.79c5.419 2.739 14.308 8.353 18.021 11.364c1.679 1.388 1.914 1.417 3.66.738c7.879-3.068 19.165.999 29.12 10.549c8.962 8.589 17.544 23.263 20.832 35.511c.48 1.971 1.118 6.209 1.35 9.365c.75 11.082-2.804 19.932-9.648 23.939c-1.398.807-1.491 1.026-1.452 4.512c.315 16.596-4.158 33.161-13.145 49.316c-10.144 18.139-28.207 36.903-52.654 54.581c-13.128 9.553-44.187 27.65-58.23 34.003c-33.641 15.145-60.609 20.955-84.034 18.085c-13.973-1.693-29.787-7.147-39.145-13.478c-2.464-1.703-2.853-1.808-4.736-1.269c-10.017 2.877-23.137-3.036-34.283-15.408c-4.446-4.946-11.62-17.089-13.946-23.587c-5.38-15.207-4.31-28.93 2.856-37.125c1.851-2.111 1.91-2.2 1.506-5.749c-.668-5.81-.971-14.408-.666-19.958l.241-5.184l-7.783-13.766c-12.052-21.444-19.706-39.451-22.66-53.209c-1.559-7.543-1.462-10.89.453-13.366c1.165-1.496 4.988-3.044 9.596-3.895c11.6-2.037 36.9-.193 65.046 4.776l2.924.505l6.424-5.683c10.665-9.448 17.751-14.745 30.814-22.89c13.615-8.519 28.98-15.526 46.284-21.075l5.552-1.779l3.05-8.013c10.927-28.844 22.118-50.11 30.096-57.183m-91.525 147.808c-12.35 7.13-18.525 10.695-23.062 14.691c-18.374 16.179-25.24 41.805-17.418 65.003c1.932 5.729 5.497 11.904 12.627 24.254c7.13 12.349 10.695 18.523 14.69 23.061c16.179 18.373 41.805 25.239 65.004 17.417c5.728-1.931 11.903-5.497 24.253-12.627l71.041-41.015c12.349-7.13 18.524-10.695 23.061-14.69c18.373-16.179 25.24-41.806 17.418-65.004c-1.932-5.729-5.497-11.903-12.627-24.252c-7.13-12.35-10.695-18.525-14.69-23.062c-16.179-18.374-41.806-25.24-65.004-17.418c-5.728 1.932-11.903 5.497-24.252 12.627z" clip-rule="evenodd"/><rect width="28.063" height="58.285" x="119.473" y="204.341" fill="#fff" rx="14.032" transform="rotate(-30 119.473 204.341)"/><rect width="28.063" height="58.285" x="195.186" y="160.627" fill="#fff" rx="14.032" transform="rotate(-30 195.186 160.627)"/></g><defs><linearGradient id="SVGA1Npkd1r" x1="140" x2="140" y1="0" y2="280" gradientUnits="userSpaceOnUse"><stop stop-color="#0ec8a9"/><stop offset="1" stop-color="#01c886"/></linearGradient><linearGradient id="SVGYRtF9d8a" x1="106.647" x2="237.632" y1="62.548" y2="289.42" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".8"/><stop offset=".438" stop-color="#fff"/></linearGradient><filter id="SVG1OG3AbNG" width="385.327" height="385.328" x="-104.414" y="52.196" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_744_3208" stdDeviation="47.049"/></filter><filter id="SVG2jOUydHg" width="334.191" height="334.192" x="56.288" y="123.233" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_744_3208" stdDeviation="38.501"/></filter><clipPath id="SVGlmbeLd1A"><rect width="280" height="280" fill="#fff" rx="60.421"/></clipPath></defs></g></svg>',
+	zai: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path fill="#fff" d="M256 39.956V216.15c-.1 22.005-18 39.85-40.034 39.85H39.942C17.875 256 0 238.119 0 216.044V39.956C0 17.881 17.875 0 39.942 0h176.116C238.125 0 256 17.881 256 39.956"/><path fill="#2d2d2d" d="M215.966 253.073H39.942c-20.453 0-37.019-16.572-37.019-37.032V39.955c0-20.46 16.566-37.032 37.019-37.032h176.116c20.453 0 37.019 16.572 37.019 37.032v176.179c-.093 20.367-16.659 36.94-37.111 36.94"/><path fill="#fff" d="M214.022 54.842L110.74 201.158H41.885L145.167 54.842zm-4.35 124.753v21.563h-86.068l12.124-17.213c1.85-2.684 4.997-4.35 8.329-4.35zM46.235 76.313V54.749l.443.012c6.641.08 85.625.08 85.625.08l-12.03 17.122c-1.852 2.684-4.998 4.35-8.33 4.35z"/></svg>',
+	'zai-coding-cn': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path fill="#fff" d="M256 39.956V216.15c-.1 22.005-18 39.85-40.034 39.85H39.942C17.875 256 0 238.119 0 216.044V39.956C0 17.881 17.875 0 39.942 0h176.116C238.125 0 256 17.881 256 39.956"/><path fill="#2d2d2d" d="M215.966 253.073H39.942c-20.453 0-37.019-16.572-37.019-37.032V39.955c0-20.46 16.566-37.032 37.019-37.032h176.116c20.453 0 37.019 16.572 37.019 37.032v176.179c-.093 20.367-16.659 36.94-37.111 36.94"/><path fill="#fff" d="M214.022 54.842L110.74 201.158H41.885L145.167 54.842zm-4.35 124.753v21.563h-86.068l12.124-17.213c1.85-2.684 4.997-4.35 8.329-4.35zM46.235 76.313V54.749l.443.012c6.641.08 85.625.08 85.625.08l-12.03 17.122c-1.852 2.684-4.998 4.35-8.33 4.35z"/></svg>',
+	moonshotai: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="m11.222 180.43l101.75 27.218a224 224 0 0 0 .64 21.683l63.53 16.99a128 128 0 0 1-59.584 9.226l-1.92-.17l-.47-.044l-.896-.095l-1.002-.107q-.838-.101-1.675-.213l-1.141-.15l-1.174-.17q-1.71-.25-3.413-.544l-.448-.086l-.8-.138l-1.141-.214l-.747-.16l-.992-.202l-.8-.17l-1.013-.214l-1.035-.246l-1.003-.234l-.725-.182l-.939-.234l-.96-.256l-1.013-.267l-.874-.245l-1.163-.32l-.661-.213l-.896-.267l-.992-.299l-1.12-.362l-.62-.203l-.852-.277l-.96-.33l-.704-.257l-.47-.16l-.725-.266l-1.077-.395l-.608-.235l-.854-.32l-.928-.373l-.938-.373l-.843-.342l-1.013-.426l-.672-.299l-.672-.288l-.438-.192l-.704-.32l-1.098-.501l-.555-.256l-1.024-.49l-.661-.32l-.896-.427l-.918-.47l-.992-.5l-.554-.289l-1.1-.586l-.607-.32l-.619-.342l-.49-.277l-1.003-.565l-.64-.363l-.544-.32l-.768-.437l-.875-.533l-.992-.598l-.554-.34l-.896-.566l-.651-.416l-.843-.533l-.746-.502l-.566-.373l-.576-.384l-.469-.32l-.47-.32l-.426-.299l-.608-.426l-.81-.576l-.737-.533l-.789-.576l-.597-.448l-.811-.608l-.81-.63l-.918-.714l-.48-.373l-.683-.555l-.789-.64l-.95-.778l-.49-.416l-.49-.416l-.46-.395l-.48-.427l-.65-.565l-.747-.661l-.725-.64l-.661-.619l-.715-.661l-.565-.533l-.939-.896q-.531-.514-1.056-1.035l-.31-.298l-.437-.448l-.736-.747l-.533-.544l-.533-.565a69 69 0 0 1-1.792-1.91l-.854-.938l-.661-.746l-.757-.854l-.448-.522l-.566-.662l-.618-.725l-.491-.597l-.288-.352l-.48-.587l-.704-.874l-.437-.555l-.534-.682l-.213-.267a128 128 0 0 1-15.36-25.619M.342 118.632l121.098 32.391a218 218 0 0 0-5.002 21.449l115.38 30.866a128.8 128.8 0 0 1-19.68 21.384L7.009 169.838l-.17-.49l-.373-1.11q-.273-.813-.534-1.631l-.074-.246a127 127 0 0 1-2.208-7.903l-.32-1.344l-.192-.853l-.224-1.034l-.192-.864l-.192-.96l-.182-.896l-.192-1.003a126 126 0 0 1-.757-4.543l-.181-1.259l-.118-.885l-.138-1.088a128 128 0 0 1-.203-1.717l-.053-.501c-.797-7.6-.919-15.256-.363-22.878m16.992-54.928L144.78 97.793a218 218 0 0 0-10.773 19.997l120.48 32.232a126.4 126.4 0 0 1-7.126 25.224l-123.2-32.957L1.323 109.44l.16-1.066l.086-.523l.106-.714l.16-.928l.192-1.046c.278-1.578.598-3.146.94-4.714l.298-1.322l.213-.907l.256-1.034c.235-.96.48-1.92.747-2.859l.298-1.088l.246-.885l.32-1.066l.266-.875l.32-1.024l.278-.875l.33-1.013a127 127 0 0 1 10.774-23.805zm47.381-46.928l120.373 32.189a222 222 0 0 0-18.005 18.355l83.445 22.323A127.8 127.8 0 0 1 256 118.068L22.465 55.61l.48-.693l.288-.427l.426-.586l.491-.694l.587-.81l.576-.768l.682-.917l.534-.694l.608-.778l.586-.747l.64-.789l.587-.736l.693-.821l.576-.704l.704-.821l.566-.64l.768-.875l.565-.64l.715-.789l.576-.619l.778-.832l.619-.64l.672-.714l1.792-1.813l1.067-1.045l.629-.598l.81-.757a129 129 0 0 1 24.235-17.886M128.182.01h1.034l.875.01l.736.011l.576.021l.725.022l.491.01l.81.032l.502.022l.64.032l.576.021l.928.053l1.12.075l1.536.117l.939.075l.469.043l.821.085l.875.085l.501.054l1.088.128l.534.064l1.152.149l.864.107l.448.064l.693.106l2.208.341l.747.128l.693.118l1.493.277l.982.192l1.173.235l.49.106l.8.171l.438.107l.661.138l.448.107l.694.16l.522.128l.758.181l1.024.256l1.194.32l1.206.32l1.205.341l.533.16l.747.214l.832.256l.779.245l.533.17l.533.171l.81.267l1.057.352l1.088.384l.512.181l.683.246l.992.362l1.173.437l1.237.48l1.067.427l.501.213l.64.256l.438.192l.672.278l.426.192l.608.266l1.174.512l1.066.49l.79.374l.8.384l.64.299l.98.49l.972.48l1.088.555l.565.298l.523.278l.49.256l.64.352l.438.234l.554.31l.939.533l1.13.64l.929.544l.608.362l.565.342l1.024.629l.939.587l1.045.66l.384.257l.683.437l.896.597l.426.288l.662.448l.66.459l.246.181c.576.395 1.152.8 1.717 1.216l.886.64l.693.512l.597.459l.918.693l.874.683l.427.32l.533.437l.918.736l.842.693l.907.757a129 129 0 0 1 20.363 21.662L77.035 10.612l.662-.288l.693-.298l.864-.363l.917-.373c1.206-.48 2.422-.96 3.638-1.397l1.024-.374l.992-.352l.896-.32l1.024-.33c.928-.32 1.877-.619 2.816-.907l.97-.288l.918-.267l1.088-.32l.906-.245l1.067-.277l.917-.256l.96-.245l.97-.235l1.014-.235l.96-.213l1.045-.224l.971-.213l1.013-.192l.982-.192l1.066-.192l.971-.17l1.045-.182l.982-.15l1.034-.16l.982-.138l1.088-.139l.97-.128l1.12-.128l.96-.106l1.12-.107a69 69 0 0 1 2.987-.256l1.13-.085l.96-.054l1.174-.064l.992-.042l1.067-.043l1.034-.021L126.08.02l2.102-.02z"/></svg>',
+	'kimi-coding': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="m11.222 180.43l101.75 27.218a224 224 0 0 0 .64 21.683l63.53 16.99a128 128 0 0 1-59.584 9.226l-1.92-.17l-.47-.044l-.896-.095l-1.002-.107q-.838-.101-1.675-.213l-1.141-.15l-1.174-.17q-1.71-.25-3.413-.544l-.448-.086l-.8-.138l-1.141-.214l-.747-.16l-.992-.202l-.8-.17l-1.013-.214l-1.035-.246l-1.003-.234l-.725-.182l-.939-.234l-.96-.256l-1.013-.267l-.874-.245l-1.163-.32l-.661-.213l-.896-.267l-.992-.299l-1.12-.362l-.62-.203l-.852-.277l-.96-.33l-.704-.257l-.47-.16l-.725-.266l-1.077-.395l-.608-.235l-.854-.32l-.928-.373l-.938-.373l-.843-.342l-1.013-.426l-.672-.299l-.672-.288l-.438-.192l-.704-.32l-1.098-.501l-.555-.256l-1.024-.49l-.661-.32l-.896-.427l-.918-.47l-.992-.5l-.554-.289l-1.1-.586l-.607-.32l-.619-.342l-.49-.277l-1.003-.565l-.64-.363l-.544-.32l-.768-.437l-.875-.533l-.992-.598l-.554-.34l-.896-.566l-.651-.416l-.843-.533l-.746-.502l-.566-.373l-.576-.384l-.469-.32l-.47-.32l-.426-.299l-.608-.426l-.81-.576l-.737-.533l-.789-.576l-.597-.448l-.811-.608l-.81-.63l-.918-.714l-.48-.373l-.683-.555l-.789-.64l-.95-.778l-.49-.416l-.49-.416l-.46-.395l-.48-.427l-.65-.565l-.747-.661l-.725-.64l-.661-.619l-.715-.661l-.565-.533l-.939-.896q-.531-.514-1.056-1.035l-.31-.298l-.437-.448l-.736-.747l-.533-.544l-.533-.565a69 69 0 0 1-1.792-1.91l-.854-.938l-.661-.746l-.757-.854l-.448-.522l-.566-.662l-.618-.725l-.491-.597l-.288-.352l-.48-.587l-.704-.874l-.437-.555l-.534-.682l-.213-.267a128 128 0 0 1-15.36-25.619M.342 118.632l121.098 32.391a218 218 0 0 0-5.002 21.449l115.38 30.866a128.8 128.8 0 0 1-19.68 21.384L7.009 169.838l-.17-.49l-.373-1.11q-.273-.813-.534-1.631l-.074-.246a127 127 0 0 1-2.208-7.903l-.32-1.344l-.192-.853l-.224-1.034l-.192-.864l-.192-.96l-.182-.896l-.192-1.003a126 126 0 0 1-.757-4.543l-.181-1.259l-.118-.885l-.138-1.088a128 128 0 0 1-.203-1.717l-.053-.501c-.797-7.6-.919-15.256-.363-22.878m16.992-54.928L144.78 97.793a218 218 0 0 0-10.773 19.997l120.48 32.232a126.4 126.4 0 0 1-7.126 25.224l-123.2-32.957L1.323 109.44l.16-1.066l.086-.523l.106-.714l.16-.928l.192-1.046c.278-1.578.598-3.146.94-4.714l.298-1.322l.213-.907l.256-1.034c.235-.96.48-1.92.747-2.859l.298-1.088l.246-.885l.32-1.066l.266-.875l.32-1.024l.278-.875l.33-1.013a127 127 0 0 1 10.774-23.805zm47.381-46.928l120.373 32.189a222 222 0 0 0-18.005 18.355l83.445 22.323A127.8 127.8 0 0 1 256 118.068L22.465 55.61l.48-.693l.288-.427l.426-.586l.491-.694l.587-.81l.576-.768l.682-.917l.534-.694l.608-.778l.586-.747l.64-.789l.587-.736l.693-.821l.576-.704l.704-.821l.566-.64l.768-.875l.565-.64l.715-.789l.576-.619l.778-.832l.619-.64l.672-.714l1.792-1.813l1.067-1.045l.629-.598l.81-.757a129 129 0 0 1 24.235-17.886M128.182.01h1.034l.875.01l.736.011l.576.021l.725.022l.491.01l.81.032l.502.022l.64.032l.576.021l.928.053l1.12.075l1.536.117l.939.075l.469.043l.821.085l.875.085l.501.054l1.088.128l.534.064l1.152.149l.864.107l.448.064l.693.106l2.208.341l.747.128l.693.118l1.493.277l.982.192l1.173.235l.49.106l.8.171l.438.107l.661.138l.448.107l.694.16l.522.128l.758.181l1.024.256l1.194.32l1.206.32l1.205.341l.533.16l.747.214l.832.256l.779.245l.533.17l.533.171l.81.267l1.057.352l1.088.384l.512.181l.683.246l.992.362l1.173.437l1.237.48l1.067.427l.501.213l.64.256l.438.192l.672.278l.426.192l.608.266l1.174.512l1.066.49l.79.374l.8.384l.64.299l.98.49l.972.48l1.088.555l.565.298l.523.278l.49.256l.64.352l.438.234l.554.31l.939.533l1.13.64l.929.544l.608.362l.565.342l1.024.629l.939.587l1.045.66l.384.257l.683.437l.896.597l.426.288l.662.448l.66.459l.246.181c.576.395 1.152.8 1.717 1.216l.886.64l.693.512l.597.459l.918.693l.874.683l.427.32l.533.437l.918.736l.842.693l.907.757a129 129 0 0 1 20.363 21.662L77.035 10.612l.662-.288l.693-.298l.864-.363l.917-.373c1.206-.48 2.422-.96 3.638-1.397l1.024-.374l.992-.352l.896-.32l1.024-.33c.928-.32 1.877-.619 2.816-.907l.97-.288l.918-.267l1.088-.32l.906-.245l1.067-.277l.917-.256l.96-.245l.97-.235l1.014-.235l.96-.213l1.045-.224l.971-.213l1.013-.192l.982-.192l1.066-.192l.971-.17l1.045-.182l.982-.15l1.034-.16l.982-.138l1.088-.139l.97-.128l1.12-.128l.96-.106l1.12-.107a69 69 0 0 1 2.987-.256l1.13-.085l.96-.054l1.174-.064l.992-.042l1.067-.043l1.034-.021L126.08.02l2.102-.02z"/></svg>',
+	'qwen-token-plan': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 253"><path fill="#623ae7" d="M129.263 0a6.75 6.75 0 0 1 5.88 3.374l15.256 26.424l65.258-.482a6.75 6.75 0 0 1 5.892 3.373l16.843 29.172a6.75 6.75 0 0 1-.038 6.811l-15.569 26.29a6.7 6.7 0 0 1-.887 1.182l33.195 56.28a6.75 6.75 0 0 1 .021 6.72l-16.94 29.706a6.75 6.75 0 0 1-5.86 3.405h-30.513l-32.21 56.756a6.75 6.75 0 0 1-5.868 3.417h-33.686a6.75 6.75 0 0 1-5.88-3.438l-15.022-26.7l-67.31.06a6.75 6.75 0 0 1-5.831-3.343l-17.256-29.523a6.75 6.75 0 0 1-.018-6.777l15.256-26.425L.929 100.008a6.75 6.75 0 0 1-.025-6.79l16.843-29.172a6.75 6.75 0 0 1 5.917-3.374l30.553.339a6.7 6.7 0 0 1 1.789.262L89.258 3.562a6.75 6.75 0 0 1 5.81-3.379z"/><path fill="#fff" d="m180.679 97.445l36.108.025l33.198 58.74h-34.51l-17.266-30.239l-68.54 119.948l-17.218-29.263zM57.85 66.893l69.028 118.902l-17.872 30.86l-67.905-.622l17.255-29.887l34.82.166L23.567 66.981zm37.24-60.8l17.256 29.887l-17.554 30.07l138.147-.616l-17.064 29.733l-137.896.33L59.917 66.05z"/></svg>',
+	minimax: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 214"><defs><linearGradient id="SVGmtumkb6N" x1="0%" x2="100.182%" y1="50.057%" y2="50.057%"><stop offset="0%" stop-color="#e2167e"/><stop offset="100%" stop-color="#fe603c"/></linearGradient></defs><path fill="url(#SVGmtumkb6N)" d="M173.632 0c12.33 0 22.325 9.888 22.325 22.08v133.344a7.893 7.893 0 0 0 7.936 7.562a7.893 7.893 0 0 0 7.926-7.562V75.722a21.973 21.973 0 0 1 22.09-21.855A21.973 21.973 0 0 1 256 75.733v69.984a6.923 6.923 0 0 1-6.955 6.88a6.923 6.923 0 0 1-6.965-6.88V75.733a8.13 8.13 0 0 0-8.17-8.085a8.13 8.13 0 0 0-8.171 8.085v79.701a21.73 21.73 0 0 1-21.846 21.61a21.73 21.73 0 0 1-21.845-21.61V22.101a8.373 8.373 0 0 0-8.405-8.032a8.373 8.373 0 0 0-8.416 8.022l-.011 169.642c-.07 11.996-9.85 21.665-21.845 21.6a21.73 21.73 0 0 1-21.846-21.61v-20.63c0-3.798 3.115-6.88 6.955-6.88s6.955 3.082 6.955 6.88v20.63c0 2.804 1.514 5.396 3.968 6.804a8.04 8.04 0 0 0 7.936 0a7.83 7.83 0 0 0 3.968-6.805V22.08C151.307 9.888 161.3 0 173.632 0m-60.523 0c12.331 0 22.326 9.888 22.326 22.08v122.912a6.91 6.91 0 0 1-6.955 6.88a6.91 6.91 0 0 1-6.955-6.88V22.08a8.373 8.373 0 0 0-8.416-8.32a8.373 8.373 0 0 0-8.416 8.32v149.47c-.07 12.128-9.952 21.905-22.08 21.846c-12.131.065-22.02-9.714-22.09-21.846V75.733a8.13 8.13 0 0 0-8.171-8.085a8.13 8.13 0 0 0-8.17 8.085v40.533a21.973 21.973 0 0 1-22.091 21.856A21.973 21.973 0 0 1 0 116.266v-14.698c0-3.808 3.115-6.891 6.955-6.891s6.965 3.093 6.965 6.89v14.7c0 4.458 3.659 8.074 8.17 8.074c4.513 0 8.171-3.616 8.171-8.075V75.722c.07-12.127 9.953-21.904 22.08-21.845c12.132-.065 22.02 9.714 22.091 21.845v95.83c0 4.469 3.659 8.085 8.181 8.085c4.512 0 8.171-3.616 8.171-8.086V22.08C90.784 9.888 100.779 0 113.109 0"/></svg>',
+	cerebras: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 336"><path fill="#f15a29" d="M167.511 21.95c-80.389 0-145.56 65.172-145.56 145.561s65.171 145.561 145.56 145.561v21.95C75 335.023 0 260.024 0 167.513C0 74.998 75 0 167.511 0zM256 62.692l-14.109 16.816c-48.702-40.86-121.299-34.51-162.156 14.186c-40.86 48.702-34.511 121.292 14.186 162.15L79.813 272.66C21.827 224.01 14.267 137.574 62.919 79.586C111.57 21.6 198.011 14.039 256 62.69m-39.165 10.613l-10.247 19.412C165.243 70.89 114.05 86.707 92.225 128.05c-21.817 41.33-5.995 92.538 35.335 114.355l-10.248 19.412c-52.05-27.477-71.976-91.964-44.499-144.015C100.297 65.74 164.77 45.82 216.835 73.304m-49.324 40.035c-29.92 0-54.175 24.256-54.175 54.176s24.255 54.176 54.175 54.176v21.95c-42.043 0-76.126-34.083-76.126-76.126s34.083-76.126 76.126-76.126z"/><path d="M187.64 149.296a35.1 35.1 0 0 0-7.983-6.403a17 17 0 0 0-8.524-2.384c-3.985 0-7.556.733-10.694 2.191c-3.152 1.473-5.835 3.416-8.076 5.863a24.7 24.7 0 0 0-5.087 8.418a28.9 28.9 0 0 0-1.722 9.876c0 3.415.576 6.717 1.722 9.883c1.16 3.173 2.846 5.977 5.087 8.417s4.93 4.39 8.076 5.863c3.138 1.459 6.71 2.192 10.694 2.192c3.387 0 6.532-.712 9.435-2.106a20.54 20.54 0 0 0 7.435-6.134l14.516 15.74c-2.178 2.19-4.697 4.09-7.536 5.677a52.7 52.7 0 0 1-16.955 5.941q-3.992.64-6.895.64a51.9 51.9 0 0 1-18.5-3.286a44.2 44.2 0 0 1-15.048-9.343a44 44 0 0 1-10.069-14.543c-2.483-5.678-3.728-11.983-3.728-18.941c0-6.945 1.245-13.263 3.728-18.934a44 44 0 0 1 10.069-14.55a44.4 44.4 0 0 1 15.048-9.336a51.9 51.9 0 0 1 18.5-3.295c5.557 0 11.157 1.075 16.778 3.203a38.14 38.14 0 0 1 14.785 10.16z"/></svg>',
+	together: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 239"><path fill="#ef2cc1" d="M247.415 31.93C229.747 1.414 190.61-9.04 160.005 8.575c-19.689 11.335-31.05 31.376-31.943 52.463l63.95.082l-.008 5.467h-63.946c.412 9.967 3.175 19.898 8.523 29.136c17.668 30.515 56.806 40.97 87.413 23.351c30.607-17.616 41.093-56.637 23.421-87.152z"/><path fill="#caaef5" d="M8.583 31.91c-17.669 30.515-7.183 69.532 23.42 87.152c19.69 11.334 42.78 11.12 61.544 1.352l-31.9-55.257L66.4 62.43l31.97 55.21c8.45-5.34 15.699-12.69 21.046-21.927c17.669-30.516 7.183-69.533-23.42-87.153C65.386-9.06 26.251 1.395 8.583 31.91"/><path fill="#fc4c02" d="M127.986 238.15c35.34 0 63.988-28.562 63.988-63.797c0-22.668-11.73-42.497-29.596-53.816l-32.049 55.176l-4.745-2.74l31.97-55.21c-8.86-4.627-18.872-7.207-29.572-7.207c-35.341 0-63.989 28.562-63.989 63.797s28.648 63.797 63.989 63.797z"/></svg>',
+	fireworks: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 127"><path fill="#6720ff" d="m157.863 0l-29.877 71.595L98.081 0H78.897l32.777 78.266c2.719 6.53 9.095 10.748 16.2 10.748s13.467-4.218 16.2-10.72L177.048 0zm12.766 109.082l54.653-55.256l-7.455-17.587l-59.698 60.469c-4.989 5.059-6.418 12.514-3.657 19.044c2.746 6.474 9.095 10.664 16.171 10.664l.028.029l85.329-.21l-7.455-17.588l-77.902.435zM30.718 53.784l7.455-17.587L97.87 96.666c4.989 5.045 6.432 12.528 3.657 19.044c-2.746 6.489-9.122 10.664-16.171 10.664l-85.329-.196l-.028.028l7.455-17.587l77.902.435z"/></svg>',
+	nvidia: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#76b900" d="M8.948 8.798v-1.43a7 7 0 0 1 .424-.018c3.922-.124 6.493 3.374 6.493 3.374s-2.774 3.851-5.75 3.851a3.7 3.7 0 0 1-1.158-.185v-4.346c1.528.185 1.837.857 2.747 2.385l2.04-1.714s-1.492-1.952-4-1.952a6 6 0 0 0-.796.035m0-4.735v2.138l.424-.027c5.45-.185 9.01 4.47 9.01 4.47s-4.08 4.964-8.33 4.964a6.5 6.5 0 0 1-1.095-.097v1.325c.3.035.61.062.91.062c3.957 0 6.82-2.023 9.593-4.408c.459.371 2.34 1.263 2.73 1.652c-2.633 2.208-8.772 3.984-12.253 3.984c-.335 0-.653-.018-.971-.053v1.864H24V4.063zm0 10.326v1.131c-3.657-.654-4.673-4.46-4.673-4.46s1.758-1.944 4.673-2.262v1.237H8.94c-1.528-.186-2.73 1.245-2.73 1.245s.68 2.412 2.739 3.11M2.456 10.9s2.164-3.197 6.5-3.533V6.201C4.153 6.59 0 10.653 0 10.653s2.35 6.802 8.948 7.42v-1.237c-4.84-.6-6.492-5.936-6.492-5.936"/></svg>',
+	huggingface: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 238"><path fill="#fff" d="M255.138 174.711a23.6 23.6 0 0 0-3.2-7.075q.468-1.713.707-3.47c1.029-7.428-1.545-14.232-6.4-19.49c-2.629-2.874-5.446-4.771-8.431-5.936a112.6 112.6 0 0 0 2.956-25.57c0-3.93-.223-7.78-.595-11.574a136 136 0 0 0-.705-5.67a113 113 0 0 0-3.794-16.42a114 114 0 0 0-3.795-10.41a114 114 0 0 0-7.51-14.605a102 102 0 0 0-6.1-9.026a86 86 0 0 0-3.361-4.283a112 112 0 0 0-11.229-11.793a86 86 0 0 0-4.119-3.556a102 102 0 0 0-4.256-3.363a120 120 0 0 0-9.028-6.1C169.148 5.968 149.06 0 127.582 0C65.069 0 14.403 50.666 14.403 113.178a112.6 112.6 0 0 0 3.01 25.88c-2.685 1.166-5.26 2.982-7.645 5.611c-4.853 5.26-7.428 12.037-6.398 19.466c.155 1.181.392 2.35.705 3.498a23.6 23.6 0 0 0-3.2 7.078c-1.491 5.67-1 10.782.895 15.265c-2.06 5.856-1.545 12.09 1.139 17.514c1.951 3.959 4.745 7.02 8.187 9.759c4.093 3.253 9.217 6.019 15.4 8.67c7.374 3.145 16.372 6.1 20.461 7.184c10.573 2.738 20.71 4.473 30.989 4.557c14.643.136 27.247-3.307 36.272-12.116c4.434.543 8.896.815 13.362.814c4.72-.01 9.435-.308 14.121-.89c9.005 8.865 21.654 12.34 36.347 12.2c10.273-.082 20.41-1.817 30.951-4.56c4.12-1.083 13.114-4.038 20.498-7.181c6.181-2.658 11.304-5.422 15.426-8.672c3.416-2.737 6.206-5.8 8.16-9.759c2.71-5.42 3.199-11.656 1.165-17.514c1.878-4.479 2.366-9.603.875-15.265zm-10.49 14.88c2.077 3.94 2.21 8.395.377 12.541c-2.78 6.288-9.683 11.239-23.096 16.558c-8.337 3.307-15.973 5.42-16.035 5.44c-11.028 2.86-21.007 4.313-29.634 4.313c-14.295 0-24.935-3.945-31.685-11.736a106.3 106.3 0 0 1-34.494.195c-6.755 7.662-17.328 11.54-31.511 11.54c-8.635 0-18.608-1.451-29.634-4.312c-.068-.02-7.7-2.133-16.035-5.44c-13.412-5.317-20.311-10.265-23.096-16.558c-1.833-4.148-1.7-8.601.377-12.542q.289-.549.618-1.068a15.9 15.9 0 0 1-2.148-12.855c.825-3.135 2.53-5.743 4.845-7.616a15.9 15.9 0 0 1-2.15-5.994c-.666-4.617.865-9.227 4.313-12.99c2.684-2.925 6.479-4.534 10.682-4.534h.111a105 105 0 0 1-4.764-31.375C21.689 55.146 68.725 8.11 126.738 8.11c58.025 0 105.049 47.036 105.049 105.048a105 105 0 0 1-4.797 31.45q.76-.076 1.492-.077c4.201 0 7.997 1.609 10.68 4.534c3.447 3.755 4.982 8.37 4.314 12.99a15.9 15.9 0 0 1-2.15 5.995c2.314 1.872 4.02 4.48 4.845 7.616a15.94 15.94 0 0 1-2.148 12.855c.22.34.428.699.618 1.064z"/><path fill="#ff9d00" d="M243.95 188.509a15.94 15.94 0 0 0 2.149-12.856c-.826-3.135-2.531-5.743-4.846-7.616a15.9 15.9 0 0 0 2.15-5.994c.667-4.616-.864-9.227-4.312-12.99c-2.684-2.924-6.48-4.534-10.682-4.534q-.731 0-1.491.076a105 105 0 0 0 4.788-31.449c0-58.012-47.037-105.049-105.05-105.049S21.609 55.121 21.609 113.146a105 105 0 0 0 4.764 31.374h-.111c-4.202 0-7.997 1.61-10.68 4.535c-3.446 3.755-4.98 8.368-4.314 12.99a15.9 15.9 0 0 0 2.15 5.993c-2.314 1.874-4.02 4.482-4.844 7.618a15.92 15.92 0 0 0 2.15 12.857a14 14 0 0 0-.617 1.067c-2.076 3.942-2.21 8.396-.377 12.543c2.778 6.286 9.683 11.239 23.096 16.557c8.337 3.307 15.973 5.42 16.035 5.44c11.028 2.86 21.007 4.314 29.634 4.314c14.183 0 24.761-3.878 31.51-11.542a106.3 106.3 0 0 0 34.495-.195c6.746 7.791 17.39 11.737 31.685 11.737c8.634 0 18.608-1.453 29.634-4.313c.067-.02 7.7-2.134 16.035-5.441c13.413-5.315 20.311-10.269 23.096-16.557c1.833-4.148 1.7-8.602-.377-12.543q-.287-.554-.619-1.067zm-138.722 16.383a42 42 0 0 1-1.868 2.977c-1.747 2.557-4.044 4.51-6.709 5.963c-5.098 2.778-11.548 3.75-18.098 3.75c-10.352 0-20.97-2.423-26.912-3.966c-.292-.076-36.458-10.293-31.884-18.994c.77-1.462 2.04-2.046 3.636-2.046c6.448 0 18.185 9.601 23.232 9.601c1.126 0 1.922-.48 2.246-1.65c2.15-7.714-32.679-10.955-29.745-22.127c.518-1.976 1.921-2.778 3.896-2.778c8.524-.001 27.658 14.991 31.66 14.991c.308 0 .528-.09.647-.278l.052-.086c1.877-3.101.8-5.356-12.067-13.238l-1.236-.752c-14.158-8.571-24.102-13.723-18.446-19.876c.65-.711 1.57-1.026 2.69-1.026c1.33 0 2.937.445 4.707 1.19c7.478 3.153 17.837 11.754 22.176 15.5a168 168 0 0 1 2.028 1.79s5.482 5.7 8.797 5.7c.763 0 1.41-.299 1.849-1.043c2.351-3.963-21.828-22.288-23.195-29.846c-.924-5.123.648-7.718 3.558-7.718c1.383 0 3.07.588 4.934 1.77c5.78 3.67 16.943 22.847 21.032 30.306c1.37 2.5 3.708 3.557 5.815 3.557c4.18 0 7.448-4.155.383-9.436c-10.62-7.946-6.893-20.932-1.825-21.728q.325-.05.653-.052c4.609 0 6.642 7.943 6.642 7.943s5.958 14.966 16.197 25.196c9.29 9.284 10.586 16.905 5.175 26.402zm33.102 1.753l-.53.063l-.907.104q-.714.074-1.43.14l-.468.043l-.425.036l-.605.049q-.334.025-.668.047l-.666.045l-.147.008l-.524.031l-.223.012l-.621.03l-.723.03l-.656.023l-.438.012h-.22c-.138 0-.273.008-.41.01h-.217q-.204-.002-.41.007l-.555.006h-.778q-.915 0-1.826-.018l-.492-.01c-.14 0-.28-.008-.42-.012l-.52-.016l-.649-.025l-.583-.025l-.151-.006l-.556-.03q-.231-.012-.461-.026l-.36-.021a99 99 0 0 1-1.353-.096l-.473-.037l-.596-.051l-.698-.065q-.584-.054-1.167-.12h-.018c5.68-12.678 2.808-24.512-8.672-35.973c-7.528-7.517-12.542-18.62-13.574-21.057c-2.103-7.215-7.67-15.24-16.917-15.24q-1.174.003-2.334.186c-4.05.636-7.59 2.968-10.117 6.476c-2.728-3.394-5.382-6.093-7.781-7.618c-3.617-2.292-7.226-3.456-10.744-3.456c-4.388 0-8.312 1.802-11.047 5.072l-.068.083l-.154-.648l-.006-.027a92 92 0 0 1-1.31-6.727c0-.017 0-.031-.008-.046l-.077-.511l-.122-.83q-.049-.346-.094-.688q-.046-.344-.09-.689a70 70 0 0 1-.16-1.347l-.007-.056a97 97 0 0 1-.289-3.032l-.043-.585q-.02-.24-.034-.485c0-.037-.005-.076-.007-.11l-.041-.65q-.022-.352-.039-.704l-.035-.705l-.025-.615l-.007-.187l-.019-.57l-.013-.481c0-.193-.01-.387-.013-.58l-.01-.608c-.002-.202 0-.404-.005-.606c-.006-.204 0-.407 0-.61c0-52.022 42.176-94.198 94.21-94.198s94.21 42.176 94.21 94.197v1.217q-.001.306-.01.608c0 .17-.007.335-.012.504q-.001.226-.012.445c0 .19-.011.379-.017.569v.016l-.051 1.238l-.008.137l-.032.616l-.03.489a98 98 0 0 1-.271 3.47v.015q-.03.326-.066.65l-.166 1.51l-.064.507l-.078.594q-.042.326-.088.65l-.105.725l-.087.57l-.102.645q-.051.323-.11.644c-.043.214-.075.428-.112.643q-.111.641-.235 1.28q-.248 1.274-.521 2.541q-.069.315-.142.632c-2.651-2.577-6.161-3.98-10.035-3.98c-3.514 0-7.126 1.162-10.742 3.455c-2.4 1.524-5.052 4.224-7.783 7.619c-2.53-3.51-6.07-5.84-10.116-6.478a15 15 0 0 0-2.334-.184c-9.247 0-14.817 8.021-16.918 15.24c-1.043 2.437-6.052 13.536-13.586 21.07c-11.47 11.433-14.37 23.22-8.773 35.836zm97.255-25.37l-.037.11q-.038.106-.08.211a6.5 6.5 0 0 1-.55 1.026q-.311.465-.683.884c-.057.064-.112.128-.176.191q-.132.143-.272.282c-1.675 1.66-4.226 3.113-7.11 4.448q-.489.222-.993.444l-.333.147a66 66 0 0 1-1.362.58l-.694.287c-1.622.667-3.284 1.303-4.906 1.932l-.692.268l-.686.268q-.682.267-1.35.534l-.66.266l-.647.266l-.32.133q-.316.133-.626.266c-4.77 2.046-8.201 4.128-7.48 6.712q.03.11.067.21q.097.288.262.542q.098.154.223.285c.847.88 2.39.74 4.335.042q.238-.085.483-.183q.166-.064.334-.131l.168-.071c.445-.19.916-.4 1.398-.63c.12-.055.243-.11.364-.174c2.378-1.163 5.074-2.73 7.75-4.156q.616-.331 1.23-.646a57 57 0 0 1 2.025-1c2.533-1.192 4.914-2.037 6.83-2.037c.897 0 1.691.184 2.351.607l.11.073a3.6 3.6 0 0 1 1.023 1.101q.08.129.15.264c.946 1.795.154 3.656-1.698 5.48c-1.779 1.75-4.546 3.466-7.692 5.056q-.349.178-.704.35c-9.36 4.597-21.616 8.059-21.79 8.102c-3.267.847-7.938 1.96-13.201 2.791l-.78.12l-.126.02q-1.79.267-3.59.473l-.11.011a84 84 0 0 1-6.66.505h-.034q-1.208.044-2.416.043h-.927a59 59 0 0 1-3.68-.166q-.042.002-.088-.007a47 47 0 0 1-3.56-.42l-.9-.151q-.206-.037-.409-.077l-.032-.007a35 35 0 0 1-1.288-.27c-.247-.057-.496-.113-.74-.178l-.147-.039q-.182-.046-.36-.094l-.067-.018l-.384-.11l-.416-.122l-.05-.015l-.362-.11l-.407-.131q-.167-.058-.335-.112l-.245-.086q-.354-.124-.703-.259l-.221-.085l-.183-.074q-.528-.212-1.05-.445l-.23-.11l-.039-.018q-.123-.058-.245-.112a21 21 0 0 1-.477-.237l-.047-.024l-.23-.12a19 19 0 0 1-1.195-.679l-.214-.13c-.11-.068-.211-.136-.317-.204l-.278-.185a10 10 0 0 1-.3-.207l-.179-.127a17 17 0 0 1-.557-.416q-.145-.114-.288-.223q-.318-.255-.625-.525l-.009-.008q-.3-.26-.585-.534l-.01-.013q-.15-.14-.294-.287t-.286-.293q-.142-.149-.28-.304q-.134-.145-.264-.294l-.03-.034a19 19 0 0 1-1.258-1.634l-.154-.228q-.153-.226-.302-.453l-.293-.452a38 38 0 0 1-.712-1.145q-.122-.204-.24-.406q-.064-.11-.125-.222c-.04-.078-.09-.156-.133-.234l-.07-.123l-.043-.081a13 13 0 0 1-.246-.451q-.053-.1-.11-.2l-.113-.213l-.11-.212l-.214-.432l-.102-.212q-.109-.23-.212-.454q-.043-.092-.081-.183a14 14 0 0 1-.273-.63c-.058-.14-.111-.28-.169-.419q-.24-.615-.448-1.243q-.063-.185-.118-.372q-.134-.423-.243-.854a16 16 0 0 1-.232-1.011q-.064-.3-.11-.605q-.051-.3-.087-.599a16 16 0 0 1-.108-1.193c0-.066-.006-.133-.007-.199q-.01-.197-.011-.395c-.07-5.31 2.619-10.418 8.365-16.16c10.235-10.226 16.197-25.196 16.197-25.196s.16-.628.495-1.53q.167-.45.351-.893q.21-.5.453-.985l.047-.095q.311-.619.678-1.206c.056-.09.11-.181.175-.27q.272-.407.577-.789q.235-.293.498-.563c.594-.611 1.272-1.111 2.039-1.378l.097-.031q.096-.031.194-.06q.116-.03.23-.055l.036-.006a4 4 0 0 1 .49-.066h.015c.086 0 .172-.009.26-.009q.33.003.657.053c.922.145 1.8.695 2.557 1.542l.101.12q.37.433.67.92q.222.36.422.756c.053.112.104.214.155.324q.038.083.074.167q.074.166.141.34c.26.666.461 1.354.603 2.055q.226 1.137.262 2.297q.015.509 0 1.03q-.008.198-.022.398a14.9 14.9 0 0 1-.956 4.316c-.053.137-.112.276-.166.415a15 15 0 0 1-.929 1.855q-.3.51-.648 1.014l-.141.201a17 17 0 0 1-1.829 2.148q-.99.99-2.112 1.829a17 17 0 0 0-2.1 1.834c-1.869 1.962-2.304 3.691-1.884 5.002q.075.223.176.434c.155.305.356.584.598.828l.065.066q.103.1.214.19l.075.061a4.3 4.3 0 0 0 .573.372c.057.03.11.062.176.092q.413.204.858.33l.082.02l.11.03l.098.024l.103.022l.103.021l.098.016q.111.02.221.035l.073.01l.128.014l.08.007l.13.01h.077l.136.006h.432l.123-.006l.142-.009l.172-.016l.162-.02c.036 0 .073-.01.11-.016a6.3 6.3 0 0 0 1.973-.631a6.5 6.5 0 0 0 1.44-.993l.176-.167q.043-.04.082-.082a6 6 0 0 0 .484-.543a7.5 7.5 0 0 0 .707-1.068a283 283 0 0 1 7.646-13.064l.365-.586l.37-.586q.278-.445.555-.88l.188-.291l.374-.583q.753-1.165 1.513-2.306l.379-.567a134 134 0 0 1 2.271-3.265l.375-.515a68 68 0 0 1 2.552-3.308l.352-.42c.057-.07.11-.14.174-.208l.345-.399c.057-.065.111-.13.171-.193l.333-.377l.168-.182q.243-.262.492-.52c.112-.11.215-.222.323-.325a13 13 0 0 1 2.075-1.724l.173-.11l.175-.112q.168-.105.34-.2c2.94-1.667 5.373-1.79 6.773-.39c.849.848 1.317 2.254 1.293 4.21q.002.128-.008.262v.097q-.002.133-.014.27c0 .11-.013.222-.024.332c-.012.112-.017.197-.028.295q-.002.043-.01.086l-.03.262c0 .027 0 .053-.012.08q-.019.179-.051.354a5 5 0 0 1-.052.324l-.031.186a5 5 0 0 1-.126.523q-.143.481-.35.94q-.09.202-.188.397q-.202.404-.453.832q-.124.212-.26.431l-.14.222q-.212.333-.444.674q-.23.342-.497.695q-.345.471-.728.956l-.194.245a67 67 0 0 1-1.684 2.014l-.457.516l-.232.26q-.475.532-.956 1.056l-.246.266c-.163.177-.333.356-.496.533q-.251.27-.505.539l-.512.539l-.518.54q-.26.273-.522.544l-1.056 1.088c-5.04 5.17-10.352 10.322-12.149 13.536q-.18.315-.326.645c-.255.585-.361 1.084-.29 1.488q.037.201.14.377q.153.264.367.481q.097.098.208.18c.37.264.817.4 1.27.386h.143l.145-.01l.147-.018l.12-.017q.024-.002.049-.009l.11-.021l.03-.007l.122-.027l.174-.044l.155-.046q.152-.047.309-.105q.337-.12.66-.274q.082-.038.164-.08l.165-.082q.323-.164.648-.356q.258-.151.516-.316l.166-.111q.083-.052.165-.112l.166-.11l.087-.062l.238-.166c.223-.154.43-.312.642-.472l.019-.014l.333-.259c.456-.36.89-.723 1.281-1.065l.261-.23l.025-.022l.136-.12c.32-.288.606-.556.845-.779l.097-.094l.235-.223l.14-.137l.049-.05l.013-.013l.239-.24l.01-.01l.045-.04q.02-.022.053-.048l.018-.016l.047-.043l.252-.222l.142-.128q.106-.09.222-.202l.17-.149q.045-.038.091-.08l.178-.156l.262-.229l.138-.12c.541-.471 1.2-1.04 1.954-1.68l.31-.26l.512-.43l.522-.437c.684-.567 1.42-1.17 2.198-1.796l.51-.41q.655-.52 1.336-1.056q.272-.215.555-.427a143 143 0 0 1 4.677-3.466l.478-.332q.5-.347 1-.686l.303-.205q.896-.605 1.809-1.182l.302-.19l.3-.187q.45-.279.894-.547l.297-.176l.596-.347q.292-.17.583-.333l.117-.066l.462-.252q.288-.157.574-.304l.286-.146l.276-.14q.948-.477 1.928-.88q.135-.055.266-.112q.263-.11.522-.2q.26-.088.511-.179q.228-.075.445-.143l.048-.015q.117-.035.232-.065l.022-.007q.235-.066.471-.123h.013q.348-.084.68-.14q.113-.02.222-.035q.323-.048.648-.07q.205-.014.411-.013h.105q.207 0 .406.022c.06 0 .122.011.181.02h.025q.09.01.18.029c.058.012.117.02.175.034h.02c.057.013.11.029.17.045c.475.128.91.37 1.273.703l.032.032l.063.062l.063.066a6.9 6.9 0 0 1 1.221 1.779l.049.11q.16.374.247.77c.162.734.118 1.5-.127 2.211q-.157.465-.387.899l-.102.184a10.3 10.3 0 0 1-1.366 1.805l-.112.118q-.368.39-.762.754q-.126.118-.256.235l-.132.12q-.411.363-.837.71q-.075.059-.149.121q-.295.24-.613.482a53 53 0 0 1-2.226 1.613q-.667.455-1.38.923q-1.327.87-2.676 1.706q-.388.241-.787.484c-2.445 1.505-5.156 3.113-8.047 4.862l-.748.455q-1.23.75-2.32 1.43l-.367.232l-.693.445q-.412.26-.802.514q-.294.189-.576.373l-.37.244q-.27.176-.538.357l-.174.11q-.276.184-.537.363l-.285.194l-.334.233l-.309.215q-.73.512-1.445 1.046l-.167.127q-.281.214-.544.422l-.229.182q-.578.465-1.05.89l-.154.142q-.134.121-.258.241l-.17.165l-.08.08q-.268.267-.52.548l-.081.095a8 8 0 0 0-.482.611l-.063.09a5.3 5.3 0 0 0-.426.746l-.042.09l-.026.064l-.022.054l-.028.076c-.009.026-.026.072-.036.112a3 3 0 0 0-.113.456l-.013.084l-.01.075l-.006.074v.39q-.002.049.008.1q0 .03.006.06c0 .031.009.064.012.097l.024.137v.006q.012.066.028.13q.017.068.037.139q.06.211.144.415c0 .01.008.021.012.031l.045.102q.091.213.204.415l.078.14l.082.142l.086.142l.05.066l.028.03l.03.027l.034.026q.034.024.07.044q.038.017.08.033q.045.015.09.026c.717.162 2.19-.432 4.149-1.466l.352-.187l.595-.324l.292-.162c.206-.112.419-.236.634-.36l.394-.222c2.59-1.49 5.683-3.406 8.88-5.275q.45-.263.9-.523l.604-.386q.453-.26.905-.514a99 99 0 0 1 3.905-2.106l.59-.3q.59-.29 1.166-.566a52 52 0 0 1 2.256-1.005l.417-.169l.05-.02c2.206-.874 4.206-1.414 5.824-1.414q.526-.004 1.046.085h.01c.111.02.212.043.314.069h.019q.224.054.437.139q.17.062.328.147a3.1 3.1 0 0 1 1.227 1.12q.165.25.281.527q.069.157.128.333c.04.12.075.234.11.357a4.86 4.86 0 0 1-.074 2.866z"/><path fill="#ffd21e" d="M220.83 113.728v-.61c0-52.02-42.163-94.197-94.197-94.197c-52.02 0-94.21 42.177-94.21 94.198l-.002.204v.405q.01.303.008.608l.007.447l.002.162l.007.221q.005.179.006.357l.012.483l.02.568l.006.187l.025.588v.027l.035.687v.018q.019.353.04.703q.019.326.04.65l.005.04q.016.276.037.556l.004.048q.019.27.04.537l.003.035l.025.311q.111 1.344.261 2.686l.006.056l.075.656l.086.692a85 85 0 0 0 .304 2.206l.006.034q.14.937.301 1.87q.464 2.706 1.09 5.38l.005.029l.04.168l.114.478l.069-.083c2.734-3.27 6.657-5.072 11.047-5.072c3.517 0 7.127 1.163 10.743 3.456c2.4 1.524 5.052 4.224 7.782 7.618c2.525-3.509 6.066-5.84 10.115-6.476a15 15 0 0 1 2.335-.185c9.244 0 14.817 8.023 16.918 15.24c1.037 2.438 6.047 13.536 13.598 21.057c11.48 11.47 14.357 23.307 8.672 35.973h.018q.582.064 1.168.118q.349.035.697.065l.082.007q.256.024.513.044l.473.038q.674.052 1.355.096l.358.021l.284.016l.178.01l.554.03l.152.006l.584.025l.648.025l.522.015l.087.004q.165.006.332.008l.118.003q1.1.026 2.199.026h.778l.557-.006q.204-.01.409-.008h.216l.188-.003q.11-.005.221-.005h.223l.436-.013l.656-.022l.724-.031l.621-.03l.223-.013l.33-.018l.194-.011l.146-.01l.667-.044q.334-.02.668-.048l.604-.048l.426-.036l.466-.042q.719-.067 1.431-.142q.454-.05.906-.103l.531-.063c-5.592-12.617-2.697-24.4 8.736-35.824c7.535-7.53 12.542-18.633 13.587-21.07c2.104-7.216 7.667-15.24 16.917-15.24q1.175.002 2.335.186c4.046.636 7.587 2.968 10.117 6.476c2.73-3.395 5.382-6.095 7.781-7.619c3.616-2.293 7.228-3.455 10.742-3.455c3.874 0 7.385 1.404 10.037 3.98q.218-.973.42-1.95q.123-.609.242-1.222q.147-.754.274-1.512q.033-.205.072-.411q.06-.321.11-.644l.014-.082l.088-.563l.087-.57l.002-.007l.103-.718q.038-.272.074-.546l.015-.105l.077-.594l.064-.506q.058-.5.112-1q.024-.2.043-.402l.013-.108q.034-.333.064-.666l.05-.517q.154-1.718.251-3.441v-.008l.034-.609l.006-.136l.025-.578q.014-.327.026-.66v-.017l.006-.16a9 9 0 0 0 .011-.409l.003-.056q.009-.191.01-.389l.003-.112q.007-.195.008-.39l.002-.11q.007-.25.008-.5zm-117.553 94.11c7.459-10.941 6.93-19.155-3.306-29.385s-16.196-25.197-16.196-25.197s-2.224-8.691-7.296-7.892c-5.071.798-8.792 13.786 1.826 21.729c10.618 7.949-2.112 13.337-6.199 5.88c-4.088-7.462-15.24-26.64-21.032-30.306c-5.785-3.668-9.854-1.612-8.49 5.948c.678 3.753 6.977 10.157 12.866 16.134c5.971 6.073 11.516 11.71 10.332 13.699c-2.353 3.962-10.64-4.656-10.64-4.656s-25.955-23.617-31.599-17.464c-5.207 5.672 2.823 10.494 15.203 17.924q1.58.949 3.246 1.956c14.159 8.572 15.265 10.833 13.251 14.07c-.742 1.2-5.482-1.646-11.311-5.147c-9.939-5.966-23.046-13.835-24.898-6.791c-1.603 6.094 8.038 9.828 16.78 13.213c7.285 2.822 13.947 5.402 12.965 8.905c-1.015 3.631-6.52.603-12.542-2.708c-6.756-3.718-14.158-7.792-16.582-3.195c-4.58 8.689 31.586 18.919 31.884 18.993c11.684 3.031 41.356 9.453 51.735-5.746zm48.055 0c-7.46-10.941-6.93-19.155 3.306-29.385s16.196-25.197 16.196-25.197s2.223-8.691 7.294-7.892c5.072.798 8.794 13.786-1.826 21.729c-10.619 7.943 2.112 13.337 6.2 5.88c4.088-7.462 15.24-26.64 21.02-30.306s9.855-1.612 8.492 5.948c-.678 3.753-6.978 10.158-12.866 16.147c-5.97 6.07-11.515 11.708-10.33 13.698c2.351 3.963 10.646-4.66 10.646-4.66s25.954-23.618 31.598-17.465c5.207 5.672-2.824 10.495-15.203 17.925a847 847 0 0 0-3.245 1.954c-14.158 8.57-15.265 10.833-13.25 14.071c.741 1.198 5.481-1.647 11.31-5.146c9.939-5.967 23.045-13.835 24.898-6.793c1.602 6.094-8.04 9.83-16.781 13.213c-7.285 2.822-13.947 5.401-12.965 8.905c1.015 3.631 6.518.602 12.53-2.71c6.755-3.717 14.158-7.792 16.582-3.194c4.579 8.695-31.586 18.919-31.884 18.993c-11.685 3.04-41.356 9.461-51.723-5.737z"/><path fill="#32343d" d="M157.311 87.475c1.468.52 2.56 2.102 3.6 3.606c1.405 2.035 2.712 3.927 4.719 2.86a13.545 13.545 0 0 0 7.128-13.266a13.55 13.55 0 0 0-5.935-9.956a13.56 13.56 0 0 0-18.015 2.634a13.57 13.57 0 0 0-3.028 7.262a13.56 13.56 0 0 0 1.517 7.721c.93 1.75 2.994.925 5.171.054c1.708-.683 3.486-1.394 4.843-.915m-63.867.001c-1.468.52-2.562 2.102-3.6 3.606c-1.406 2.034-2.713 3.927-4.72 2.86a13.55 13.55 0 0 1-6.92-9.295a13.56 13.56 0 0 1 2.789-11.248a13.557 13.557 0 0 1 23.986 7.216a13.55 13.55 0 0 1-1.52 7.721c-.932 1.75-2.995.924-5.173.053c-1.707-.683-3.484-1.394-4.842-.914zm53.985 58.112c10.122-7.975 13.835-20.995 13.835-29.012c0-6.34-4.266-4.345-11.094-.965l-.384.191c-6.269 3.104-14.618 7.236-23.767 7.236c-9.16 0-17.502-4.133-23.767-7.237c-7.049-3.492-11.47-5.682-11.47.776c0 8.272 3.955 21.852 14.817 29.746a23.55 23.55 0 0 1 14.386-12.165c1.084-.323 2.2 1.543 3.344 3.452c1.103 1.844 2.229 3.728 3.376 3.728c1.22 0 2.422-1.857 3.594-3.67c1.224-1.895 2.418-3.742 3.572-3.373a23.57 23.57 0 0 1 13.562 11.29z"/><path fill="#ff323d" d="M147.367 145.624c-5.272 4.154-12.279 6.94-21.405 6.94c-8.573 0-15.277-2.459-20.423-6.202a23.58 23.58 0 0 1 14.387-12.164c2.13-.635 4.384 7.18 6.718 7.18c2.5 0 4.908-7.765 7.168-7.043a23.6 23.6 0 0 1 13.561 11.29z"/><path fill="#ffad03" d="M69.217 98.762a8.8 8.8 0 0 1-6.623 1.335a8.81 8.81 0 0 1-6.939-6.931a8.82 8.82 0 0 1 1.328-6.626a8.812 8.812 0 0 1 15.96 6.615a8.8 8.8 0 0 1-3.726 5.607m126.044 0a8.8 8.8 0 0 1-6.623 1.335a8.81 8.81 0 0 1-6.939-6.931a8.812 8.812 0 1 1 13.562 5.596"/></svg>',
+}
+const PROVIDER_MARKS = {
+	'opencode-go': { mark: 'OC', hue: 158 },
+	'opencode-zen': { mark: 'OZ', hue: 172 },
+	deepseek: { mark: 'DS', hue: 224 },
+	openrouter: { mark: 'OR', hue: 270 },
+	openai: { mark: 'OA', hue: 165 },
+	anthropic: { mark: 'AN', hue: 24 },
+	google: { mark: 'G', hue: 217 },
+	groq: { mark: 'GQ', hue: 6 },
+	mistral: { mark: 'MI', hue: 36 },
+	xai: { mark: 'XA', hue: 206 },
+	'grok-build': { mark: 'GB', hue: 250 },
+	'huawei-maas': { mark: 'HW', hue: 352 },
+	workbuddy: { mark: 'WB', hue: 195 },
+	zai: { mark: 'ZA', hue: 232 },
+	'zai-coding-cn': { mark: 'ZC', hue: 242 },
+	moonshotai: { mark: 'MS', hue: 278 },
+	'kimi-coding': { mark: 'KM', hue: 284 },
+	'qwen-token-plan': { mark: 'QW', hue: 265 },
+	minimax: { mark: 'MM', hue: 340 },
+	cerebras: { mark: 'CE', hue: 18 },
+	together: { mark: 'TO', hue: 136 },
+	fireworks: { mark: 'FW', hue: 298 },
+	nvidia: { mark: 'NV', hue: 108 },
+	huggingface: { mark: 'HF', hue: 44 },
+}
+
+/**
+ * A stable two-letter mark and hue for one provider card. Known presets carry their
+ * own entry; custom ids hash into the remaining hue circle so the same id looks the
+ * same across reloads without storing extra settings.
+ */
+function providerIdentity(id, name) {
+	const known = PROVIDER_MARKS[id]
+	if (known !== undefined) return known
+	const words = String(id).split(/[^A-Za-z0-9]+/).filter((word) => word.length > 0)
+	let mark = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '').slice(0, 2)
+	if (mark.length === 0) mark = String(name ?? '').trim().slice(0, 1)
+	if (mark.length === 0) mark = '?'
+	let hash = 2166136261
+	for (const char of String(id)) {
+		hash ^= char.codePointAt(0)
+		hash = Math.imul(hash, 16777619)
+	}
+	return { mark: mark.toUpperCase(), hue: (hash >>> 0) % 360 }
+}
+/** Outline status glyphs sized like the host panel's 16px row icons. */
+		function StatusGlyph({ tone }) {
+			if (tone === 'ok') {
+				return h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true' },
+					h('circle', { cx: 8, cy: 8, r: 6.25, fill: 'none', stroke: 'currentColor', strokeWidth: 1.25 }),
+					h('path', { d: 'm5.2 8.2 1.9 1.9 3.7-4.1', fill: 'none', stroke: 'currentColor', strokeWidth: 1.25, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+			}
+			if (tone === 'info') {
+				return h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true' },
+					h('circle', { cx: 8, cy: 8, r: 6.25, fill: 'none', stroke: 'currentColor', strokeWidth: 1.25 }),
+					h('path', { d: 'M8 7.2v3.4', fill: 'none', stroke: 'currentColor', strokeWidth: 1.25, strokeLinecap: 'round' }),
+					h('circle', { cx: 8, cy: 5.2, r: 0.7, fill: 'currentColor' }))
+			}
+			return h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true' },
+				h('path', {
+					d: 'M7.13 2.77a1 1 0 0 1 1.74 0l5.1 9.02a1 1 0 0 1-.87 1.5H2.9a1 1 0 0 1-.87-1.5z',
+					fill: 'none',
+					stroke: 'currentColor',
+					strokeWidth: 1.2,
+					strokeLinejoin: 'round',
+				}),
+				h('path', { d: 'M8 5.9v3.5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.25, strokeLinecap: 'round' }),
+				h('circle', { cx: 8, cy: 11.5, r: 0.72, fill: 'currentColor' }))
+		}
+
+		/**
+		 * A focusable status glyph whose message lives in a fixed-position tooltip
+		 * portaled to document.body, so the panel's overflow cannot clip it. Hover
+		 * and keyboard focus show the bubble; Escape, blur or pointer leave hides it.
+		 */
+		function UsageTip({ label, tone = 'error', children }) {
+			const [position, setPosition] = React.useState(null)
+			const anchorRef = React.useRef(null)
+			const triggers = React.useRef({ hover: false, focus: false })
+			const measure = React.useCallback(() => {
+				const anchor = anchorRef.current
+				if (anchor === null) return null
+				const rect = anchor.getBoundingClientRect()
+				const width = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1024
+				if (rect.left >= 288) return { side: 'left', x: rect.left - 10, y: rect.top + rect.height / 2 }
+				const maxX = Math.max(140, width - 140)
+				const x = Math.min(Math.max(rect.left + rect.width / 2, 140), maxX)
+				const top = rect.top > 96
+				return { side: top ? 'top' : 'bottom', x, y: top ? rect.top - 6 : rect.bottom + 6 }
+			}, [])
+			const open = position !== null
+			React.useEffect(() => {
+				if (!open) return undefined
+				const update = () => setPosition(measure())
+				window.addEventListener('resize', update)
+				window.addEventListener('scroll', update, true)
+				return () => {
+					window.removeEventListener('resize', update)
+					window.removeEventListener('scroll', update, true)
+				}
+			}, [open, measure])
+			const sync = () => {
+				if (triggers.current.hover || triggers.current.focus) setPosition(measure())
+				else setPosition(null)
+			}
+			return h(React.Fragment, null,
+				h('span', {
+					ref: anchorRef,
+					className: 'pu-statusIcon',
+					'data-tone': tone,
+					tabIndex: 0,
+					role: 'img',
+					'aria-label': label,
+					onMouseEnter: () => { triggers.current.hover = true; sync() },
+					onMouseLeave: () => { triggers.current.hover = false; sync() },
+					onFocus: () => { triggers.current.focus = true; sync() },
+					onBlur: () => { triggers.current.focus = false; sync() },
+					onKeyDown: (event) => {
+						if (event.key !== 'Escape') return
+						event.stopPropagation()
+						triggers.current.hover = false
+						triggers.current.focus = false
+						setPosition(null)
+					},
+				}, children ?? h(StatusGlyph, { tone })),
+				open && position !== null ? portal(h('span', {
+					className: 'pu-tooltip',
+					role: 'tooltip',
+					'data-side': position.side,
+					style: { left: position.x + 'px', top: position.y + 'px' },
+				}, label)) : null)
+		}
+
+		/** Native `user-outline` regular artwork: one account in the row gutter. */
+		function AccountGlyph() {
+			return h('svg', {
+				viewBox: '0 0 16 16',
+				width: 16,
+				height: 16,
+				'aria-hidden': 'true',
+				fill: 'none',
+				stroke: 'currentColor',
+				strokeWidth: 1,
+				strokeLinecap: 'round',
+				strokeLinejoin: 'round',
+			},
+			h('circle', { cx: 8, cy: 4.5, r: 2.75 }),
+			h('path', { d: 'M1.5 14C1.5 10.75 4.75 9.5 8 9.5C11.25 9.5 14.5 10.75 14.5 14' }))
+		}
+
+		/** Native chevron-down-outline disclosure glyph; CSS rotates it when collapsed. */
+		function DisclosureGlyph() {
+			return h('svg', {
+				viewBox: '1 1 14 14',
+				width: 14,
+				height: 14,
+				'aria-hidden': 'true',
+				fill: 'none',
+				stroke: 'currentColor',
+				strokeWidth: 1.35,
+				strokeLinecap: 'round',
+				strokeLinejoin: 'round',
+			}, h('path', {
+				d: 'M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6',
+				vectorEffect: 'non-scaling-stroke',
+			}))
+		}
+
+		const USAGE_COLLAPSE_KEY = 'dsh-provider-accounts.usage.collapsed.v1'
+
+		/** Provider ids and account keys the user folded; malformed storage reads as expanded. */
+		function readUsageCollapse() {
+			const empty = { providers: [], accounts: [] }
+			try {
+				const raw = globalThis.localStorage?.getItem(USAGE_COLLAPSE_KEY)
+				if (typeof raw !== 'string' || raw.length === 0) return empty
+				const parsed = JSON.parse(raw)
+				const list = (value) => Array.isArray(value) ? value.filter((entry) => typeof entry === 'string').slice(0, 500) : []
+				return { providers: list(parsed?.providers), accounts: list(parsed?.accounts) }
+			} catch {
+				return empty
+			}
+		}
+
+		function saveUsageCollapse(preference) {
+			try {
+				globalThis.localStorage?.setItem(USAGE_COLLAPSE_KEY, JSON.stringify(preference))
+			} catch {
+				// Storage may be unavailable; folding still works for this mount.
+			}
+		}
+
+		/**
+		 * Period glyphs for quota windows, drawn at 12px in the native 16px
+		 * outline style. The 5-hour glyph is Harness's own `clock-outline`;
+		 * the native library has no calendar, so weekly (one range bar) and
+		 * monthly (date grid) use matching 1px artwork. Credits use the native
+		 * `gauge-outline`. The glyph is the whole visible tag; the meter's
+		 * progressbar label and tooltip carry the localized window name.
+		 */
+		function PeriodGlyph({ kind }) {
+			const base = {
+				viewBox: '0 0 16 16',
+				width: 12,
+				height: 12,
+				'aria-hidden': 'true',
+				fill: 'none',
+				stroke: 'currentColor',
+				strokeWidth: 1,
+				strokeLinecap: 'round',
+				strokeLinejoin: 'round',
+			}
+			if (kind === 'clock' || kind === 'fiveHour') {
+				return h('svg', base,
+					h('circle', { cx: 8, cy: 8, r: 6.5, vectorEffect: 'non-scaling-stroke' }),
+					h('path', { d: 'M8 4V8.5L11 10', vectorEffect: 'non-scaling-stroke' }))
+			}
+			if (kind === 'credits') {
+				return h('svg', base,
+					h('path', { d: 'M3.4041 13.096C2.49514 12.187 1.87614 11.0288 1.62537 9.76798C1.37459 8.50716 1.50331 7.20028 1.99525 6.01261C2.48719 4.82494 3.32025 3.80981 4.3891 3.09557C5.45795 2.38134 6.71458 2.00008 8.0001 2C9.28563 2.00008 10.5423 2.38134 11.6111 3.09557C12.68 3.80981 13.513 4.82494 14.005 6.01261C14.4969 7.20028 14.6256 8.50716 14.3748 9.76798C14.1241 11.0288 13.5051 12.187 12.5961 13.096', vectorEffect: 'non-scaling-stroke' }),
+					h('path', { d: 'M8 8.49994L11.6114 4.88855', vectorEffect: 'non-scaling-stroke' }),
+					h('circle', { cx: 8, cy: 8.5, r: 1.25, fill: 'currentColor', stroke: 'none' }))
+			}
+			const calendar = [
+				h('rect', { key: 'frame', x: 2.25, y: 3.25, width: 11.5, height: 10.5, rx: 1.75, vectorEffect: 'non-scaling-stroke' }),
+				h('path', { key: 'header', d: 'M2.25 6.5h11.5', vectorEffect: 'non-scaling-stroke' }),
+				h('path', { key: 'rings', d: 'M5.25 1.75v2.5M10.75 1.75v2.5', vectorEffect: 'non-scaling-stroke' }),
+			]
+			if (kind === 'weekly') {
+				return h('svg', base, calendar,
+					h('path', { key: 'week', d: 'M5.1 10.1h5.8', strokeWidth: 1.4, vectorEffect: 'non-scaling-stroke' }))
+			}
+			if (kind === 'monthly') {
+				return h('svg', base, calendar,
+					[8.95, 11.6].flatMap((y) => [5.35, 8, 10.65].map((x) =>
+						h('circle', { key: `date-${x}-${y}`, cx: x, cy: y, r: 0.68, fill: 'currentColor', stroke: 'none' }))))
+			}
+			return h('svg', base,
+				h('circle', { cx: 8, cy: 8, r: 6.5, vectorEffect: 'non-scaling-stroke' }),
+				h('path', { d: 'M8 4V8.5L11 10', vectorEffect: 'non-scaling-stroke' }))
+		}
+
+		/**
+		 * Native conversation icon geometry for usage: the 16px panel database for
+		 * total tokens, its paper plane for requests, simple up/down arrows for the
+		 * input/output split, a circled cross for failures and the clock for age.
+		 */
+		function MetricGlyph({ kind }) {
+			const glyphs = {
+				tokens: {
+					strokeWidth: 1.15,
+					paths: [
+						'M13.1967 5.1869C13.7232 4.77378 14.0003 4.30517 14.0001 3.82819C14.0003 3.3512 13.7232 2.88259 13.1967 2.46947C12.6702 2.05635 11.9128 1.71328 11.0006 1.47475C10.0885 1.23621 9.05371 1.11062 8.00039 1.1106C6.94707 1.11057 5.9123 1.23612 5.00009 1.47461C4.08742 1.71301 3.32948 2.05604 2.80249 2.46919C2.2755 2.88235 1.99805 3.35106 1.99805 3.82819C1.99805 4.30531 2.2755 4.77402 2.80249 5.18718C3.32948 5.60033 4.08742 5.94336 5.00009 6.18176C5.9123 6.42025 6.94707 6.5458 8.00039 6.54578C9.05371 6.54575 10.0885 6.42016 11.0006 6.18163C11.9128 5.94309 12.6702 5.60002 13.1967 5.1869Z',
+						'M2 3.80371V11.7848',
+						'M14 3.80371V11.7848',
+						'M2 7.81396C2 8.60524 2.63214 9.36411 3.75736 9.92363C4.88258 10.4832 6.4087 10.7975 8 10.7975C9.5913 10.7975 11.1174 10.4832 12.2426 9.92363C13.3679 9.36411 14 8.60524 14 7.81396',
+						'M2 11.7847C2 12.6081 2.63214 13.3977 3.75736 13.98C4.88258 14.5622 6.4087 14.8893 8 14.8893C9.5913 14.8893 11.1174 14.5622 12.2426 13.98C13.3679 13.3977 14 12.6081 14 11.7847',
+					],
+				},
+				input: { strokeWidth: 1.45, paths: ['M8 13V3.25M4.25 7 8 3.25 11.75 7'] },
+				output: { strokeWidth: 1.45, paths: ['M8 3V12.75M4.25 9 8 12.75 11.75 9'] },
+				requests: {
+					viewBox: '0 .5 15 15',
+					strokeWidth: 1.15,
+					paths: [
+						'M4.74024 9.11029L1.82882 7.79865C1.75022 7.76323 1.75026 7.65161 1.82889 7.61626L12.9665 2.60943C13.0354 2.57846 13.1125 2.63213 13.1073 2.70749L12.3914 13.1388C12.3864 13.2117 12.3073 13.2548 12.2433 13.2194L6.12677 9.83657',
+						'M8.44336 11.0825L6.2832 13.2843C6.22048 13.3482 6.11182 13.3038 6.11182 13.2143V9.86772C6.11182 9.84165 6.122 9.8166 6.1402 9.79793L12.972 2.78748',
+					],
+				},
+				failures: { strokeWidth: 1.35, paths: ['M13.4 8a5.4 5.4 0 1 1-10.8 0 5.4 5.4 0 0 1 10.8 0Z', 'm6.1 6.1 3.8 3.8m0-3.8-3.8 3.8'] },
+				clock: { strokeWidth: 1.3, paths: ['M13.5 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0Z', 'M8 4.9V8l2.2 1.4'] },
+			}
+			const glyph = glyphs[kind] ?? glyphs.clock
+			return h('svg', { viewBox: glyph.viewBox ?? '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: glyph.strokeWidth, strokeLinecap: 'round', strokeLinejoin: 'round' },
+				glyph.paths.map((d, index) => h('path', { key: index, d })))
+		}
+
+		/** One quota window as a compact inline meter (period icon + tone-filled bar). */
 		function CompactMeter({ t, meter }) {
 			const percent = Math.round(meter.percent)
-			const name = t(HUD_TAG_KEYS[meter.id] ?? GAUGE_LABEL_KEYS[meter.id])
 			const dollars = meterDollars(meter)
 			const reset = gaugeResetText(t, meter.resetsAt)
 			const title = [t(GAUGE_LABEL_KEYS[meter.id]), percent + '%', dollars, reset, meter.status === 'rate-limited' ? t('gaugeRateLimited') : undefined, meter.resetsAt]
 				.filter((part) => part !== undefined)
 				.join(' · ')
 			return h('span', { className: 'pu-meter', title },
-				h('span', { className: 'pu-meterTag' }, name),
+				h('span', { className: 'pu-meterTag' }, h(PeriodGlyph, { kind: meter.id })),
 				h('span', {
 					className: 'pu-track',
 					role: 'progressbar',
@@ -3362,8 +3801,40 @@ function usageSlice(data, providerId, account) {
 					h('span', {
 						className: cx('pu-fill', GAUGE_TONE_CLASS[gaugeTone(meter.percent, meter.status)]),
 						style: { width: percent + '%' },
-					})),
-				h('span', { className: 'pu-pct' }, percent + '%'))
+					})))
+		}
+
+		/**
+		 * The right side of the quota row: a rate-limited window takes priority;
+		 * otherwise show the countdown to the next window reset. Percent remains
+		 * on the native progressbar's aria-valuenow and the full dollars/reset
+		 * tooltips, leaving this side for the one status worth acting on.
+		 */
+		function quotaSummary(t, meters) {
+			const limited = meters.filter((meter) => meter.status === 'rate-limited' || meter.percent >= 100)
+			if (limited.length > 0) {
+				const names = limited.map((meter) => t(GAUGE_LABEL_KEYS[meter.id] ?? GAUGE_IDS[GAUGE_IDS.length - 1]))
+				const next = limited.map((meter) => gaugeResetText(t, meter.resetsAt)).find((text) => text !== undefined)
+				return {
+					tone: 'danger',
+					icon: 'warning',
+					text: t('gaugeRateLimited'),
+					title: [names.join(' · '), t('gaugeRateLimited'), next, limited[0].resetsAt].filter((part) => part !== undefined).join(' · '),
+				}
+			}
+			const resets = meters
+				.map((meter) => ({ meter, at: Date.parse(meter.resetsAt), text: gaugeResetText(t, meter.resetsAt) }))
+				.filter((reset) => Number.isFinite(reset.at) && reset.text !== undefined)
+				.sort((left, right) => left.at - right.at)
+			if (resets.length === 0) return undefined
+			const next = resets[0]
+			const name = t(GAUGE_LABEL_KEYS[next.meter.id] ?? GAUGE_IDS[GAUGE_IDS.length - 1])
+			return {
+				tone: 'neutral',
+				icon: 'clock',
+				text: next.text,
+				title: [name, next.text, next.meter.resetsAt].join(' · '),
+			}
 		}
 
 		/**
@@ -3381,7 +3852,7 @@ function usageSlice(data, providerId, account) {
 			}
 			const peak = Math.max(...values, 1)
 			const label = copy(t('sparkLabel'), { tokens: formatTokens(total) })
-			return h('svg', { className: 'pu-spark', viewBox: '0 0 56 14', role: 'img', 'aria-label': label },
+			return h('svg', { className: 'pu-spark', viewBox: '0 0 56 16', role: 'img', 'aria-label': label },
 				values.map((value, index) => {
 					const height = value === 0 ? 1 : Math.max(2, Math.round((value / peak) * 14))
 					return h('rect', {
@@ -3395,50 +3866,135 @@ function usageSlice(data, providerId, account) {
 				}))
 		}
 
-		/** One account row: identity, its own balance, its three meters, its usage line. */
-		function CompactRow({ t, account, at, balance }) {
-			const today = account.days[dayKey(at)]
-			const tokensToday = today === undefined ? 0 : today.input + today.output
-			const meters = balance === undefined ? [] : balance.meters
-			const prepaid = balance === undefined ? undefined : balance.fields.find((field) => field.key === 'balance' && field.value.length > 0)
-			const fields = balance === undefined || meters.length > 0 ? [] : balance.fields.slice(0, 3)
-			return h('li', { className: 'pu-row' },
-				h('span', { className: 'pu-rowLabel', title: account.ref }, account.label),
-				account.active ? h('span', { className: 'pa-badge' }, t('activeAccount')) : null,
-				prepaid === undefined ? null : h('span', { className: 'pu-chip', title: t('balanceChip') }, prepaid.value),
-				meters.length === 0
-					? fields.length === 0 ? null : h('span', { className: 'pu-quota' },
-						fields.map((field, index) => h('span', { key: field.key + ':' + index, className: 'pu-meter' },
-							h('span', { className: 'pu-meterTag' }, balanceFieldLabel(t, field.key)),
-							h('span', { className: 'pu-pct', title: field.value }, balanceFieldValue(field.key, field.value)))))
-					: h('span', { className: 'pu-quota', role: 'group', 'aria-label': copy(t('gaugeGroupLabel'), { account: account.label }) },
-						meters.map((meter) => h(CompactMeter, { key: meter.id, t, meter }))),
-				h('div', { className: 'pu-usage' },
-					h('span', { className: 'pu-usageText' }, copy(t('usageLine'), {
-						tokens: formatTokens(tokensToday),
-						requests: formatCount(account.requests),
-						failures: formatCount(account.failures),
-					})),
-					Object.keys(account.days).length === 0 ? null : h(CompactSpark, { t, account, at })),
-				balance === undefined || balance.ok === true ? null : h('p', { className: 'pu-warn' },
-					balance.error.length === 0 ? t('balanceUnavailable') : copy(t('balanceUnavailableLine'), { message: balance.error })),
-				account.lastError === undefined ? null : h('p', { className: 'pu-error' },
-					(account.lastError.code.length === 0 ? '' : account.lastError.code + ' · ') + account.lastError.message))
+		/**
+		 * Turn the stable request failure class into a user-facing phrase. Raw
+		 * exception text from a provider is never rendered or sent to the page.
+		 */
+		function requestErrorText(t, error) {
+			const code = typeof error?.code === 'string' ? error.code.trim().toUpperCase() : ''
+			if (code === 'QUOTA') return t('requestErrorQuota')
+			if (code === 'RATE_LIMIT' || code === 'RATE_LIMITED') return t('requestErrorRateLimit')
+			if (code === 'AUTH' || code === 'INVALID_CREDENTIAL') return t('requestErrorAuth')
+			if (code === 'MISSING_CREDENTIAL') return t('requestErrorMissing')
+			return t('requestErrorUnknown')
+		}
+
+		/** Compose one account's inline tooltip from balance and sanitized request failures. */
+		function accountErrorText(t, account, balance) {
+			const lines = []
+			if (balance !== undefined && balance.ok !== true) {
+				lines.push(t('balanceUnavailable'))
+			}
+			if (account.lastError !== undefined) {
+				lines.push(requestErrorText(t, account.lastError))
+			}
+			return lines.join('\n')
 		}
 
 		/**
-		 * The popover body: one compact block per provider, one row per account. It
-		 * keeps the two reading rules that matter — quotas as bars, usage as a line —
-		 * and drops the settings-page chrome (title block, summary card, big charts).
+		 * One account: identity and status icon on the first line, quota meters on the
+		 * second, and today's usage with the sparkline on the third. Failure details
+		 * stay out of the layout and live in the icon's tooltip.
 		 */
-		function UsagePopover({ t, controller }) {
+		function CompactRow({ t, account, at, balance, id, collapsed, onToggle }) {
+			const today = account.days[dayKey(at)]
+			const inputToday = today === undefined ? 0 : today.input
+			const outputToday = today === undefined ? 0 : today.output
+			const tokensToday = inputToday + outputToday
+			const meters = balance === undefined ? [] : balance.meters
+			const quota = meters.length === 0 ? undefined : quotaSummary(t, meters)
+			const prepaid = balance === undefined ? undefined : balance.fields.find((field) => field.key === 'balance' && field.value.length > 0)
+			const fields = balance === undefined || meters.length > 0 ? [] : balance.fields.slice(0, 3)
+			const problem = accountErrorText(t, account, balance)
+			// The trailing icon is always present and states whether this account
+			// is usable: green check, amber when balance is unknown, red on the
+			// last request error. Its tooltip carries the localized details.
+			const problemTone = account.lastError !== undefined ? 'error' : problem.length > 0 ? 'warn' : 'ok'
+			const availabilityLabel = problem.length > 0 ? problem : t('accountAvailable')
+			const tokensText = formatTokens(tokensToday)
+			const inputText = formatTokens(inputToday)
+			const outputText = formatTokens(outputToday)
+			const requestsText = formatCount(account.requests)
+			const failuresText = formatCount(account.failures)
+			const metric = (kind, value, label, zero, major) => h('span', {
+				key: kind,
+				className: 'pu-metric',
+				'data-kind': kind,
+				'data-major': major ? '' : undefined,
+				'data-zero': zero ? '' : undefined,
+				role: 'img',
+				'aria-label': label,
+				title: label,
+			},
+			h('span', { className: 'pu-metricIcon' }, h(MetricGlyph, { kind })),
+			h('span', { className: 'pu-metricValue' }, value))
+			return h('li', { className: 'pu-row', 'data-collapsed': collapsed ? '' : undefined },
+				h('div', { className: 'pu-rowHead' },
+					h('button', {
+						type: 'button',
+						className: 'pu-rowToggle',
+						'aria-expanded': !collapsed,
+						'aria-controls': id,
+						onClick: onToggle,
+					},
+					h('span', { className: 'pu-accountIcon' }, h(AccountGlyph)),
+					h('span', { className: 'pu-rowLabel', title: account.ref }, account.label),
+					h('span', { className: 'pu-rowChevron' }, h(DisclosureGlyph))),
+					h('span', { className: 'pu-rowStatus' },
+						prepaid === undefined ? null : h('span', { className: 'pu-balance', title: t('balanceChip') }, prepaid.value),
+						h(UsageTip, { tone: problemTone, label: availabilityLabel }))),
+				h('div', { id, className: 'pu-rowBody', hidden: collapsed },
+					meters.length === 0
+						? fields.length === 0 ? null : h('div', { className: 'pu-fields' },
+							fields.map((field, index) => h('span', { key: field.key + ':' + index, className: 'pu-field' },
+								h('span', { className: 'pu-fieldLabel' }, balanceFieldLabel(t, field.key)),
+								h('span', { className: 'pu-fieldValue', title: field.value }, balanceFieldValue(field.key, field.value)))))
+						: h('div', { className: 'pu-quota', role: 'group', 'aria-label': copy(t('gaugeGroupLabel'), { account: account.label }) },
+							h('span', { className: 'pu-quotaMeters' }, meters.map((meter) => h(CompactMeter, { key: meter.id, t, meter }))),
+							quota === undefined ? null : h('span', { className: 'pu-quotaSummary', 'data-tone': quota.tone, title: quota.title },
+								h('span', { className: 'pu-quotaSummaryIcon' },
+									quota.icon === 'warning' ? h(StatusGlyph, { tone: 'error' }) : h(PeriodGlyph, { kind: 'clock' })),
+								quota.text)),
+					h('div', { className: 'pu-usage', title: copy(t('usageLine'), { tokens: tokensText, requests: requestsText, failures: failuresText }) },
+						h('div', { className: 'pu-usageLines' },
+							h('div', { className: 'pu-line' },
+								metric('tokens', tokensText, copy(t('usageTokens'), { tokens: tokensText }), tokensToday === 0, true),
+								h('span', { className: 'pu-flows' },
+									metric('input', inputText, copy(t('usageTokensInput'), { tokens: inputText }), inputToday === 0, false),
+									metric('output', outputText, copy(t('usageTokensOutput'), { tokens: outputText }), outputToday === 0, false)),
+								Object.keys(account.days).length === 0 ? null : h(CompactSpark, { t, account, at })),
+							h('div', { className: 'pu-line' },
+								metric('requests', requestsText, copy(t('usageRequests'), { requests: requestsText }), account.requests === 0, true),
+								metric('failures', failuresText, copy(t('usageFailures'), { failures: failuresText }), account.failures === 0, false))))))
+		}
+
+		/**
+		 * The usage section of the built-in Session panel. The host supplies the
+		 * section title, surface, width, scroll container and show/hide logic; this
+		 * component only draws the per-provider compact account rows.
+		 * @param props - the dictionary and the usage store.
+		 */
+		function UsageSection({ t, controller }) {
 			const state = useSnapshot(controller)
 			const [balanceStatus, setBalanceStatus] = React.useState(null)
+			const [collapsed, setCollapsed] = React.useState(readUsageCollapse)
+			const panelId = React.useId()
 			const at = Date.now()
+			const toggleCollapsed = (kind, value) => {
+				setCollapsed((previous) => {
+					const values = previous[kind]
+					const next = {
+						...previous,
+						[kind]: values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value],
+					}
+					saveUsageCollapse(next)
+					return next
+				})
+			}
 			React.useEffect(() => {
 				controller.markOpened()
-				// Opening the panel is an explicit "show me now": read once even when the
-				// last snapshot is a second old.
+				// Mounting the section (the built-in panel is shown) is an explicit "show me
+				// now": read once even when the last snapshot is a second old.
 				void controller.load({ silent: true })
 			}, [controller])
 			React.useEffect(() => {
@@ -3472,10 +4028,10 @@ function usageSlice(data, providerId, account) {
 				const result = await controller.refreshBalances()
 				if (result.kind === 'busy') return
 				if (result.kind === 'ok') {
-					const firstError = firstBalanceError(result.data)
-					setBalanceStatus(firstError === undefined
+					const anyError = hasBalanceErrors(result.data)
+					setBalanceStatus(anyError === undefined
 						? { kind: 'ok', text: t('balanceRefreshOk') }
-						: { kind: 'warn', text: copy(t('balanceRefreshOkWithErrors'), { message: firstError }) })
+						: { kind: 'warn', text: copy(t('balanceRefreshOkWithErrors'), { message: t('balanceUnavailable') }) })
 					return
 				}
 				setBalanceStatus({
@@ -3485,190 +4041,89 @@ function usageSlice(data, providerId, account) {
 			}
 			const updatedAt = state.data !== null && state.data.updatedAt > 0 ? state.data.updatedAt : state.fetchedAt
 			const groups = state.data === null ? [] : usageGroups(state.data)
-			const retry = h('div', { className: 'pu-popActions' },
-				h('button', { type: 'button', className: 'pa-btnSecondary pa-btnSmall', onClick: refresh }, t('retry')))
+			const retry = h('button', { type: 'button', className: 'pu-refresh', onClick: refresh },
+				h(RefreshGlyph), t('retry'))
 			let body
 			if (state.status === 'unsupported') {
-				body = h(React.Fragment, null,
-					h('p', { className: 'pu-empty' }, t('usageUnsupported')),
+				body = h('div', { className: 'pu-state' },
+					h(UsageTip, { tone: 'info', label: t('usageUnsupported') }),
+					h('span', { className: 'pu-stateText' }, t('usageUnavailable')),
 					retry)
 			} else if (state.status === 'error') {
-				body = h(React.Fragment, null,
-					h('p', { className: 'pu-error', role: 'alert' }, usageErrorText(t, state.error)),
+				body = h('div', { className: 'pu-state' },
+					h(UsageTip, { tone: 'error', label: usageErrorText(t, state.error) }),
+					h('span', { className: 'pu-stateText' }, t('usageUnavailable')),
 					retry)
 			} else if (state.data === null) {
 				body = h('p', { className: 'pu-empty' }, t('loading'))
 			} else if (groups.length === 0) {
 				body = h('p', { className: 'pu-empty' }, t('usageEmptyDescription'))
 			} else {
-				body = groups.map((group) => h('div', { key: group.id, className: 'pu-block' },
-					h('div', { className: 'pu-blockHead' },
-						h('span', { className: 'pu-blockName' }, group.name),
-						h('span', { className: 'pa-chip', title: group.id }, group.id),
-						group.accounts.some((account) => usageBalanceOf(state.data, group.id, account.ref) !== undefined)
-							? null
-							: h('span', { className: 'pa-chip', title: t('noQuotaApiHint') }, t('noQuotaApi'))),
-					group.accounts.length === 0
-						? h('p', { className: 'pu-empty' }, t('usageNoAccounts'))
-						: h('ul', { className: 'pu-rows' }, group.accounts.map((account, index) => h(CompactRow, {
-							key: account.ref + ':' + index,
-							t,
-							account,
-							at,
-							balance: usageBalanceOf(state.data, group.id, account.ref),
-						})))))
+				body = h('div', { className: 'pu-list' }, groups.map((group, groupIndex) => {
+					const identity = providerIdentity(group.id, group.name)
+					const logo = PROVIDER_LOGOS[group.id]
+					const mark = logo === undefined
+						? h('span', { className: 'pu-providerMark', 'aria-hidden': 'true', style: { '--pu-mark-color': 'hsl(' + identity.hue + ' 68% 48%)' } }, identity.mark)
+						: h('span', { className: 'pu-providerMark', 'data-logo': group.id, 'aria-hidden': 'true', dangerouslySetInnerHTML: { __html: logo } })
+					const hasBalance = group.accounts.some((account) => usageBalanceOf(state.data, group.id, account.ref) !== undefined)
+					const providerCollapsed = collapsed.providers.includes(group.id)
+					const rowsId = `${panelId}-provider-${groupIndex}-rows`
+					return h('section', { key: group.id, className: 'pu-block', 'data-provider': group.id, 'aria-label': group.name },
+						h('div', { className: 'pu-blockHead' },
+							h('button', {
+								type: 'button',
+								className: 'pu-blockToggle',
+								'aria-expanded': !providerCollapsed,
+								'aria-controls': rowsId,
+								onClick: () => toggleCollapsed('providers', group.id),
+							},
+							mark,
+							h('span', { className: 'pu-blockName', title: group.id }, group.name),
+							h('span', { className: 'pu-blockChevron' }, h(DisclosureGlyph))),
+							hasBalance
+								? null
+								: h(UsageTip, { tone: 'info', label: t('noQuotaApi') + '\n' + t('noQuotaApiHint') })),
+						h('div', { id: rowsId, className: 'pu-providerBody', hidden: providerCollapsed },
+							group.accounts.length === 0
+								? h('p', { className: 'pu-empty' }, t('usageNoAccounts'))
+								: h('ul', { className: 'pu-rows' }, group.accounts.map((account, index) => {
+									const accountKey = `${group.id}\u0000${account.ref}`
+									const accountCollapsed = collapsed.accounts.includes(accountKey)
+									return h(CompactRow, {
+										key: account.ref + ':' + index,
+										t,
+										account,
+										at,
+										balance: usageBalanceOf(state.data, group.id, account.ref),
+										id: `${rowsId}-account-${index}`,
+										collapsed: accountCollapsed,
+										onToggle: () => toggleCollapsed('accounts', accountKey),
+									})
+								}))))
+				}))
 			}
-			return h('div', { className: 'pu-pop' },
-				h('div', { className: 'pu-popHead' },
-					h('span', { className: 'pu-popTitle' }, t('usageTitle')),
-					h('span', { className: 'pu-popActions' },
+			const statusTone = balanceStatus === null ? null : balanceStatus.kind === 'ok' ? 'ok' : balanceStatus.kind === 'warn' ? 'warn' : 'error'
+			const updatedTime = updatedAt === 0 ? '' : relativeTime(t, updatedAt)
+			const updatedLabel = updatedAt === 0 ? '' : copy(t('updatedAt'), { time: updatedTime })
+			const refreshLabel = t(state.balancePending ? 'refreshingBalances' : 'refreshBalances')
+			return h('div', { className: 'pu-panel' },
+				h('div', { className: 'pu-toolbar' },
+					updatedAt === 0 ? h('span') : h('span', { className: 'pu-meta', title: updatedLabel, 'aria-label': updatedLabel },
+						h(MetricGlyph, { kind: 'clock' }), updatedTime),
+					h('span', { className: 'pu-actions' },
+						balanceStatus === null ? null : h('span', { className: 'pu-status', role: 'status', 'aria-live': 'polite' },
+							h(UsageTip, { tone: statusTone, label: balanceStatus.text })),
 						h('button', {
 							type: 'button',
-							className: 'pa-btnSecondary pa-btnSmall',
+							className: 'pu-refresh',
+							title: refreshLabel,
+							'aria-label': refreshLabel,
+							'aria-busy': state.balancePending ? 'true' : undefined,
 							disabled: state.balancePending || state.status === 'unsupported',
+							'data-busy': state.balancePending ? '' : undefined,
 							onClick: () => { void refreshBalances() },
-						}, t(state.balancePending ? 'refreshingBalances' : 'refreshBalances')))),
-				updatedAt === 0 ? null : h('p', { className: 'pu-popMeta' }, copy(t('updatedAt'), { time: relativeTime(t, updatedAt) })),
-				balanceStatus === null ? null : h('p', {
-					className: balanceStatus.kind === 'ok' ? 'pu-popMeta' : balanceStatus.kind === 'warn' ? 'pu-warn' : 'pu-error',
-					role: 'status',
-					'aria-live': 'polite',
-				}, balanceStatus.text),
+						}, h(RefreshGlyph)))),
 				body)
-		}
-		//#endregion
-
-		//#region usage hud
-		/** How often the closed header pill refreshes the snapshot. */
-		const HUD_POLL_MS = 30_000
-
-		/** Short meter tags for the header pill, shorter than the gauge names. */
-		const HUD_TAG_KEYS = {
-			fiveHour: 'hudTagFiveHour',
-			weekly: 'hudTagWeekly',
-			monthly: 'hudTagMonthly',
-			credits: 'hudTagCredits',
-		}
-
-		/**
-		 * Compact quota facts for the header pill: for every provider with a probed
-		 * account, that account's meters and its prepaid balance.
-		 * @param data - the usage snapshot, or null before the first read.
-		 * @returns {object[]} what the pill draws.
-		 */
-		function hudEntries(data) {
-			if (data === null) return []
-			const entries = []
-			for (const group of usageGroups(data)) {
-				const account = group.accounts.find((candidate) => candidate.active) ?? group.accounts[0]
-				if (account === undefined) continue
-				const balance = usageBalanceOf(data, group.id, account.ref)
-				if (balance === undefined || balance.meters.length === 0) continue
-				entries.push({
-					key: group.id + ':' + account.ref,
-					name: group.name,
-					prepaid: balance.fields.find((field) => field.key === 'balance' && field.value.length > 0),
-					meters: balance.meters,
-				})
-			}
-			return entries
-		}
-
-		/**
-		 * The always-visible header pill: one compact quota group per provider (bars
-		 * plus the prepaid chip), opening the full per-account panel on click. It
-		 * polls slowly while closed so the numbers never go stale, and the panel reuses
-		 * the same store, so opening it shows data immediately.
-		 * @param props - `t` plus the usage store.
-		 */
-		function UsageHud(props) {
-			const { t, controller } = props
-			const state = useSnapshot(controller)
-			const [open, setOpen] = React.useState(false)
-			const [anchor, setAnchor] = React.useState(null)
-			const buttonRef = React.useRef(null)
-			const panelRef = React.useRef(null)
-			const entries = hudEntries(state.data).slice(0, 2)
-			React.useEffect(() => {
-				controller.markOpened()
-				void controller.load({ silent: true })
-			}, [controller])
-			React.useEffect(() => {
-				if (typeof document === 'undefined') return undefined
-				const poll = () => {
-					if (document.visibilityState === 'hidden') return
-					if (!controller.shouldPoll()) return
-					void controller.load({ silent: true })
-				}
-				const timer = setInterval(poll, HUD_POLL_MS)
-				return () => clearInterval(timer)
-			}, [controller])
-			React.useEffect(() => {
-				if (!open) return undefined
-				const onDown = (event) => {
-					if (panelRef.current?.contains(event.target) || buttonRef.current?.contains(event.target)) return
-					setOpen(false)
-				}
-				const onKey = (event) => {
-					if (event.key !== 'Escape') return
-					setOpen(false)
-					buttonRef.current?.focus()
-				}
-				document.addEventListener('mousedown', onDown, true)
-				document.addEventListener('keydown', onKey)
-				return () => {
-					document.removeEventListener('mousedown', onDown, true)
-					document.removeEventListener('keydown', onKey)
-				}
-			}, [open])
-			const toggle = () => {
-				const rect = buttonRef.current?.getBoundingClientRect()
-				if (rect !== undefined) setAnchor(rect)
-				setOpen((value) => !value)
-			}
-			const label = entries.length === 0
-				? t('usageNav')
-				: entries.map((entry) => entry.name + ' ' + entry.meters.map((meter) => t(HUD_TAG_KEYS[meter.id] ?? GAUGE_LABEL_KEYS[meter.id]) + ' ' + Math.round(meter.percent) + '%').join(' ')).join(' · ')
-			const panelStyle = anchor === null || typeof window === 'undefined' ? undefined : {
-				top: Math.round(anchor.bottom + 8) + 'px',
-				right: Math.max(8, Math.round(window.innerWidth - anchor.right)) + 'px',
-			}
-			return h(React.Fragment, null,
-				h('button', {
-					ref: buttonRef,
-					type: 'button',
-					className: 'pa-hud',
-					'aria-expanded': open ? 'true' : 'false',
-					'aria-haspopup': 'dialog',
-					'aria-label': label,
-					title: label,
-					onClick: toggle,
-				},
-					entries.length === 0
-						? h('span', { className: 'pa-hudEmpty' }, t('usageNav'))
-						: entries.map((entry) => h('span', { key: entry.key, className: 'pa-hudGroup' },
-							h('span', { className: 'pa-hudStack', 'aria-hidden': 'true' },
-								entry.meters.map((meter) => h('span', { key: meter.id, className: 'pa-hudBar' },
-									h('span', {
-										className: cx('pa-hudBarFill', GAUGE_TONE_CLASS[gaugeTone(meter.percent, meter.status)]),
-										style: { width: Math.round(meter.percent) + '%' },
-									})))),
-							)),
-					h('svg', { className: 'pa-hudCaret', width: 10, height: 10, viewBox: '0 0 10 10', 'aria-hidden': 'true' },
-						h('path', {
-							d: open ? 'M2 6.5L5 3.5L8 6.5' : 'M2 3.5L5 6.5L8 3.5',
-							fill: 'none',
-							stroke: 'currentColor',
-							strokeWidth: 1.3,
-							strokeLinecap: 'round',
-						}))),
-				open ? portal(h('div', {
-					ref: panelRef,
-					className: 'pa-hudPanel',
-					role: 'dialog',
-					'aria-label': t('usageNav'),
-					style: panelStyle,
-				}, h(UsagePopover, { t, controller }))) : null)
 		}
 		//#endregion
 
@@ -3677,10 +4132,10 @@ function usageSlice(data, providerId, account) {
 		const inject = ['slots', 'locale', 'remote', 'remote.settings', 'remote.credentials', 'remote.llm']
 
 		/**
-		 * Register this bundle's two settings sections once `settings.section` is on
-		 * the ledger: the provider/account editor and its usage-and-balance sibling.
-		 * The editor's store is kept fresh on every pushed invalidation and both
-		 * pages are exposed as inject faces, so no card ever sees a Remote namespace.
+		 * Register the settings section on `settings.section` (the provider/account
+		 * editor) and the usage section on the built-in Session panel's
+		 * `conversation.session.panel.section` list. The stores are exposed as inject
+		 * faces, so no card ever sees a Remote namespace.
 		 * @param ctx - the browser plugin context.
 		 */
 		function apply(ctx) {
@@ -3715,20 +4170,22 @@ function usageSlice(data, providerId, account) {
 					for (const dispose of disposers) dispose()
 				}
 			}, 'provider-accounts: pushed invalidations')
-			// Usage lives in the conversation header, not in Settings: a glanceable pill
-			// that opens the full per-account panel. The providers page keeps its own
-			// settings section below.
-			ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
-				name: 'conversation.session.header.utilities',
+			// Usage is a custom section of the built-in Session panel (the toggle the
+			// host calls "Environment"). Registering through the section slot means it
+			// shares that panel's show/hide logic, docking, overlay fallback, width and
+			// surface style; order 50 puts it right below the built-in Environment
+			// section (order 0) and above Change requests (order 100).
+			ctx.slots.inject('conversation.session.panel.section', () => ctx.slots.register({
+				name: 'conversation.session.panel.section',
 				id: 'provider-usage',
-				order: 20,
+				order: 50,
 				locale: LOCALE_NS,
 				label: () => t('usageNav'),
 				inject: () => ({
 					t,
 					controller: usage,
 				}),
-			}, UsageHud))
+			}, UsageSection))
 			ctx.slots.inject('settings.section', () => ctx.slots.register({
 				name: 'settings.section',
 				id: 'provider-accounts',

@@ -5,7 +5,7 @@
 <h1 align="center">dsh-provider-hub</h1>
 
 <p align="center">
-  DeepSeek Harness 的模型提供商与账号中心：一个提供商可挂多个账号，随时切换、自动换号，并在会话头部看每个账号的用量与配额。
+  DeepSeek Harness 的模型提供商与账号中心：一个提供商可挂多个账号，随时切换、自动换号，并在内置会话面板里看每个账号的用量与配额。
 </p>
 
 <p align="center">
@@ -16,7 +16,8 @@
 
 Provider and account hub for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): many
 API-key accounts per provider with one-click switching, quota-driven failover, and a per-account
-usage/quota panel in the conversation header. Everything runs inside the plugin — no gateway process.
+usage/quota section in the built-in Session panel (shown with Environment). Everything runs inside
+the plugin — no gateway process.
 
 ---
 
@@ -40,7 +41,7 @@ key 今天用了多少、哪个账号还有额度。这个插件把「提供商 
 | 自动换号 | 请求在产出内容前失败于 `QUOTA` / `AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` 时切换下一个账号，单请求最多 2 跳，可整体关闭 |
 | 用量账本 | 按 `<route>::<ref>` 记请求数、失败数、输入/输出/缓存 token，保留 90 天，10 秒防抖落盘 |
 | 余额探测 | opencode-zen（5h/周/月窗口）、deepseek（余额与赠送）、openrouter（credits）、xAI（仅 key 有效性）；Grok Build 走订阅账单的周期百分比 |
-| 会话头部面板 | 胶囊默认只画条（窄宽度安全），点开是逐提供商、逐账号详情；打开即读，弹层 15s、胶囊 30s 轮询 |
+| 会话面板分栏 | 注册到内置会话面板的「环境」下方（`conversation.session.panel.section`，`order: 50`），与面板共用显隐、停靠、浮层回退、宽度和外观；面板可见时每 15s 轮询 |
 | 目录导入 | 扫描已存在的 `llm-pi-ai` 路由，一键导入成受管提供商，密钥与路由保持原样 |
 
 ## 凭据类型
@@ -115,7 +116,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 - 自动换号开关：错误码可勾选，显示「每个请求最多切换几次」
 - 目录导入：把已在 `llm-pi-ai` 里手配的路由纳管，不改动密钥与模型
 
-**设置 → 用量与余额**，与会话头部胶囊共用同一份快照
+**设置 → 用量与余额**，与内置会话面板里的用量分栏共用同一份快照
 
 - 逐提供商分块，逐账号一行：预付费金额、窗口配额进度条、今日 `tokens · 请求 · 失败`
 - 唯一手动动作是「刷新余额」（会真的打上游计费接口）；本地账本自动读
@@ -159,7 +160,7 @@ node usage-contract.mjs  # 线上快照契约
 node smoke-dom.mjs       # 设置页交互：提供商卡片、Grok 登录、用量行
 node smoke-refs.mjs      # 凭据引用与命名
 node client-flows.mjs    # 添加/编辑/删除流程
-node usage-dom.mjs       # 胶囊与弹层
+node usage-dom.mjs       # 会话面板用量分栏
 
 # 一致性检查
 node check-client-dicts.cjs   # 中英字典对齐
@@ -172,7 +173,7 @@ node check-pu-classes.mjs
 ```
 plugin/      bundle 源码
   index.js     Host 半边：命名空间、换号、记账、余额探测、Fetch 路由
-  client.js    浏览器半边：设置页两屏 + 会话头部胶囊
+  client.js    浏览器半边：设置页两屏 + 会话面板用量分栏
   grok.js      Grok Build 适配器：设备码 OAuth、Responses → 流式事件、计费解析
   locale/      中英文案
   README.md    逐功能说明、协议细节、放行边界

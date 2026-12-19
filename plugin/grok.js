@@ -29,6 +29,9 @@ export const GROK_PROVIDER = 'grok-build'
 /** Assumed context window when the catalog omits one. */
 const DEFAULT_CONTEXT = 500_000
 const DEFAULT_MAX_TOKENS = 100_000
+/** A failed profile lookup is cached briefly so panel polling does not redial it. */
+const IDENTITY_RETRY_MS = 60_000
+let lastIdentityFailureAt = 0
 
 /** Read the stored token bundle; `undefined` when nobody signed in yet. */
 export async function readGrokTokens(ctx) {
@@ -152,7 +155,10 @@ export async function pollGrokDevice(ctx, deviceCode) {
     client_id: CLIENT_ID,
     device_code: deviceCode,
   }, { 'x-grok-client-version': CLIENT_VERSION, 'x-grok-client-surface': 'ui' })
-  if (answer.ok) return { status: 'ok', tokens: await storeTokenPayload(ctx, answer.body, await readGrokTokens(ctx)) }
+  if (answer.ok) {
+    const stored = await storeTokenPayload(ctx, answer.body, await readGrokTokens(ctx))
+    return { status: 'ok', tokens: await enrichGrokIdentity(ctx, stored) }
+  }
   const code = answer.body !== null && typeof answer.body === 'object' && typeof answer.body.error === 'string'
     ? answer.body.error
     : ''
@@ -269,16 +275,79 @@ export function shapeGrokBilling(payload, tier) {
   }
 }
 
-/** Subscription tier, which names the plan in the panel. */
-async function grokSubscriptionTier(headers) {
-  try {
-    const response = await fetch(`${BASE_URL}/user?include=subscription`, { headers })
-    if (!response.ok) return undefined
-    const body = await response.json()
-    return typeof body?.subscriptionTier === 'string' ? body.subscriptionTier : undefined
-  } catch {
-    return undefined
+function validGrokEmail(value) {
+  return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ? value.trim() : undefined
+}
+
+/**
+ * Human-facing account identity: the verified email when available, otherwise a
+ * short stable OAuth subject id so one Grok Build account is distinguishable
+ * from another even when the profile endpoint is offline.
+ */
+export function grokAccountIdentity(tokens) {
+  if (tokens === null || typeof tokens !== 'object') return undefined
+  const email = validGrokEmail(tokens.email)
+  if (email !== undefined) return email
+  const userId = typeof tokens.userId === 'string' ? tokens.userId.replace(/[^0-9a-z]/gi, '') : ''
+  return userId.length >= 8 ? `Grok Build · ${userId.slice(0, 8)}` : undefined
+}
+
+/** Pull the display identity out of the user profile response, including nested envelopes. */
+function grokIdentityFromProfile(body) {
+  let tier = typeof body?.subscriptionTier === 'string' ? body.subscriptionTier : undefined
+  let email
+  const seen = new Set()
+  const visit = (node, depth) => {
+    if (email !== undefined || node === null || typeof node !== 'object' || depth > 4 || seen.has(node)) return
+    seen.add(node)
+    if (typeof node.subscriptionTier === 'string' && node.subscriptionTier.length > 0) tier = node.subscriptionTier
+    for (const key of ['email', 'emailAddress', 'email_address']) {
+      const found = validGrokEmail(node[key])
+      if (found !== undefined) { email = found; return }
+    }
+    for (const key of ['user', 'profile', 'account', 'identity', 'data', 'result']) visit(node[key], depth + 1)
   }
+  visit(body, 0)
+  return { tier, email }
+}
+
+/** Fetch the signed-in profile: subscription labels the plan, email names the account. */
+async function grokUserProfile(headers) {
+  try {
+    const response = await fetch(`${BASE_URL}/user?include=subscription`, {
+      headers,
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(4000) : undefined,
+    })
+    if (!response.ok) return {}
+    const body = await response.json()
+    return grokIdentityFromProfile(body)
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Resolve the real account email when the access token only carries a subject id.
+ * The verified value is persisted in the bundle so later status and usage reads
+ * need no network call. Failed lookups retry after a minute.
+ */
+export async function enrichGrokIdentity(ctx, tokens) {
+  if (tokens === null || typeof tokens !== 'object') return tokens
+  if (validGrokEmail(tokens.email) !== undefined) return tokens
+  const now = Date.now()
+  if (now - lastIdentityFailureAt < IDENTITY_RETRY_MS) return tokens
+  const profile = await grokUserProfile(grokHeaders(tokens))
+  if (profile.email === undefined) {
+    lastIdentityFailureAt = now
+    return tokens
+  }
+  const next = { ...tokens, email: profile.email }
+  try {
+    await saveGrokTokens(ctx, next)
+  } catch {
+    // A credential store without a writable slot still gets the identity for this read.
+  }
+  return next
 }
 
 /** Billing snapshot from the Build control plane (plan + rolling quota). */
@@ -288,7 +357,11 @@ export async function grokBilling(ctx) {
   const headers = grokHeaders(tokens)
   const answer = await grokJson(ctx, '/billing?format=credits')
   if (!answer.ok) throw new Error(`billing endpoint answered ${answer.status}`)
-  return shapeGrokBilling(answer.body, await grokSubscriptionTier(headers))
+  const profile = await grokUserProfile(headers)
+  if (profile.email !== undefined && profile.email !== tokens.email) {
+    try { await saveGrokTokens(ctx, { ...tokens, email: profile.email }) } catch { /* best effort */ }
+  }
+  return shapeGrokBilling(answer.body, profile.tier)
 }
 
 /** Map one harness message onto Responses API input items. */
@@ -524,7 +597,7 @@ export async function grokBillingFromBundle(raw) {
   } catch {
     payload = undefined
   }
-  return shapeGrokBilling(payload, await grokSubscriptionTier(headers))
+  return shapeGrokBilling(payload, (await grokUserProfile(headers)).tier)
 }
 
 /**

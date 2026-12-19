@@ -3,7 +3,7 @@
 //     (that wrapper closes the accounting iterator, so only a finally block runs).
 //  B. the xAI probe reports key validity and that no quota API exists.
 import assert from 'node:assert/strict'
-import { rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 
 const ROOT = 'C:/Users/Administrator/repos/dsh-provider-hub/scratch'
 const moduleUrl = new URL('index.testable.mjs', import.meta.url).href
@@ -154,8 +154,10 @@ async function collect(iterable) {
     const second = await (await route.fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-balance', { method: 'POST' }))).json()
     const rejected = second.balances[key]
     assert.equal(rejected.ok, false, 'an exhausted team is recorded as a failure')
-    assert.match(rejected.error, /credits|spending limit/, 'the provider message reaches the page')
-    assert.match(rejected.error, /^team_blocked · /, 'a blocked team is named before the provider message')
+    assert.equal(rejected.error, undefined, 'the page balance projection omits the raw provider refusal')
+    const rawLedger = JSON.parse(readFileSync(`${ROOT_DIR}/storages/provider-accounts/usage.json`, 'utf8')).balances[key]
+    assert.match(rawLedger.error, /credits|spending limit/, 'the local ledger retains the provider message for diagnosis')
+    assert.match(rawLedger.error, /^team_blocked · /, 'the local ledger names the blocked team before the provider message')
     host.disposers.forEach((dispose) => dispose())
     console.log('ok B xAI probe reports key status, then the refusal')
   } finally {

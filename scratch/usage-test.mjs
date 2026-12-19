@@ -145,9 +145,11 @@ async function readSnapshot(host) {
   assert.equal(row.requests, 1)
   assert.equal(row.failures, 1)
   assert.equal(row.lastError.code, 'QUOTA')
+  assert.deepEqual(Object.keys(row.lastError).sort(), ['at', 'code'])
+  assert.equal(row.lastError.message, undefined)
   assert.equal(row.input, 5)
   host.disposers.forEach((dispose) => dispose())
-  console.log('ok 2 terminal failure recorded with its code')
+  console.log('ok 2 terminal failure recorded with its code while the page snapshot omits raw exception text')
 }
 
 // --- 3. Unmanaged providers are not counted ---------------------------------
@@ -278,15 +280,52 @@ async function readSnapshot(host) {
     // once; pruning must not drop it.
     const ledger = JSON.parse(readFileSync(`${ROOT}/tmp-home-usage-7/storages/provider-accounts/usage.json`, 'utf8'))
     assert.equal(ledger.balances[key].version, 2, 'the probe stores the balance shape version')
-    host.disposers.forEach((dispose) => dispose())
 
-    // Re-reading through a fresh module (a restart) keeps the version, so the
-    // snapshot does not look outdated.
-    const reloaded = await makeHost(`${ROOT}/tmp-home-usage-7`, { balanceKind: 'opencode-zen' })
+    // A later failed refresh keeps the last good meters locally and on the
+    // page, marks them stale, and withholds the raw probe exception.
+    let failProbe = false
+    const healthyFetch = globalThis.fetch
+    globalThis.fetch = async (url, init) => {
+      if (failProbe) throw new Error('TypeError: upstream socket reset at /srv/provider/stream.js:42 token=sk-secret')
+      return healthyFetch(url, init)
+    }
+    try {
+      failProbe = true
+      const failedResponse = await route.fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-balance', { method: 'POST' }))
+      assert.equal(failedResponse.status, 200)
+      const failedBody = await failedResponse.json()
+      const stale = failedBody.balances[key]
+      assert.equal(stale.ok, false, 'failed refresh remains an explicit failure')
+      assert.equal(stale.stale, true, 'failed refresh is marked stale')
+      assert.equal(typeof stale.lastOkAt, 'number', 'last successful timestamp survives a failed refresh')
+      assert.deepEqual(stale.meters.map((meter) => meter.id).sort(), ['fiveHour', 'monthly', 'weekly'], 'failed refresh keeps all cached meters')
+      assert.equal(stale.fields.find((field) => field.key === 'balance').value, '$12.30', 'failed refresh keeps cached dollar fields')
+      assert.equal(stale.error, undefined, 'page balance projection omits the raw probe exception')
+      assert.equal(JSON.stringify(failedBody).includes('sk-secret'), false, 'page snapshot contains no raw exception or token fragment')
+      assert.equal(JSON.stringify(failedBody).includes('/srv/provider'), false, 'page snapshot contains no exception path')
+      const rawLedger = JSON.parse(readFileSync(`${ROOT}/tmp-home-usage-7/storages/provider-accounts/usage.json`, 'utf8'))
+      assert.equal(rawLedger.balances[key].stale, true, 'local ledger records the stale marker')
+      assert.match(rawLedger.balances[key].error, /TypeError/, 'raw probe error remains local for diagnosis')
+      assert.equal(rawLedger.balances[key].meters.length, 3, 'local ledger keeps cached meters for restart recovery')
+    } finally {
+      globalThis.fetch = healthyFetch
+      host.disposers.forEach((dispose) => dispose())
+    }
+
+    // Re-reading through a fresh module (a restart) keeps the version and the
+    // stale cached meters, so the snapshot does not look outdated or blank.
+    const offlineFetch = async () => { throw new Error('offline during reload') }
+    globalThis.fetch = offlineFetch
+    const reloaded = await makeHost(`${ROOT}/tmp-home-usage-7`, { clean: false, balanceKind: 'opencode-zen' })
     const snapshot = await readSnapshot(reloaded)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    globalThis.fetch = healthyFetch
     assert.equal(snapshot.balances[key].version, 2, 'a reload keeps the balance shape version')
+    assert.equal(snapshot.balances[key].stale, true, 'a reload keeps the stale marker')
+    assert.equal(snapshot.balances[key].meters.length, 3, 'a reload keeps cached meters')
+    assert.equal(snapshot.balances[key].error, undefined, 'a reload still withholds raw probe errors')
     reloaded.disposers.forEach((dispose) => dispose())
-    console.log('ok 7 OpenCode adapter maps usage, dollars and balance')
+    console.log('ok 7 OpenCode adapter maps usage, dollars and balance, retaining cached meters across failed refreshes and reloads')
   } finally {
     globalThis.fetch = realFetch
   }
@@ -304,9 +343,12 @@ async function readSnapshot(host) {
     const body = await response.json()
     const key = 'opencode-go::OPENCODE_GO_API_KEY'
     assert.equal(body.balances[key].ok, false)
-    assert.match(body.balances[key].error, /401/)
+    assert.equal(body.balances[key].stale, undefined, 'a first failure has no cached reading to mark stale')
+    assert.equal(body.balances[key].error, undefined, 'the page projection omits the raw refused-probe text')
+    const ledger = JSON.parse(readFileSync(`${ROOT}/tmp-home-usage-8/storages/provider-accounts/usage.json`, 'utf8'))
+    assert.match(ledger.balances[key].error, /401/, 'the local ledger retains probe diagnostics')
     host.disposers.forEach((dispose) => dispose())
-    console.log('ok 8 a refused probe is recorded, not thrown')
+    console.log('ok 8 a refused probe is recorded locally, projected without raw text, and not thrown')
   } finally {
     globalThis.fetch = realFetch
   }
