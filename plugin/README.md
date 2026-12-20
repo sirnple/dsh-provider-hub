@@ -170,7 +170,7 @@ exceptions are never shown as provider text: the Host snapshot projects `lastErr
 stable `code` and timestamp only (the raw ledger text stays local for diagnosis), and the client
 maps `QUOTA`, `RATE_LIMIT` / `RATE_LIMITED`, `AUTH` / `INVALID_CREDENTIAL`,
 `MISSING_CREDENTIAL` and unknown codes to localized user-facing phrases. The entire account row is
-one official `HoverCard` anchor (`side: 'start'`, `gap: 16`, grouped, theme surface), matching the gap Forge passes to the same primitive. Its wrapper extends `12px` left across the list and block inset while each `li.pu-row` keeps its content inset internally, so the anchor starts at the visible panel boundary rather than `9px` inside it. The `16px` gap therefore produces the same visible whitespace as the official card in the supplied reference instead of collapsing against the panel border. The card
+one official `HoverCard` anchor (`side: 'start'`, `gap: 16`, grouped, theme surface), matching the gap Forge passes to the same primitive. Its wrapper extends `15px` left and `8px` right so the anchor starts at the visible panel boundary; matching `15px`/`8px` horizontal padding on `li.pu-row` plus an inset divider pseudo-element keeps all account icons and content in their original columns. The `16px` gap therefore renders with the official reference's visible whitespace instead of collapsing against the panel border. The card
 portal card always opens outside the right panel on its left instead of covering another account.
 The rich content carries the account label and provider, localized `Available` or sanitized
 failure status, each quota window, and exact today totals, input/output tokens, requests and
