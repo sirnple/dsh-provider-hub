@@ -1629,6 +1629,13 @@ select.pa-input{cursor:pointer;max-width:240px}
 			return dateFormatter.format(at)
 		}
 
+		/** Render a stored ISO instant in the browser's local time zone; unreadable text stays verbatim. */
+		function localDateTimeText(value) {
+			if (typeof value !== 'string' || value.length === 0) return undefined
+			const at = Date.parse(value)
+			return Number.isFinite(at) ? formatDateTime(at) || value : value
+		}
+
 		/**
 		 * How long ago a moment was, in the page's own words (`just now`, `3 min ago`).
 		 * @param t - the page's locale reader.
@@ -3994,7 +4001,7 @@ function providerIdentity(id, name) {
 			const percent = Math.round(meter.percent)
 			const dollars = meterDollars(meter)
 			const reset = gaugeResetText(t, meter.resetsAt)
-			const title = [t(GAUGE_LABEL_KEYS[meter.id]), percent + '%', dollars, reset, meter.status === 'rate-limited' ? t('gaugeRateLimited') : undefined, meter.resetsAt]
+			const title = [t(GAUGE_LABEL_KEYS[meter.id]), percent + '%', dollars, reset, meter.status === 'rate-limited' ? t('gaugeRateLimited') : undefined, localDateTimeText(meter.resetsAt)]
 				.filter((part) => part !== undefined)
 				.join(' · ')
 			return h('span', { className: 'pu-meter', title },
@@ -4029,7 +4036,7 @@ function providerIdentity(id, name) {
 					tone: 'danger',
 					icon: 'warning',
 					text: t('gaugeRateLimited'),
-					title: [names.join(' · '), t('gaugeRateLimited'), next, limited[0].resetsAt].filter((part) => part !== undefined).join(' · '),
+					title: [names.join(' · '), t('gaugeRateLimited'), next, localDateTimeText(limited[0].resetsAt)].filter((part) => part !== undefined).join(' · '),
 				}
 			}
 			const resets = meters
@@ -4043,7 +4050,7 @@ function providerIdentity(id, name) {
 				tone: 'neutral',
 				icon: 'clock',
 				text: next.text,
-				title: [name, next.text, next.meter.resetsAt].join(' · '),
+				title: [name, next.text, localDateTimeText(next.meter.resetsAt)].filter((part) => part !== undefined).join(' · '),
 			}
 		}
 

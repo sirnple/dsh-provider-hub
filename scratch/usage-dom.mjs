@@ -34,6 +34,7 @@ const ReactDOMClient = require('react-dom/client')
 const { act } = require('react-dom/test-utils')
 
 const NOW = Date.now()
+const localStamp = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(Date.parse(iso))
 const day = (at = NOW) => {
   const date = new Date(at)
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -295,10 +296,10 @@ async function mount(locale = 'en', options = {}) {
   check(quotaMetersCss.includes('max-width:196px') && quotaSummaryCss.includes('margin-left:auto') && quotaSummaryCss.includes('flex:none') && SOURCE.includes(".pu-line > .pu-metric[data-kind='failures']{margin-left:auto}"), 'quota bars stay in a bounded left group while quota reset and failures anchor right', quotaMetersCss + ' / ' + quotaSummaryCss)
   const limitedSummary = metered.querySelector('.pu-quotaSummary')
   check(limitedSummary?.getAttribute('data-tone') === 'danger' && limitedSummary?.textContent === 'Rate limited', 'a rate-limited window owns the quota row right side', limitedSummary?.outerHTML)
-  check((limitedSummary?.getAttribute('title') ?? '').includes('Monthly · Rate limited') && (limitedSummary?.getAttribute('title') ?? '').includes(METERS[2].resetsAt), 'the rate-limit summary title names the window, reset countdown and exact timestamp', limitedSummary?.getAttribute('title'))
+  check((limitedSummary?.getAttribute('title') ?? '').includes('Monthly · Rate limited') && (limitedSummary?.getAttribute('title') ?? '').includes(localStamp(METERS[2].resetsAt)) && !(limitedSummary?.getAttribute('title') ?? '').includes(METERS[2].resetsAt), 'the rate-limit summary title names the window, reset countdown and local timestamp', limitedSummary?.getAttribute('title'))
   check(meters[2]?.querySelector('.pu-fill')?.getAttribute('class')?.includes('pu-gaugeFillDanger'), 'a fully used, rate-limited window fills with the danger tone', meters[2]?.querySelector('.pu-fill')?.getAttribute('class'))
   check((meters[0]?.getAttribute('aria-valuetext') ?? '') === `4% · ${DOLLAR}0.00 / ${DOLLAR}12.00`, 'the accessible value carries the dollars', meters[0]?.getAttribute('aria-valuetext'))
-  check((meters[0]?.closest('.pu-meter')?.getAttribute('title') ?? '').includes(METERS[0].resetsAt), 'the title carries the exact reset time', meters[0]?.closest('.pu-meter')?.getAttribute('title'))
+  check((meters[0]?.closest('.pu-meter')?.getAttribute('title') ?? '').includes(localStamp(METERS[0].resetsAt)) && !(meters[0]?.closest('.pu-meter')?.getAttribute('title') ?? '').includes(METERS[0].resetsAt), 'the title carries the reset time converted to local time', meters[0]?.closest('.pu-meter')?.getAttribute('title'))
   check([...metered.querySelectorAll('.pu-meterTag')].every((node) => (node.textContent ?? '') === '') && [...metered.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(',') === '5-hour,Weekly,Monthly', 'quota tags are icon-only while progressbars retain the full localized window names', [...metered.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(','))
   const periodTags = [...metered.querySelectorAll('.pu-meterTag')]
   const periodGlyphs = periodTags.map((node) => node.firstElementChild)
@@ -366,7 +367,7 @@ async function mount(locale = 'en', options = {}) {
   const row = page.container.querySelectorAll('.pu-row')[0]
   const summary = row?.querySelector('.pu-quotaSummary')
   check(summary?.getAttribute('data-tone') === 'neutral' && (summary?.textContent ?? '') === 'resets in 2 h', 'a healthy quota row uses its right side for the nearest reset countdown', summary?.textContent)
-  check(summary?.querySelector('.pu-quotaSummaryIcon svg path')?.getAttribute('d') === 'M8 4V8.5L11 10' && (summary?.getAttribute('title') ?? '').includes('5-hour · resets in 2 h') && (summary?.getAttribute('title') ?? '').includes(METERS[0].resetsAt), 'the reset summary carries the native clock glyph and full window/time title', summary?.getAttribute('title'))
+  check(summary?.querySelector('.pu-quotaSummaryIcon svg path')?.getAttribute('d') === 'M8 4V8.5L11 10' && (summary?.getAttribute('title') ?? '').includes('5-hour · resets in 2 h') && (summary?.getAttribute('title') ?? '').includes(localStamp(METERS[0].resetsAt)) && !(summary?.getAttribute('title') ?? '').includes(METERS[0].resetsAt), 'the reset summary carries the native clock glyph and full window/local-time title', summary?.getAttribute('title'))
   check(row?.querySelectorAll('.pu-pct').length === 0 && row?.querySelectorAll('[role="progressbar"]').length === 3, 'healthy bars keep their accessible progress values without visible percentages', row?.querySelector('.pu-quota')?.textContent)
   await page.unmount()
   const zh = await mount('zh')

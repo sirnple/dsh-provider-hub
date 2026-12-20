@@ -298,7 +298,9 @@ authorization as the official Codex CLI; it never asks for an API key or API cre
   percentage stays visible with a `0%` meter. `limit_reached` or `allowed: false` marks both
   windows rate-limited; `reset_at` or `reset_after_seconds` supplies the reset time. Only
   `plan_type` and the two quota windows leave this parser: account ids, email, raw backend
-  objects and tokens are not stored in balance data. Request, token and failure counts still
+  objects and tokens are not stored in balance data. The Host keeps reset instants as ISO UTC;
+  every quota tooltip and reset summary formats them in the browser's local time zone and locale.
+  Request, token and failure counts still
   come from the local ledger and follow the same successful-finish recovery rule as other
   providers. Subscription quota is not an API-platform dollar balance; the endpoint's optional
   credits or additional metered limits do not produce dollar meters in this version.

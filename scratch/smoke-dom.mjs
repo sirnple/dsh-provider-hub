@@ -347,7 +347,9 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   const gptMeters = [...(card?.querySelectorAll('[role="progressbar"]') ?? [])]
   check(gptMeters.length === 2 && gptMeters.every((meter) => meter.getAttribute('aria-valuenow') === '0'), 'ChatGPT shows its 5-hour and weekly zero-percent meters rather than an empty quota area', gptMeters.map((meter) => meter.getAttribute('aria-label') + '=' + meter.getAttribute('aria-valuenow')).join(','))
   const gptMeterTitles = gptMeters.map((meter) => meter.parentElement?.getAttribute('title') ?? '')
-  check(gptMeterTitles[0].includes('2026-12-20T15:52:53.000Z') && gptMeterTitles[1].includes('2026-12-27T10:52:53.000Z'), 'each ChatGPT window carries its own reset time', gptMeterTitles.join(' | '))
+  const localDateTime = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(Date.parse(iso))
+  check(gptMeterTitles[0].includes(localDateTime('2026-12-20T15:52:53.000Z')) && gptMeterTitles[1].includes(localDateTime('2026-12-27T10:52:53.000Z')), 'each ChatGPT reset time is shown in local time', gptMeterTitles.join(' | '))
+  check(!gptMeterTitles.some((title) => /2026-12-\d\wT\d\d:\d\d:\d\d\.\d{3}Z/.test(title)), 'quota tooltips contain no raw UTC ISO timestamps', gptMeterTitles.join(' | '))
   probeCalls.length = 0
   await click([...card.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Sign in'), 'ChatGPT sign in')
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
