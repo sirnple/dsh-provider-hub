@@ -49,7 +49,7 @@ key 今天用了多少、哪个账号还有额度。这个插件把「提供商 
 插件不发明新的登录方式，只是在 DSH 已有的两种凭据上加了一层「多账号 + 归属」：
 
 - **API Key（默认）** —— 目录提供商与自定义端点都用它。凭据存在 DSH 的 credential store，插件只保存引用名（如 `OPENCODE_GO_API_KEY_1`），不落明文。
-- **OAuth（内置 Grok Build；WorkBuddy 走本地网关）** —— xAI 的 Grok Build / SuperGrok 订阅按 OAuth 记账，不吃 API credits，用 API Key 走不通。插件自己完成设备码登录与 token 轮替，并把 Build 的 Responses 协议翻译成 DSH 的流式事件，因此**不需要 grok2api 之类的本地网关**。详见 [plugin/README.md](plugin/README.md#grok-build-native-oauth)。WorkBuddy 相反：私有协议交给本地网关，插件只消费它的 OpenAI 兼容端点（见下节）。
+- **OAuth（内置 Grok Build、ChatGPT 订阅；WorkBuddy 走本地网关）** —— xAI 的 Grok Build / SuperGrok 订阅与 ChatGPT Plus / Pro / Business / Enterprise 订阅分别通过各自官方 CLI 的设备码流程登录，不用 API Key 或 API credits。插件自己完成设备码授权、token 刷新，并把两份 Responses 协议翻译成 DSH 的流式事件，不需要 grok2api 或其它本地网关。OpenAI API Key 仍走目录里的 **OpenAI**，与订阅 OAuth 的 **ChatGPT (OAuth)** 分开。详见 [Grok Build](plugin/README.md#grok-build-native-oauth) 与 [ChatGPT 订阅](plugin/README.md#chatgpt-subscription-native-oauth)。
 
 其余提供商若将来也需要订阅制 OAuth，按同样的形状加一个适配器即可（`plugin/grok.js` 是参考实现）。
 
@@ -139,10 +139,11 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 | 请求/失败/token 账本 | `$DSH_HOME/storages/provider-accounts/usage.json`（90 天滚动，`version` 字段标记账单形状） |
 | 密钥明文 | DSH 的 credential store，插件只存引用名 |
 | Grok Build 的 OAuth bundle | credential store 里的 `GROK_BUILD_OAUTH`（access/refresh/过期时间/身份），快到期自动刷新 |
+| ChatGPT 订阅的 OAuth bundle | credential store 里的 `CHATGPT_OAUTH`（access/refresh/过期时间、邮箱、账号 ID、套餐），快到期自动刷新；状态与轮询响应只回身份，不回 token |
 
 ## 开发与测试
 
-11 个 harness，全部可重复运行：
+12 个 harness，全部可重复运行：
 
 ```sh
 cd scratch
@@ -151,13 +152,14 @@ cd scratch
 node smoke.mjs           # 模块装载、路由注册、命名空间
 node usage-test.mjs      # 账本、配额适配、账单形状版本
 node grok-test.mjs       # 设备码 OAuth、token 轮替、Responses 流式映射、计费、余额修复
+node chatgpt-test.mjs    # ChatGPT 设备码、PKCE 换 token、刷新、Codex 流式映射、Host 路由集成
 node xai-test.mjs        # xAI key 探测、失败记录
 node reconcile-test.mjs  # 路由自愈与回填
 node failover-test.mjs   # 换号决策
 node usage-contract.mjs  # 线上快照契约
 
 # 浏览器侧（jsdom）
-node smoke-dom.mjs       # 设置页交互：提供商卡片、Grok 登录、用量行
+node smoke-dom.mjs       # 设置页交互：提供商卡片、Grok/ChatGPT 登录、用量行
 node smoke-refs.mjs      # 凭据引用与命名
 node client-flows.mjs    # 添加/编辑/删除流程
 node usage-dom.mjs       # 会话面板用量分栏
@@ -175,6 +177,7 @@ plugin/      bundle 源码
   index.js     Host 半边：命名空间、换号、记账、余额探测、Fetch 路由
   client.js    浏览器半边：设置页两屏 + 会话面板用量分栏
   grok.js      Grok Build 适配器：设备码 OAuth、Responses → 流式事件、计费解析
+  chatgpt.js   ChatGPT 订阅适配器：Codex 设备码 OAuth、token 刷新、Codex Responses → 流式事件
   locale/      中英文案
   README.md    逐功能说明、协议细节、放行边界
 research/    pi-ai / loader / remote 的调查笔记与生成脚本

@@ -35,6 +35,12 @@ globalThis.fetch = async (url, init) => {
   }
   if (target.endsWith('/provider-accounts-grok/poll')) return answer({ ok: true, status: 'pending' })
   if (target.endsWith('/provider-accounts-grok/probe')) return answer({ ok: true, probe: { ok: true, stage: 'ok', model: 'grok-4.7', models: 2, sample: 'pong' } })
+  if (target.endsWith('/provider-accounts-chatgpt/status')) return answer({ ok: true, signedIn: false })
+  if (target.endsWith('/provider-accounts-chatgpt/start')) {
+    return answer({ ok: true, device: { deviceCode: 'opaque-chatgpt-device', userCode: 'WXYZ-1234', verificationUri: 'https://auth.openai.com/codex/device', intervalMs: 2000, expiresInMs: 900000 } })
+  }
+  if (target.endsWith('/provider-accounts-chatgpt/poll')) return answer({ ok: true, status: 'pending' })
+  if (target.endsWith('/provider-accounts-chatgpt/probe')) return answer({ ok: true, probe: { ok: true, stage: 'ok', model: 'gpt-5.3-codex', models: 1, sample: 'pong' } })
   if (target.endsWith('/provider-accounts-usage')) {
     const today = (() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}` })()
     return answer({
@@ -83,6 +89,12 @@ const state = {
         name: 'Grok Build',
         catalog: false,
         accounts: [{ id: 'grok-build-a1', label: 'Grok Build account', ref: 'GROK_BUILD_OAUTH' }],
+      },
+      {
+        id: 'chatgpt',
+        name: 'ChatGPT',
+        catalog: false,
+        accounts: [{ id: 'chatgpt-a1', label: 'ChatGPT account', ref: 'CHATGPT_OAUTH' }],
       },
     ],
     failover: { enabled: true, codes: ['QUOTA', 'AUTH'], maxHops: 2 },
@@ -315,10 +327,44 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   check((nativeCard.textContent ?? '').includes('Works: grok-4.7'), 'the probe result is shown', (nativeCard.textContent ?? '').slice(0, 200))
 }
 
+// 3f. the ChatGPT subscription card starts its own device authorization.
+{
+  const card = [...container.querySelectorAll('.pa-card')].find((node) => (node.textContent ?? '').includes('chatgpt'))
+  check(card !== undefined, 'the ChatGPT OAuth card renders')
+  const cardText = card?.textContent ?? ''
+  check(cardText.includes('ChatGPT subscription OAuth') && cardText.includes('No API key'), 'the ChatGPT card explains subscription OAuth without an API key', cardText.slice(0, 240))
+  check(cardText.includes('Not signed in') && !cardText.includes('API credits are used'), 'the ChatGPT card uses its own signed-out explanation', cardText.slice(0, 240))
+  check(card?.querySelector('.pa-switcher') === null, 'single-account ChatGPT hides the account switcher')
+  probeCalls.length = 0
+  await click([...card.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Sign in'), 'ChatGPT sign in')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+  check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/start')), 'ChatGPT sign-in starts the Host device route')
+  check((card.textContent ?? '').includes('WXYZ-1234'), 'the ChatGPT user code is shown', card.textContent?.slice(0, 300))
+  const link = card.querySelector('a[href="https://auth.openai.com/codex/device"]')
+  check(link !== null, 'the ChatGPT verification link points to OpenAI')
+  probeCalls.length = 0
+  const test = [...card.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Test')
+  await click(test, 'ChatGPT test')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+  check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/probe')), 'the ChatGPT test uses its own probe route')
+  check((card.textContent ?? '').includes('Works: gpt-5.3-codex'), 'the ChatGPT probe result is shown', card.textContent?.slice(0, 300))
+}
+
 // 4. add-provider dialog lists catalog presets
 await click(byText('Add provider'), 'Add provider')
 const presetsShown = text().includes('OpenCode Go') && container.querySelectorAll('button').length > 6
 check(text().includes('华为云 MaaS') && text().includes('WorkBuddy（网关）'), 'the catalog list carries the vendor presets')
+const chatgptCandidate = [...container.querySelectorAll('button')].find((node) => (node.textContent ?? '').includes('ChatGPT (OAuth)'))
+check(chatgptCandidate !== undefined, 'the catalog offers ChatGPT subscription OAuth separately from the OpenAI API-key preset')
+await click(chatgptCandidate, 'ChatGPT OAuth preset')
+const chatgptDialog = container.querySelector('[role="dialog"]')
+const chatgptDialogText = chatgptDialog?.textContent ?? ''
+check(chatgptDialogText.includes('OpenAI device authorization') && chatgptDialogText.includes('Device code authentication for Codex'), 'the ChatGPT OAuth preset explains subscription login and its prerequisite', chatgptDialogText.slice(-500))
+probeCalls.length = 0
+await click([...chatgptDialog.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Sign in'), 'ChatGPT dialog sign in')
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/start')), 'the ChatGPT template starts the ChatGPT OAuth route, not Grok')
+check((chatgptDialog.textContent ?? '').includes('WXYZ-1234'), 'the ChatGPT template shows the device code')
 const huaweiCandidate = [...container.querySelectorAll('button')].find((node) => (node.textContent ?? '').includes('华为云 MaaS'))
 await click(huaweiCandidate, 'Huawei MaaS preset')
 const declaredText = container.textContent ?? ''

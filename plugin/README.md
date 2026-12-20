@@ -255,6 +255,60 @@ Prompt-cache/session affinity (`x-grok-session-id`, `prompt_cache_key`), reasoni
 gateway compaction and video generation are not implemented; requests are stateless, so cache hits
 are lower than the official CLI's. Multi-account is one bundle per harness profile.
 
+## ChatGPT subscription (native OAuth)
+
+OpenAI API keys and ChatGPT subscriptions are separate credentials. The catalog preset **OpenAI**
+still expects an `OPENAI_API_KEY` from the API platform. The separate **ChatGPT (OAuth)** preset
+uses a ChatGPT Plus / Pro / Business / Enterprise subscription through the same Codex device
+authorization as the official Codex CLI; it never asks for an API key or API credits.
+
+- **Device authorization**: the plugin posts the public Codex client id
+  `app_EMoamEEZ73f0CkXaXp7hrann` to
+  `https://auth.openai.com/api/accounts/deviceauth/usercode`, displays `user_code`, and sends the
+  user to `https://auth.openai.com/codex/device`. Polling
+  `https://auth.openai.com/api/accounts/deviceauth/token` treats HTTP 403/404 as pending, then
+  exchanges the returned authorization code and server PKCE verifier at
+  `https://auth.openai.com/oauth/token` with the device callback URI.
+- **Prerequisite**: the ChatGPT account must have Codex device-code authentication enabled
+  (ChatGPT Settings → Security → Device code authentication for Codex). Personal accounts can
+  enable it there; workspace accounts may require an administrator. HTTP 404 from the start
+  endpoint is reported in the dialog with this instruction. The subscription also needs Codex
+  entitlement; an account without it receives an authorization or entitlement error.
+- **Token storage**: one write-only credential bundle under `CHATGPT_OAUTH` holds the access token,
+  rotating refresh token, expiry time, verified email, OAuth subject, ChatGPT account id and plan.
+  Access is refreshed within a minute of expiry. Status, poll and error responses never include
+  either token. The displayed identity is the email claim, else `ChatGPT · <first 8 subject chars>`.
+- **Upstream protocol**: `https://chatgpt.com/backend-api/codex/responses`, always with
+  `stream: true` and `store: false`, carrying `Authorization`, `ChatGPT-Account-Id`,
+  `originator: codex_cli_rs`, `OpenAI-Beta: responses=experimental` and a per-call `session_id` /
+  `prompt_cache_key`. Harness messages map to Responses input with system text in `instructions`;
+  SSE text, reasoning summary, function-call argument deltas and usage map to the same harness
+  chunks as Grok Build. A stream without `response.completed` becomes a `TRANSPORT` error instead
+  of a false successful finish, so it cannot clear the request-error marker.
+- **Models and probe**: `GET /models?client_version=0.179.0` supplies the account's live model
+  roster and hides non-selectable entries. If discovery is unavailable to the picker, a small
+  static Codex list keeps the selector usable; the account probe requires live discovery and runs
+  one tiny streamed completion. The plugin registers the native `chatgpt` adapter, writes no
+  `llm-pi-ai` route, and skips reconciliation for it.
+- **Plan and usage**: the balance card shows the OAuth plan label (`plus`, `pro`, `team`, …).
+  The ChatGPT backend provides no dollar balance or subscription quota windows here, so the
+  plugin shows no fabricated meter; request, token and failure counts still come from the local
+  ledger and follow the same successful-finish recovery rule as other providers.
+
+### Steps
+
+1. **Model providers and accounts → Add provider → From the catalog → ChatGPT (OAuth)**.
+2. Press **Sign in**, open `https://auth.openai.com/codex/device`, enter the displayed one-time
+   code and finish in the browser. The dialog polls until tokens land; then save with **Add provider**.
+3. On the account row use **Test** to check the live entitlement roster and one small completion, or
+   **Sign out** to remove the stored bundle. **OpenAI (API key)** remains available separately.
+4. Pick a model from the **ChatGPT** provider group in the model selector.
+
+Limitations: one subscription bundle per harness profile; unlike the build adapter this preset
+does not support multiple simultaneous ChatGPT OAuth accounts. The ChatGPT Codex backend is a
+subscription channel rather than the public OpenAI API, so model availability follows the
+entitlement list returned for that account.
+
 ## Renaming the package
 
 The settings namespace is the **Loader entry id** (`provider-accounts` in `cordis.patch.yml`), not

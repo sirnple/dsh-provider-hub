@@ -1,7 +1,7 @@
 {
   "name": "@sirnple/dsh-provider-hub",
-  "version": "0.2.1",
-  "description": "Model provider and account hub for DeepSeek Harness: multi-account API keys per provider with failover, a per-account usage/quota section in the built-in Session panel, and native Grok Build device-code OAuth.",
+  "version": "0.3.0",
+  "description": "Model provider and account hub for DeepSeek Harness: multi-account API keys per provider with failover, a per-account usage/quota section in the built-in Session panel, and native Grok Build and ChatGPT subscription OAuth.",
   "type": "module",
   "icon": "./assets/icon-180.png",
   "exports": {
@@ -15,6 +15,7 @@
   "files": [
     "index.js",
     "grok.js",
+    "chatgpt.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
@@ -63,7 +64,8 @@
     "accounts",
     "usage",
     "oauth",
-    "grok"
+    "grok",
+    "chatgpt"
   ],
   "publishConfig": {
     "access": "public"

@@ -87,7 +87,7 @@ apply(ctx, Config({
   }],
   failover: { enabled: false },
 }))
-assert.equal(routes.size, 8, 'every exact Fetch route is registered')
+  assert.equal(routes.size, 13, 'usage, balance, test and both native OAuth route groups are registered')
 
 // ---- one streamed attempt, so the ledger holds a real row ------------------
 const CHUNKS = [

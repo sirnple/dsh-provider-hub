@@ -39,6 +39,20 @@ import {
   readGrokTokens,
   startGrokDevice,
 } from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/grok.js'
+import {
+  CHATGPT_PROVIDER,
+  CHATGPT_REF,
+  bindChatGptAdapter,
+  chatgptAccountIdentity,
+  chatgptBillingFromBundle,
+  clearChatGptTokens,
+  createChatGptAdapter,
+  ensureChatGptTokens,
+  pollChatGptDevice,
+  probeChatGpt,
+  readChatGptTokens,
+  startChatGptDevice,
+} from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/chatgpt.js'
 
 /** Cordis plugin name used by Loader diagnostics. */
 export const name = 'providerAccounts'
@@ -78,6 +92,7 @@ const USAGE_ROUTE = '/api/provider-accounts-usage'
 const BALANCE_ROUTE = '/api/provider-accounts-balance'
 const TEST_ROUTE = '/api/provider-accounts-test'
 const GROK_ROUTE = '/api/provider-accounts-grok'
+const CHATGPT_ROUTE = '/api/provider-accounts-chatgpt'
 
 /** How often a dirty ledger is flushed to disk. */
 const USAGE_FLUSH_MS = 10_000
@@ -539,13 +554,16 @@ function recordSwitch(providerId, fromRef, toRef, failure) {
  * known. Keep a deliberately chosen custom label, but let the real identity
  * replace the fallback written by an early login or by either UI locale.
  */
-function grokAccountLabel(ref, rawLabel, identity) {
-  if (ref !== GROK_REF || identity === undefined) return rawLabel
+function nativeAccountLabel(ref, rawLabel, identity) {
+  if (identity === undefined) return rawLabel
   const generic = rawLabel.length === 0
     || rawLabel === ref
     || rawLabel === 'Grok Build'
+    || rawLabel === 'ChatGPT'
     || /^Grok Build(?: 账号| account)$/i.test(rawLabel)
+    || /^ChatGPT(?: 账号| account)$/i.test(rawLabel)
     || /^Grok Build · [0-9a-f]{8}$/i.test(rawLabel)
+    || /^ChatGPT · [0-9a-f]{8}$/i.test(rawLabel)
   return generic ? identity : rawLabel
 }
 
@@ -557,7 +575,7 @@ function balanceSnapshot(entry) {
 }
 
 /** Render one account row of the snapshot the page consumes. */
-function accountSnapshot(provider, account, entry, active, grokIdentity) {
+function accountSnapshot(provider, account, entry, active, grokIdentity, chatgptIdentity) {
   const row = entry ?? {}
   const storedLabel = typeof account.label === 'string' && account.label.length > 0 ? account.label : account.ref
   // The ledger retains raw failure text for local diagnosis, but the page only
@@ -569,7 +587,9 @@ function accountSnapshot(provider, account, entry, active, grokIdentity) {
     providerId: provider.id,
     providerName: typeof provider.name === 'string' && provider.name.length > 0 ? provider.name : provider.id,
     ref: account.ref,
-    label: provider.id === GROK_PROVIDER ? grokAccountLabel(account.ref, storedLabel, grokIdentity) : storedLabel,
+    label: provider.id === GROK_PROVIDER
+      ? nativeAccountLabel(account.ref, storedLabel, grokIdentity)
+      : provider.id === CHATGPT_PROVIDER ? nativeAccountLabel(account.ref, storedLabel, chatgptIdentity) : storedLabel,
     active: active === true,
     requests: count(row.requests),
     failures: count(row.failures),
@@ -592,7 +612,7 @@ function accountSnapshot(provider, account, entry, active, grokIdentity) {
  * @param {object} config - this plugin's configuration.
  * @returns {object} JSON-safe snapshot of providers, per-account usage and balances.
  */
-function usageSnapshot(ctx, config, grokIdentity) {
+function usageSnapshot(ctx, config, grokIdentity, chatgptIdentity) {
   const providers = []
   const accounts = []
   for (const provider of configuredProviders(config)) {
@@ -606,7 +626,7 @@ function usageSnapshot(ctx, config, grokIdentity) {
     })
     for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
       if (typeof account?.ref !== 'string' || account.ref.length === 0) continue
-      accounts.push(accountSnapshot(provider, account, usage.accounts[usageKey(provider.id, account.ref)], account.ref === activeRef, grokIdentity))
+      accounts.push(accountSnapshot(provider, account, usage.accounts[usageKey(provider.id, account.ref)], account.ref === activeRef, grokIdentity, chatgptIdentity))
     }
   }
   return {
@@ -627,7 +647,13 @@ async function usageSnapshotLive(ctx, config) {
   } catch {
     identity = undefined
   }
-  return usageSnapshot(ctx, config, identity)
+  let chatgptIdentity
+  try {
+    chatgptIdentity = chatgptAccountIdentity(await readChatGptTokens(ctx))
+  } catch {
+    chatgptIdentity = undefined
+  }
+  return usageSnapshot(ctx, config, identity, chatgptIdentity)
 }
 
 // ---------------------------------------------------------------------------
@@ -887,6 +913,12 @@ BALANCE_ADAPTERS.set(GROK_PROVIDER, async ({ key }) => {
   return { fields, meters }
 })
 
+/** ChatGPT subscription identity: the OAuth bundle supplies the plan label; the backend exposes no dollar balance. */
+BALANCE_ADAPTERS.set(CHATGPT_PROVIDER, async ({ key }) => {
+  const billing = chatgptBillingFromBundle(key)
+  return { fields: billing.plan === undefined ? [] : [{ key: 'plan', value: billing.plan }], meters: [] }
+})
+
 /**
  * Balance adapters inferred from a route id when the provider entry predates the
  * `balanceKind` field (or omits it). An explicit configured kind always wins.
@@ -898,6 +930,7 @@ const BALANCE_KIND_BY_ROUTE = new Map([
   ['openrouter', 'openrouter'],
   ['xai', 'xai'],
   ['grok-build', 'grok-build'],
+  ['chatgpt', 'chatgpt'],
 ])
 
 /**
@@ -1198,7 +1231,7 @@ async function ensureManagedRoutes(ctx, config) {
   for (const provider of configuredProviders(config)) {
     // This provider is served by our own adapter, so it must not gain a
     // pi-ai route: registering both would be a DUPLICATE_ADAPTER conflict.
-    if (provider.id === GROK_PROVIDER) continue
+    if (provider.id === GROK_PROVIDER || provider.id === CHATGPT_PROVIDER) continue
     const accounts = (Array.isArray(provider.accounts) ? provider.accounts : [])
       .filter((account) => typeof account?.ref === 'string' && account.ref.length > 0)
     if (accounts.length === 0) continue
@@ -1515,6 +1548,17 @@ export function apply(ctx, config) {
     }
   }, 'provider-accounts: grok build adapter')
 
+  // Native ChatGPT subscription: OAuth device login and the Codex backend are
+  // also owned by this plugin, so no llm-pi-ai route is created for it.
+  ctx.effect(() => {
+    try {
+      return ctx.llm.registerAdapter([CHATGPT_PROVIDER], bindChatGptAdapter(createChatGptAdapter(), ctx))
+    } catch (error) {
+      warn(ctx, 'chatgpt adapter registration failed', error)
+      return () => {}
+    }
+  }, 'provider-accounts: chatgpt adapter')
+
   ctx.inject(['connection'], (child) => {
     if (typeof child.connection?.fetch?.register !== 'function') return
     const route = (path, methods, handler) => child.effect(() => child.connection.fetch.register({
@@ -1574,6 +1618,35 @@ export function apply(ctx, config) {
     route(GROK_ROUTE + '/probe', ['POST'], async () => ({ ok: true, probe: await probeGrok(ctx) }))
     route(GROK_ROUTE + '/logout', ['POST'], async () => {
       await clearGrokTokens(ctx)
+      return { ok: true }
+    })
+    route(CHATGPT_ROUTE + '/start', ['POST'], async () => ({ ok: true, device: await startChatGptDevice() }))
+    route(CHATGPT_ROUTE + '/poll', ['POST'], async (request) => {
+      const input = await body(request)
+      const deviceCode = typeof input.deviceCode === 'string' ? input.deviceCode : ''
+      if (deviceCode.length === 0) return { ok: false, error: 'missing deviceCode' }
+      return { ok: true, ...(await pollChatGptDevice(ctx, deviceCode)) }
+    })
+    route(CHATGPT_ROUTE + '/status', ['GET'], async () => {
+      const tokens = await readChatGptTokens(ctx)
+      if (tokens === undefined) return { ok: true, signedIn: false }
+      let active = tokens
+      try { active = (await ensureChatGptTokens(ctx)) ?? tokens } catch { /* report the stored identity; the next request retries refresh */ }
+      let billing
+      try { billing = chatgptBillingFromBundle(JSON.stringify(active)) } catch { billing = undefined }
+      return {
+        ok: true,
+        signedIn: true,
+        email: active.email,
+        userId: active.userId,
+        displayLabel: chatgptAccountIdentity(active),
+        expiresAt: active.expiresAt,
+        plan: billing?.plan,
+      }
+    })
+    route(CHATGPT_ROUTE + '/probe', ['POST'], async () => ({ ok: true, probe: await probeChatGpt(ctx) }))
+    route(CHATGPT_ROUTE + '/logout', ['POST'], async () => {
+      await clearChatGptTokens(ctx)
       return { ok: true }
     })
   })
