@@ -34,11 +34,11 @@ const IDENTITY_RETRY_MS = 60_000
 let lastIdentityFailureAt = 0
 
 /** Read the stored token bundle; `undefined` when nobody signed in yet. */
-export async function readGrokTokens(ctx) {
+export async function readGrokTokens(ctx, ref = GROK_REF) {
   const credentials = optionalService(ctx, 'credentials')
   if (typeof credentials?.resolve !== 'function') return undefined
   try {
-    const hit = await credentials.resolve(GROK_REF)
+    const hit = await credentials.resolve(ref)
     const raw = typeof hit?.value === 'string' ? hit.value : ''
     if (raw.length === 0) return undefined
     const parsed = JSON.parse(raw)
@@ -49,16 +49,16 @@ export async function readGrokTokens(ctx) {
 }
 
 /** Persist the token bundle (write-only credential, like an API key). */
-async function saveGrokTokens(ctx, tokens) {
+async function saveGrokTokens(ctx, tokens, ref = GROK_REF) {
   const credentials = optionalService(ctx, 'credentials')
   if (typeof credentials?.set !== 'function') throw new Error('the credential store is unavailable')
-  await credentials.set(GROK_REF, JSON.stringify(tokens))
+  await credentials.set(ref, JSON.stringify(tokens))
 }
 
 /** Drop the stored bundle. */
-export async function clearGrokTokens(ctx) {
+export async function clearGrokTokens(ctx, ref = GROK_REF) {
   const credentials = optionalService(ctx, 'credentials')
-  if (typeof credentials?.unset === 'function') await credentials.unset(GROK_REF)
+  if (typeof credentials?.unset === 'function') await credentials.unset(ref)
 }
 
 function optionalService(ctx, name) {
@@ -126,7 +126,7 @@ export async function startGrokDevice() {
 }
 
 /** Store a token payload, keeping the identity claims for the UI. */
-async function storeTokenPayload(ctx, payload, previous) {
+async function storeTokenPayload(ctx, payload, previous, ref = GROK_REF) {
   const accessToken = typeof payload?.access_token === 'string' ? payload.access_token : ''
   if (accessToken.length === 0) throw new Error('the token endpoint returned no access_token')
   const claims = jwtClaims(accessToken)
@@ -141,7 +141,7 @@ async function storeTokenPayload(ctx, payload, previous) {
     tier: typeof claims.tier === 'string' || typeof claims.tier === 'number' ? String(claims.tier) : previous?.tier,
     clientId: CLIENT_ID,
   }
-  await saveGrokTokens(ctx, tokens)
+  await saveGrokTokens(ctx, tokens, ref)
   return tokens
 }
 
@@ -149,15 +149,15 @@ async function storeTokenPayload(ctx, payload, previous) {
  * Poll the device endpoint once. Returns `{ status: 'pending' }` while the user
  * has not finished, `{ status: 'ok', tokens }` on success.
  */
-export async function pollGrokDevice(ctx, deviceCode) {
+export async function pollGrokDevice(ctx, deviceCode, ref = GROK_REF) {
   const answer = await postForm(TOKEN_URL, {
     grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
     client_id: CLIENT_ID,
     device_code: deviceCode,
   }, { 'x-grok-client-version': CLIENT_VERSION, 'x-grok-client-surface': 'ui' })
   if (answer.ok) {
-    const stored = await storeTokenPayload(ctx, answer.body, await readGrokTokens(ctx))
-    return { status: 'ok', tokens: await enrichGrokIdentity(ctx, stored) }
+    const stored = await storeTokenPayload(ctx, answer.body, await readGrokTokens(ctx, ref), ref)
+    return { status: 'ok', tokens: await enrichGrokIdentity(ctx, stored, ref) }
   }
   const code = answer.body !== null && typeof answer.body === 'object' && typeof answer.body.error === 'string'
     ? answer.body.error
@@ -174,8 +174,8 @@ export async function pollGrokDevice(ctx, deviceCode) {
 }
 
 /** Refresh the access token when it is close to expiry. */
-export async function ensureGrokTokens(ctx) {
-  const tokens = await readGrokTokens(ctx)
+export async function ensureGrokTokens(ctx, ref = GROK_REF) {
+  const tokens = await readGrokTokens(ctx, ref)
   if (tokens === undefined) return undefined
   const fresh = typeof tokens.expiresAt === 'number' && tokens.expiresAt - Date.now() > 60_000
   if (fresh) return tokens
@@ -186,7 +186,7 @@ export async function ensureGrokTokens(ctx) {
     refresh_token: tokens.refreshToken,
   }, { 'x-grok-client-version': CLIENT_VERSION, 'x-grok-client-surface': 'ui' })
   if (!answer.ok) return tokens
-  return await storeTokenPayload(ctx, answer.body, tokens)
+  return await storeTokenPayload(ctx, answer.body, tokens, ref)
 }
 
 /** The upstream headers every Build request carries. */
@@ -204,8 +204,8 @@ function grokHeaders(tokens) {
   }
 }
 
-async function grokJson(ctx, path, init = {}) {
-  const tokens = await ensureGrokTokens(ctx)
+async function grokJson(ctx, path, init = {}, ref = GROK_REF) {
+  const tokens = await ensureGrokTokens(ctx, ref)
   if (tokens === undefined) throw new Error('Grok Build is not signed in')
   const response = await fetch(`${BASE_URL}${path}`, { ...init, headers: { ...grokHeaders(tokens), ...init.headers } })
   const text = await response.text()
@@ -219,8 +219,8 @@ async function grokJson(ctx, path, init = {}) {
 }
 
 /** Model ids the signed-in account can use. */
-export async function listGrokModels(ctx) {
-  const answer = await grokJson(ctx, '/models')
+export async function listGrokModels(ctx, ref = GROK_REF) {
+  const answer = await grokJson(ctx, '/models', {}, ref)
   if (!answer.ok) throw new Error(`models endpoint answered ${answer.status}`)
   const data = Array.isArray(answer.body?.data) ? answer.body.data : []
   const models = []
@@ -331,7 +331,7 @@ async function grokUserProfile(headers) {
  * The verified value is persisted in the bundle so later status and usage reads
  * need no network call. Failed lookups retry after a minute.
  */
-export async function enrichGrokIdentity(ctx, tokens) {
+export async function enrichGrokIdentity(ctx, tokens, ref = GROK_REF) {
   if (tokens === null || typeof tokens !== 'object') return tokens
   if (validGrokEmail(tokens.email) !== undefined) return tokens
   const now = Date.now()
@@ -343,7 +343,7 @@ export async function enrichGrokIdentity(ctx, tokens) {
   }
   const next = { ...tokens, email: profile.email }
   try {
-    await saveGrokTokens(ctx, next)
+    await saveGrokTokens(ctx, next, ref)
   } catch {
     // A credential store without a writable slot still gets the identity for this read.
   }
@@ -351,15 +351,15 @@ export async function enrichGrokIdentity(ctx, tokens) {
 }
 
 /** Billing snapshot from the Build control plane (plan + rolling quota). */
-export async function grokBilling(ctx) {
-  const tokens = await ensureGrokTokens(ctx)
+export async function grokBilling(ctx, ref = GROK_REF) {
+  const tokens = await ensureGrokTokens(ctx, ref)
   if (tokens === undefined) throw new Error('Grok Build is not signed in')
   const headers = grokHeaders(tokens)
-  const answer = await grokJson(ctx, '/billing?format=credits')
+  const answer = await grokJson(ctx, '/billing?format=credits', {}, ref)
   if (!answer.ok) throw new Error(`billing endpoint answered ${answer.status}`)
   const profile = await grokUserProfile(headers)
   if (profile.email !== undefined && profile.email !== tokens.email) {
-    try { await saveGrokTokens(ctx, { ...tokens, email: profile.email }) } catch { /* best effort */ }
+    try { await saveGrokTokens(ctx, { ...tokens, email: profile.email }, ref) } catch { /* best effort */ }
   }
   return shapeGrokBilling(answer.body, profile.tier)
 }
@@ -428,8 +428,8 @@ async function* sseFrames(body) {
  * One model call against the Build Responses endpoint, translated into harness
  * chunks (text, reasoning, tool calls, usage, finish).
  */
-async function* grokStream(ctx, options) {
-  const tokens = await ensureGrokTokens(ctx)
+async function* grokStream(ctx, options, ref = GROK_REF) {
+  const tokens = await ensureGrokTokens(ctx, ref)
   if (tokens === undefined) {
     yield { type: 'finish', reason: { kind: 'error', failure: { message: 'Grok Build is not signed in', code: 'AUTH' } } }
     return
@@ -605,17 +605,17 @@ export async function grokBillingFromBundle(raw) {
  * completion. Each stage reports its own failure so the page can say which part
  * of the chain broke.
  */
-export async function probeGrok(ctx) {
+export async function probeGrok(ctx, ref = GROK_REF) {
   let tokens
   try {
-    tokens = await ensureGrokTokens(ctx)
+    tokens = await ensureGrokTokens(ctx, ref)
   } catch (error) {
     return { ok: false, stage: 'token', error: String(error?.message ?? error).slice(0, 300) }
   }
   if (tokens === undefined) return { ok: false, stage: 'auth', error: 'Grok Build is not signed in' }
   let models
   try {
-    models = await listGrokModels(ctx)
+    models = await listGrokModels(ctx, ref)
   } catch (error) {
     return { ok: false, stage: 'models', error: String(error?.message ?? error).slice(0, 300) }
   }
@@ -670,7 +670,7 @@ function summarise(text, status) {
 }
 
 /** The `llm` adapter object (duck-typed LlmAdapter). */
-export function createGrokAdapter() {
+export function createGrokAdapter(resolveRef = () => GROK_REF) {
   const providerInfo = (provider) => ({ id: provider, name: 'Grok Build' })
   const resolveModel = async (provider, model) => ({
     provider,
@@ -693,7 +693,7 @@ export function createGrokAdapter() {
     imageRequestPricing: () => undefined,
     imageRequestTarget: (_provider, _model, image) => ({ width: image.width, height: image.height, maxBytes: 1024 * 1024 }),
     async listModels(provider) {
-      const models = await listGrokModels(this.ctx)
+      const models = await listGrokModels(this.ctx, this.accountRef())
       return models.map((model) => ({ provider, id: model.id, name: model.id, inputModalities: ['text', 'image'] }))
     },
     resolveModel,
@@ -701,13 +701,15 @@ export function createGrokAdapter() {
       return { model: await resolveModel(provider, model), stream: (options) => this.stream(options) }
     },
     async *stream(options) {
-      yield* grokStream(this.ctx, options)
+      yield* grokStream(this.ctx, options, this.accountRef())
     },
+    accountRef: resolveRef,
   }
 }
 
 /** Bind the adapter to one plugin context. */
-export function bindGrokAdapter(adapter, ctx) {
+export function bindGrokAdapter(adapter, ctx, resolveRef) {
   adapter.ctx = ctx
+  if (typeof resolveRef === 'function') adapter.accountRef = resolveRef
   return adapter
 }

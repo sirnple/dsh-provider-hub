@@ -331,10 +331,11 @@ try {
       on: () => {},
       llm: { registerAdapter: (ids, adapter) => { for (const id of ids) adapters.set(id, adapter); return () => {} }, stream: () => { throw new Error('unexpected pi-ai stream') } },
     }
-    apply(ctx, Config({
+    const hostConfig = Config({
       providers: [{ id: 'chatgpt', name: 'ChatGPT', catalog: false, accounts: [{ id: 'chatgpt-a1', label: 'ChatGPT', ref: CHATGPT_REF }] }],
       failover: { enabled: false },
-    }))
+    })
+    apply(ctx, hostConfig)
     assert.ok(adapters.has('chatgpt'), 'native ChatGPT adapter is registered')
     assert.equal(adapters.has('grok-build'), true, 'native Grok adapter remains registered')
     assert.equal(edits, 0, 'native ChatGPT never receives a pi-ai route')
@@ -371,6 +372,35 @@ try {
     const signedOut = await (await routes.get('/api/provider-accounts-chatgpt/status').fetch(new Request('http://127.0.0.1/api/provider-accounts-chatgpt/status'))).json()
     assert.deepEqual(signedOut, { ok: true, signedIn: false })
     assert.equal(await readChatGptTokens({ get: () => credentials }), undefined)
+    const secondRef = 'CHATGPT_OAUTH_2'
+    await credentials.set(secondRef, JSON.stringify({ ...stored, accessToken: 'secondary-access', email: 'secondary@example.test' }))
+    const volatileWrite = Object.getOwnPropertySymbols(hostConfig.providers).find((symbol) => symbol.description === 'cosmokit.volatile.write')
+    hostConfig.providers[volatileWrite]([{
+      id: 'chatgpt',
+      name: 'ChatGPT',
+      catalog: false,
+      accounts: [
+        { id: 'chatgpt-a2', label: 'Second ChatGPT', ref: secondRef },
+        { id: 'chatgpt-a1', label: 'ChatGPT', ref: CHATGPT_REF },
+      ],
+    }])
+    const secondaryStatus = await (await routes.get('/api/provider-accounts-chatgpt/status').fetch(new Request(`http://127.0.0.1/api/provider-accounts-chatgpt/status?ref=${secondRef}`))).json()
+    assert.equal(secondaryStatus.signedIn, true)
+    assert.equal(secondaryStatus.email, 'secondary@example.test')
+    assert.equal((await readChatGptTokens({ get: () => credentials }, CHATGPT_REF)), undefined, 'logout of the original ref leaves another ref untouched')
+    let routedAuth
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('/models?')) {
+        routedAuth = init.headers.authorization
+        return new Response(JSON.stringify({ models: [{ slug: 'gpt-secondary' }] }), { status: 200 })
+      }
+      return new Response('unexpected', { status: 500 })
+    }
+    const routedModels = await adapters.get('chatgpt').listModels('chatgpt')
+    assert.equal(routedModels.length, 1)
+    assert.equal(routedAuth, 'Bearer secondary-access', 'native adapter uses the first configured OAuth account')
+    await routes.get('/api/provider-accounts-chatgpt/logout').fetch(new Request('http://127.0.0.1/api/provider-accounts-chatgpt/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref: secondRef }) }))
+    assert.equal(await readChatGptTokens({ get: () => credentials }, secondRef), undefined)
     for (const dispose of disposers) dispose()
     rmSync(home, { recursive: true, force: true })
     console.log('ok 10 Host adapter registration, live usage storage, status, probe and logout routes')

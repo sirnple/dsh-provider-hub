@@ -15,6 +15,7 @@ function b64(value) {
 }
 const ACCESS = `${b64({ alg: 'none' })}.${b64({ sub: 'user-1', email: 'grok@example.com', tier: 'supergrok' })}.sig`
 const SUBJECT_ONLY = `${b64({ alg: 'none' })}.${b64({ sub: '60c790c7-96a2-4d85-8c9c-fd8180c289f7', tier: 1 })}.sig`
+const SECOND_ACCESS = `${b64({ alg: 'none' })}.${b64({ sub: 'user-2', email: 'second@example.com', tier: 'supergrok' })}.sig`
 
 function sse(frames) {
   return frames.map((frame) => `event: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`).join('')
@@ -357,7 +358,33 @@ console.log('ok 10 a subject-only token resolves and persists the email from /us
   assert.equal(status.displayLabel, 'Grok Build · 60c790c7', 'the settings status also carries the stable account label')
   profileAvailable = true
   host.disposers.forEach((dispose) => dispose())
-  console.log('ok 11 an offline profile falls back to the short OAuth subject')
+console.log('ok 11 an offline profile falls back to the short OAuth subject')
+}
+
+// ------------------- 12. each configured OAuth account resolves its own bundle
+{
+  const secondRef = 'GROK_BUILD_OAUTH_2'
+  const host = await activate({
+    tokens: { accessToken: ACCESS, refreshToken: 'r', expiresAt: Date.now() + 3_600_000, email: 'grok@example.com' },
+    providers: [{ id: 'grok-build', name: 'Grok Build', catalog: false, accounts: [
+      { id: 'a2', label: 'Second Grok', ref: secondRef },
+      { id: 'a1', label: 'Grok', ref: 'GROK_BUILD_OAUTH' },
+    ] }],
+  })
+  host.credentials.set(secondRef, JSON.stringify({ accessToken: SECOND_ACCESS, refreshToken: 'r2', expiresAt: Date.now() + 3_600_000, email: 'second@example.com' }))
+  const status = await (await host.routes.get('/api/provider-accounts-grok/status').fetch(new Request(`http://127.0.0.1:55099/api/provider-accounts-grok/status?ref=${secondRef}`))).json()
+  assert.equal(status.signedIn, true)
+  assert.equal(status.email, 'second@example.com')
+  calls.length = 0
+  const models = await host.adapters.get('grok-build').listModels('grok-build')
+  assert.equal(models.length, 2)
+  const modelCall = calls.find((call) => call.url.endsWith('/models'))
+  assert.equal(modelCall.headers.authorization, `Bearer ${SECOND_ACCESS}`, 'native Grok adapter uses the first configured OAuth account')
+  await host.routes.get('/api/provider-accounts-grok/logout').fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-grok/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref: secondRef }) }))
+  assert.equal(JSON.parse(host.credentials.get('GROK_BUILD_OAUTH')).email, 'grok@example.com', 'logout of one OAuth ref leaves another ref intact')
+  assert.equal(host.credentials.has(secondRef), false)
+  host.disposers.forEach((dispose) => dispose())
+  console.log('ok 12 per-account OAuth refs resolve status, adapter routing and isolated logout')
 }
 
 console.log('\nALL GROK CHECKS PASSED')

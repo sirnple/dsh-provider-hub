@@ -138,8 +138,8 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 | 提供商与账号列表 | profile 的 `cordis.patch.yml` 中 `id: provider-accounts` 那一行的 `config` |
 | 请求/失败/token 账本 | `$DSH_HOME/storages/provider-accounts/usage.json`（90 天滚动，`version` 字段标记账单形状） |
 | 密钥明文 | DSH 的 credential store，插件只存引用名 |
-| Grok Build 的 OAuth bundle | credential store 里的 `GROK_BUILD_OAUTH`（access/refresh/过期时间/身份），快到期自动刷新 |
-| ChatGPT 订阅的 OAuth bundle | credential store 里的 `CHATGPT_OAUTH`（access/refresh/过期时间、邮箱、账号 ID、套餐），快到期自动刷新；状态与轮询响应只回身份，不回 token |
+| Grok Build 的 OAuth bundle | credential store 里的 `GROK_BUILD_OAUTH`、`GROK_BUILD_OAUTH_2`…（每个账号独立保存 access/refresh/过期时间/身份），快到期自动刷新 |
+| ChatGPT 订阅的 OAuth bundle | credential store 里的 `CHATGPT_OAUTH`、`CHATGPT_OAUTH_2`…（每个账号独立保存 access/refresh/过期时间、邮箱、账号 ID、套餐），快到期自动刷新；状态与轮询响应只回身份，不回 token |
 
 ## 开发与测试
 

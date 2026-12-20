@@ -28,6 +28,7 @@ let probeAnswer = { supported: true, ok: true }
 let gptStarts = 0
 let gptDialogPollAnswer = { ok: true, status: 'pending' }
 let gptCardPollAnswer = { ok: true, status: 'pending' }
+let grokPollAnswer = { ok: true, status: 'pending' }
 globalThis.fetch = async (url, init) => {
   const target = String(url)
   probeCalls.push({ url: target, body: init?.body })
@@ -36,7 +37,7 @@ globalThis.fetch = async (url, init) => {
   if (target.endsWith('/provider-accounts-grok/start')) {
     return answer({ ok: true, device: { deviceCode: 'dev-1', userCode: 'ABCD-EFGH', verificationUri: 'https://x.ai/device', intervalMs: 2000, expiresInMs: 60000 } })
   }
-  if (target.endsWith('/provider-accounts-grok/poll')) return answer({ ok: true, status: 'pending' })
+  if (target.endsWith('/provider-accounts-grok/poll')) return answer(grokPollAnswer)
   if (target.endsWith('/provider-accounts-grok/probe')) return answer({ ok: true, probe: { ok: true, stage: 'ok', model: 'grok-4.7', models: 2, sample: 'pong' } })
   if (target.endsWith('/provider-accounts-chatgpt/status')) return answer({ ok: true, signedIn: false })
   if (target.endsWith('/provider-accounts-chatgpt/start')) {
@@ -291,6 +292,7 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   const testButton = [...(firstRow?.querySelectorAll('button') ?? [])].find((node) => (node.textContent ?? '').trim() === 'Test')
   check(testButton !== undefined, 'the account row offers a Test button')
   probeCalls.length = 0
+  calls.length = 0
   probeAnswer = { supported: true, ok: true }
   await click(testButton, 'Test (account)')
   const probe = probeCalls.find((call) => call.url === '/api/provider-accounts-test')
@@ -318,9 +320,9 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   const createRoute = [...nativeCard.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Create route')
   check(createRoute === undefined, 'the native card hides create-route')
   const nativeText = nativeCard.textContent ?? ''
-  check(!nativeText.includes('Switch account'), 'the native card hides the account switcher', nativeText.slice(0, 120))
+  check(nativeText.includes('Switch account'), 'the native card now switches between its OAuth accounts', nativeText.slice(0, 120))
   const nativeButtons = [...nativeCard.querySelectorAll('button')].map((node) => (node.textContent ?? '').trim())
-  check(nativeButtons.includes('Sign in'), 'the native card offers sign-in', nativeButtons.join('|') + ' :: ' + nativeText.slice(0, 300))
+  check(nativeButtons.includes('Sign in again') && nativeButtons.includes('Add account'), 'the populated native card offers OAuth re-authentication and Add account', nativeButtons.join('|'))
   check(nativeButtons.filter((label) => label === 'Test').length >= 2, 'both the provider and the account offer a test', nativeButtons.join('|'))
   const opencodeCard = [...container.querySelectorAll('.pa-card')].find((card) => (card.textContent ?? '').includes('opencode-go'))
   const opencodeRow = opencodeCard?.querySelector('.pa-account')
@@ -335,6 +337,7 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   const testButton = [...nativeCard.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Test')
   await click(testButton, 'native provider test')
   check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-grok/probe')), 'the native test hits the probe route', probeCalls.map((call) => call.url).join(','))
+  check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-grok/probe') && (call.body ?? '').includes('"ref":"GROK_BUILD_OAUTH"')), 'the native probe names the active OAuth account credential', probeCalls.map((call) => `${call.url}:${call.body}`).join('|'))
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
   check((nativeCard.textContent ?? '').includes('Works: grok-4.7'), 'the probe result is shown', (nativeCard.textContent ?? '').slice(0, 200))
 }
@@ -344,10 +347,10 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   const card = [...container.querySelectorAll('.pa-card')].find((node) => (node.textContent ?? '').includes('chatgpt'))
   check(card !== undefined, 'the ChatGPT OAuth card renders')
   const cardText = card?.textContent ?? ''
-  check(cardText.includes('ChatGPT subscription OAuth') && cardText.includes('No API key'), 'the ChatGPT card explains subscription OAuth without an API key', cardText.slice(0, 240))
-  check(cardText.includes('Not signed in') && !cardText.includes('API credits are used'), 'the ChatGPT card uses its own signed-out explanation', cardText.slice(0, 240))
-  check(card?.querySelector('.pa-switcher') === null, 'single-account ChatGPT hides the account switcher')
-  check(![...card.querySelectorAll('button')].some((node) => (node.textContent ?? '').trim() === 'Add account'), 'the populated native OAuth card offers no API-key Add account button')
+  check(cardText.includes('ChatGPT subscription OAuth') && cardText.includes('API keys and llm-pi-ai routes are not used'), 'the ChatGPT card explains subscription OAuth without API-key storage', cardText.slice(0, 240))
+  check(cardText.includes('Signed in as ChatGPT account'), 'the ChatGPT account row derives its credential status from its own reference', cardText.slice(0, 260))
+  check(card?.querySelector('.pa-switcher') !== null, 'multi-account ChatGPT shows the account switcher')
+  check([...card.querySelectorAll('button')].some((node) => (node.textContent ?? '').trim() === 'Add account'), 'the populated native OAuth card offers Add account')
   const gptMeters = [...(card?.querySelectorAll('[role="progressbar"]') ?? [])]
   check(gptMeters.length === 2 && gptMeters.every((meter) => meter.getAttribute('aria-valuenow') === '0'), 'ChatGPT shows its 5-hour and weekly zero-percent meters rather than an empty quota area', gptMeters.map((meter) => meter.getAttribute('aria-label') + '=' + meter.getAttribute('aria-valuenow')).join(','))
   const gptMeterTitles = gptMeters.map((meter) => meter.parentElement?.getAttribute('title') ?? '')
@@ -355,20 +358,38 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   check(gptMeterTitles[0].includes(localDateTime('2026-12-20T15:52:53.000Z')) && gptMeterTitles[1].includes(localDateTime('2026-12-27T10:52:53.000Z')), 'each ChatGPT reset time is shown in local time', gptMeterTitles.join(' | '))
   check(!gptMeterTitles.some((title) => /2026-12-\d\wT\d\d:\d\d:\d\d\.\d{3}Z/.test(title)), 'quota tooltips contain no raw UTC ISO timestamps', gptMeterTitles.join(' | '))
   probeCalls.length = 0
-  await click([...card.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Sign in'), 'ChatGPT sign in')
+  await click([...card.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Add account'), 'ChatGPT add OAuth account')
+  let dialog = container.querySelector('[role="dialog"]')
+  check(dialog !== null && (dialog.textContent ?? '').includes('Official OAuth device sign-in') === false && (dialog.textContent ?? '').includes('official OAuth device sign-in'), 'Add account opens the OAuth account dialog, not an API-key form', dialog?.textContent?.slice(0, 220))
+  check(dialog?.querySelector('input[type="password"]') === null && dialog?.querySelector('input[type="text"]') !== null, 'the OAuth account dialog has a label field and no API-key field')
+  await click([...dialog.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Sign in with OAuth'), 'start ChatGPT OAuth account')
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+  dialog = container.querySelector('[role="dialog"]')
   check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/start')), 'ChatGPT sign-in starts the Host device route')
-  check((card.textContent ?? '').includes('WXYZ-1234'), 'the ChatGPT user code is shown', card.textContent?.slice(0, 300))
-  const link = card.querySelector('a[href="https://auth.openai.com/codex/device"]')
+  check((dialog?.textContent ?? '').includes('WXYZ-1234'), 'the ChatGPT user code is shown in the OAuth account dialog', dialog?.textContent?.slice(0, 300))
+  const link = dialog?.querySelector('a[href="https://auth.openai.com/codex/device"]')
   check(link !== null, 'the ChatGPT verification link points to OpenAI')
-  probeCalls.length = 0
   gptCardPollAnswer = { ok: true, status: 'ok', tokens: { email: 'subscription@example.test', userId: 'user-subscription' } }
-  const test = [...card.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Test')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2150)) })
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
+  const chatgptProvider = () => state.own.providers.find((provider) => provider.id === 'chatgpt')
+  check(chatgptProvider().accounts.length === 2 && chatgptProvider().accounts[1].ref === 'CHATGPT_OAUTH_2', 'OAuth authorization adds a second ChatGPT account with its own credential ref', JSON.stringify(chatgptProvider().accounts))
+  check(chatgptProvider().accounts[1].label === 'subscription@example.test', 'the new OAuth account takes its verified email as the default label', chatgptProvider().accounts[1].label)
+  check(container.querySelector('[role="dialog"]') === null, 'the account dialog closes after saving the OAuth account')
+  check(!calls.some((call) => call.kind === 'credentials.set'), 'OAuth account creation never writes the API-key credential path')
+  const refreshed = [...container.querySelectorAll('.pa-card')].find((node) => (node.textContent ?? '').includes('chatgpt'))
+  const refreshedRows = [...refreshed.querySelectorAll('li.pa-account')]
+  check(refreshedRows.length === 2 && refreshedRows[1].textContent.includes('CHATGPT_OAUTH_2'), 'both ChatGPT OAuth accounts render separately', refreshedRows.map((row) => row.textContent.slice(0, 120)).join(' | '))
+  probeCalls.length = 0
+  const secondProbe = [...refreshedRows[1].querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Test')
+  await click(secondProbe, 'probe second ChatGPT OAuth account')
+  check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/probe') && (call.body ?? '').includes('"ref":"CHATGPT_OAUTH_2"')), 'the second account probe targets CHATGPT_OAUTH_2', probeCalls.map((call) => `${call.url}:${call.body}`).join('|'))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+  const test = [...refreshed.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Test')
   await click(test, 'ChatGPT test')
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
   check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/probe')), 'the ChatGPT test uses its own probe route')
-  check((card.textContent ?? '').includes('Works: gpt-5.3-codex'), 'the ChatGPT probe result is shown', card.textContent?.slice(0, 300))
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2150)) })
+  check((refreshed.textContent ?? '').includes('Works: gpt-5.3-codex'), 'the ChatGPT probe result is shown', refreshed.textContent?.slice(0, 300))
 }
 
 // 4. add-provider dialog lists catalog presets
@@ -409,30 +430,41 @@ await click(byText('Delete provider'), 'Delete provider')
 check(text().toLowerCase().includes('delete'), 'delete provider confirmation renders')
 await act(async () => { window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
 
-// 6. an empty native OAuth provider adds its account through OAuth, never an API key.
+// 6. Grok Build uses the same multi-account OAuth dialog and stores its own ref.
 {
-  const cards = [...container.querySelectorAll('.pa-card')]
-  const nativeCards = cards.filter((card) => card.querySelector('.pa-chip[title="grok-build"], .pa-chip[title="chatgpt"]') !== null)
-  check(nativeCards.length >= 3 && nativeCards.every((card) => ![...card.querySelectorAll('button')].some((node) => (node.textContent ?? '').trim() === 'Add account')), 'populated native OAuth cards never expose the API-key account dialog', String(nativeCards.length))
-  const fixtureCard = cards[2]
-  check((fixtureCard.textContent ?? '').includes('CHATGPT_OAUTH'), 'locate the native ChatGPT card with its OAuth account')
-  const deleteAccount = [...fixtureCard.querySelectorAll('.pa-account button')].find((node) => (node.textContent ?? '').trim() === 'Delete')
-  await click(deleteAccount, 'delete native OAuth account')
-  const confirmDialog = container.querySelector('[role="dialog"]')
-  const confirmDelete = [...(confirmDialog?.querySelectorAll('button') ?? [])].find((node) => (node.textContent ?? '').trim() === 'Delete account')
+  const grokCard = [...container.querySelectorAll('.pa-card')].find((card) => card.querySelector('.pa-chip[title="grok-build"]') !== null)
+  await click([...grokCard.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Add account'), 'Grok Build add OAuth account')
+  const dialog = container.querySelector('[role="dialog"]')
+  check(dialog !== null && (dialog.textContent ?? '').includes('official OAuth device sign-in') && dialog.querySelector('input[type="password"]') === null, 'Grok Build Add account opens OAuth sign-in without an API-key field')
+  grokPollAnswer = { ok: true, status: 'ok', tokens: { email: 'grok-second@example.test', userId: 'grok-user-2' } }
+  await click([...dialog.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Sign in with OAuth'), 'start Grok Build OAuth account')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2150)) })
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
+  const grokProvider = state.own.providers.find((provider) => provider.id === 'grok-build')
+  check(grokProvider.accounts.length === 2 && grokProvider.accounts[1].ref === 'GROK_BUILD_OAUTH_2' && grokProvider.accounts[1].label === 'grok-second@example.test', 'Grok OAuth authorization adds a separate account and verified-email label', JSON.stringify(grokProvider.accounts))
+  const refreshedGrok = [...container.querySelectorAll('.pa-card')].find((card) => card.querySelector('.pa-chip[title="grok-build"]') !== null)
+  check(refreshedGrok.querySelectorAll('li.pa-account').length === 2 && refreshedGrok.querySelector('.pa-switcher') !== null, 'both Grok OAuth accounts render with a switcher')
+}
+
+// 7. Native account activation reorders the configured accounts and keeps tokens per ref.
+{
+  const fixture = state.own.providers.find((provider) => provider.id === 'chatgpt' && provider.accounts.some((account) => account.ref === 'CHATGPT_OAUTH_2'))
+  const card = [...container.querySelectorAll('.pa-card')].find((node) => (node.textContent ?? '').includes('CHATGPT_OAUTH_2'))
+  const switchButton = [...card.querySelectorAll('.pa-switcher button')].find((node) => (node.textContent ?? '').trim() === 'subscription@example.test')
   calls.length = 0
-  await click(confirmDelete, 'confirm native account deletion')
+  await click(switchButton, 'activate second ChatGPT OAuth account')
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
-  check(state.own.providers[2].id === 'chatgpt' && state.own.providers[2].accounts.length === 0, 'the native provider remains with no account after deletion', JSON.stringify(state.own.providers[2]))
-  const emptyCard = [...container.querySelectorAll('.pa-card')][2]
-  const oauthAdd = [...emptyCard.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Sign in with OAuth')
-  check(oauthAdd !== undefined && emptyCard.querySelector('.pa-account') === null, 'the empty native card offers OAuth sign-in instead of API-key account creation')
-  probeCalls.length = 0
-  const startsBefore = gptStarts
-  await click(oauthAdd, 'add empty native account through OAuth')
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
-  check(gptStarts === startsBefore + 1 && probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/start')), 'the empty-card control starts the ChatGPT OAuth device flow')
-  check(container.querySelector('[role="dialog"]') === null, 'no API-key account dialog opens for the OAuth provider')
+  const activated = state.own.providers.find((provider) => provider.id === 'chatgpt' && provider.accounts.some((account) => account.ref === 'CHATGPT_OAUTH_2'))
+  check(activated.accounts[0].ref === 'CHATGPT_OAUTH_2' && activated.accounts.length === 2, 'activation makes the chosen OAuth account first without dropping the original', JSON.stringify(activated.accounts))
+  check(calls.some((call) => call.kind === 'mutate' && call.ns === NS), 'native activation writes the provider account order')
+  const updated = [...container.querySelectorAll('.pa-card')].find((node) => (node.textContent ?? '').includes('CHATGPT_OAUTH_2'))
+  check(updated.querySelector('li.pa-account')?.textContent.includes('Current') === true, 'the account row marks the selected OAuth account active', updated.querySelector('li.pa-account')?.textContent.slice(0, 180))
+  const deletePrimary = [...updated.querySelectorAll('li.pa-account')][1]
+  await click([...deletePrimary.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Delete'), 'delete original ChatGPT OAuth account')
+  const confirm = [...container.querySelectorAll('[role="dialog"] button')].find((node) => (node.textContent ?? '').trim() === 'Delete account')
+  await click(confirm, 'confirm OAuth account deletion')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+  check(activated.accounts.length === 1 && activated.accounts[0].ref === 'CHATGPT_OAUTH_2', 'deleting one OAuth account leaves the other account intact', JSON.stringify(activated.accounts))
 }
 
 console.log('\nfinal text sample:', text().slice(0, 400).replace(/\s+/g, ' '))

@@ -249,16 +249,19 @@ credential is a sign-in instead of a key:
    **Test** / **Sign out**, in the same place every other provider keeps its per-account detail.
 4. Its models appear in the picker under the `grok-build` route the plugin's adapter serves.
 
-The native card is OAuth-only. With an account present it omits the generic **Add account**
-button, so it never opens the API-key account form; use **Sign in** / **Sign in again** on the
-account row. If the provider is present with no accounts, its **Sign in with OAuth** button runs
-the device flow and restores the single account entry after authorization.
+The native card is OAuth-only. Its **Add account** button opens the OAuth device sign-in dialog,
+never the API-key form. Every saved Grok Build account owns a separate token bundle
+(`GROK_BUILD_OAUTH`, `GROK_BUILD_OAUTH_2`, …); the dialog polls with that credential ref and the
+Host stores the token bundle there. Blank labels use the verified account identity. Existing
+accounts offer **Sign in again** to re-authenticate their own ref and **Sign out** to clear only
+that ref. The switcher promotes the selected account to the first configured position, which is
+the ref the native adapter and its probes use for later model requests.
 
 ### Deferred in this version
 
 Prompt-cache/session affinity (`x-grok-session-id`, `prompt_cache_key`), reasoning replay,
 gateway compaction and video generation are not implemented; requests are stateless, so cache hits
-are lower than the official CLI's. Multi-account is one bundle per harness profile.
+are lower than the official CLI's.
 
 ## ChatGPT subscription (native OAuth)
 
@@ -317,19 +320,19 @@ authorization as the official Codex CLI; it never asks for an API key or API cre
    code and finish in the browser. The dialog polls until tokens land, then registers the native
    ChatGPT provider automatically with the verified email (or stable OAuth subject), closes, and
    announces that ChatGPT was added. No second save click is needed.
-3. On the account row use **Test** to check the live entitlement roster and one small completion, or
-   **Sign out** to remove the stored bundle. **OpenAI (API key)** remains available separately.
+3. To add another subscription, press **Add account** on the native card and complete the same
+   OAuth device sign-in. Each account stores its own bundle (`CHATGPT_OAUTH`,
+   `CHATGPT_OAUTH_2`, …), has its own quota rows, probe, re-authentication and sign-out controls.
+   The account switcher makes the selected account first, which routes the native adapter to its
+   ref. **OpenAI (API key)** remains available separately.
 4. Pick a model from the **ChatGPT** provider group in the model selector.
 
-A populated ChatGPT card also omits generic **Add account**: that dialog stores API keys and is not
-a valid path for this OAuth-only route. With no account linked, the card shows **Sign in with
-OAuth**, which runs the same device flow and links the single account with the verified identity.
-Signing out clears the token bundle; removing the account itself uses **Delete** on its row.
-
-Limitations: one subscription bundle per harness profile; unlike the build adapter this preset
-does not support multiple simultaneous ChatGPT OAuth accounts. The ChatGPT Codex backend is a
+**Add account** on this OAuth-only card always opens the OAuth dialog with a label field and no
+API-key field. Blank labels use the verified email (or stable OAuth subject). **Sign in again**
+targets that account row's existing credential ref; **Sign out** clears only that ref; **Delete**
+removes the account row and can also clear its stored bundle. The ChatGPT Codex backend is a
 subscription channel rather than the public OpenAI API, so model availability follows the
-entitlement list returned for that account.
+entitlement list returned for the active account.
 
 ## Renaming the package
 

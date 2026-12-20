@@ -286,6 +286,13 @@ function currentRef(ctx, provider) {
   return resolved
 }
 
+/** Which native OAuth credential serves a provider: its first configured account. */
+function activeOAuthRef(config, providerId, fallback) {
+  const provider = configuredProviders(config).find((candidate) => candidate.id === providerId)
+  const first = Array.isArray(provider?.accounts) ? provider.accounts.find((account) => typeof account?.ref === 'string' && account.ref.length > 0) : undefined
+  return first?.ref ?? fallback
+}
+
 /**
  * The account to restore when a route must be (re)created: the reference the
  * route last served when it is still one of the provider's accounts, else the
@@ -576,7 +583,7 @@ function balanceSnapshot(entry) {
 }
 
 /** Render one account row of the snapshot the page consumes. */
-function accountSnapshot(provider, account, entry, active, grokIdentity, chatgptIdentity) {
+function accountSnapshot(provider, account, entry, active, grokIdentities, chatgptIdentities) {
   const row = entry ?? {}
   const storedLabel = typeof account.label === 'string' && account.label.length > 0 ? account.label : account.ref
   // The ledger retains raw failure text for local diagnosis, but the page only
@@ -589,8 +596,8 @@ function accountSnapshot(provider, account, entry, active, grokIdentity, chatgpt
     providerName: typeof provider.name === 'string' && provider.name.length > 0 ? provider.name : provider.id,
     ref: account.ref,
     label: provider.id === GROK_PROVIDER
-      ? nativeAccountLabel(account.ref, storedLabel, grokIdentity)
-      : provider.id === CHATGPT_PROVIDER ? nativeAccountLabel(account.ref, storedLabel, chatgptIdentity) : storedLabel,
+      ? nativeAccountLabel(account.ref, storedLabel, grokIdentities.get(account.ref))
+      : provider.id === CHATGPT_PROVIDER ? nativeAccountLabel(account.ref, storedLabel, chatgptIdentities.get(account.ref)) : storedLabel,
     active: active === true,
     requests: count(row.requests),
     failures: count(row.failures),
@@ -640,21 +647,27 @@ function usageSnapshot(ctx, config, grokIdentity, chatgptIdentity) {
 
 /** Read-model snapshot with the verified OAuth email applied to placeholder labels. */
 async function usageSnapshotLive(ctx, config) {
-  let identity
-  try {
-    let tokens = await readGrokTokens(ctx)
-    if (tokens !== undefined) tokens = await enrichGrokIdentity(ctx, tokens)
-    identity = grokAccountIdentity(tokens)
-  } catch {
-    identity = undefined
+  const grokIdentities = new Map()
+  const chatgptIdentities = new Map()
+  for (const provider of configuredProviders(config)) {
+    if (provider.id !== GROK_PROVIDER && provider.id !== CHATGPT_PROVIDER) continue
+    for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
+      const ref = account?.ref
+      if (typeof ref !== 'string' || ref.length === 0) continue
+      try {
+        if (provider.id === GROK_PROVIDER) {
+          let tokens = await readGrokTokens(ctx, ref)
+          if (tokens !== undefined) tokens = await enrichGrokIdentity(ctx, tokens, ref)
+          grokIdentities.set(ref, grokAccountIdentity(tokens))
+        } else {
+          chatgptIdentities.set(ref, chatgptAccountIdentity(await readChatGptTokens(ctx, ref)))
+        }
+      } catch {
+        // An unreadable credential leaves its configured label in place.
+      }
+    }
   }
-  let chatgptIdentity
-  try {
-    chatgptIdentity = chatgptAccountIdentity(await readChatGptTokens(ctx))
-  } catch {
-    chatgptIdentity = undefined
-  }
-  return usageSnapshot(ctx, config, identity, chatgptIdentity)
+  return usageSnapshot(ctx, config, grokIdentities, chatgptIdentities)
 }
 
 // ---------------------------------------------------------------------------
@@ -915,8 +928,8 @@ BALANCE_ADAPTERS.set(GROK_PROVIDER, async ({ key }) => {
 })
 
 /** ChatGPT subscription quota: the Codex usage endpoint supplies the rolling and weekly windows. */
-BALANCE_ADAPTERS.set(CHATGPT_PROVIDER, async ({ key, ctx }) => {
-  const billing = await queryChatGptUsage(key, ctx)
+BALANCE_ADAPTERS.set(CHATGPT_PROVIDER, async ({ key, ctx, account }) => {
+  const billing = await queryChatGptUsage(key, ctx, account?.ref)
   const fields = billing.plan === undefined ? [] : [{ key: 'plan', value: billing.plan }]
   return { fields, meters: billing.meters }
 })
@@ -1543,7 +1556,7 @@ export function apply(ctx, config) {
     // A stale route with the same name (an older hand-declared `grok-build` route)
     // would make registration throw; keep the rest of the plugin alive and say so.
     try {
-      return ctx.llm.registerAdapter([GROK_PROVIDER], bindGrokAdapter(createGrokAdapter(), ctx))
+      return ctx.llm.registerAdapter([GROK_PROVIDER], bindGrokAdapter(createGrokAdapter(), ctx, () => activeOAuthRef(config, GROK_PROVIDER, GROK_REF)))
     } catch (error) {
       warn(ctx, 'grok build adapter registration failed', error)
       return () => {}
@@ -1554,7 +1567,7 @@ export function apply(ctx, config) {
   // also owned by this plugin, so no llm-pi-ai route is created for it.
   ctx.effect(() => {
     try {
-      return ctx.llm.registerAdapter([CHATGPT_PROVIDER], bindChatGptAdapter(createChatGptAdapter(), ctx))
+      return ctx.llm.registerAdapter([CHATGPT_PROVIDER], bindChatGptAdapter(createChatGptAdapter(), ctx, () => activeOAuthRef(config, CHATGPT_PROVIDER, CHATGPT_REF)))
     } catch (error) {
       warn(ctx, 'chatgpt adapter registration failed', error)
       return () => {}
@@ -1583,19 +1596,32 @@ export function apply(ctx, config) {
         return {}
       }
     }
+    const grokRefPattern = /^GROK_BUILD_OAUTH(?:_\d+)?$/
+    const chatgptRefPattern = /^CHATGPT_OAUTH(?:_\d+)?$/
+    const oauthRef = (value, pattern, fallback) => {
+      if (value === undefined || value === null || value === '') return fallback
+      if (typeof value !== 'string' || !pattern.test(value)) throw new Error('invalid OAuth account reference')
+      return value
+    }
+    const queryRef = (request, pattern, fallback) => {
+      let value
+      try { value = new URL(request.url).searchParams.get('ref') ?? undefined } catch { value = undefined }
+      return oauthRef(value, pattern, fallback)
+    }
     route(GROK_ROUTE + '/start', ['POST'], async () => ({ ok: true, device: await startGrokDevice() }))
     route(GROK_ROUTE + '/poll', ['POST'], async (request) => {
       const input = await body(request)
       const deviceCode = typeof input.deviceCode === 'string' ? input.deviceCode : ''
       if (deviceCode.length === 0) return { ok: false, error: 'missing deviceCode' }
-      const result = await pollGrokDevice(ctx, deviceCode)
+      const result = await pollGrokDevice(ctx, deviceCode, oauthRef(input.ref, grokRefPattern, GROK_REF))
       return { ok: true, ...result }
     })
-		route(GROK_ROUTE + '/status', ['GET'], async () => {
-			const tokens = await readGrokTokens(ctx)
+		route(GROK_ROUTE + '/status', ['GET'], async (request) => {
+			const ref = queryRef(request, grokRefPattern, GROK_REF)
+			const tokens = await readGrokTokens(ctx, ref)
 			if (tokens === undefined) return { ok: true, signedIn: false }
-			const fresh = await ensureGrokTokens(ctx)
-			const active = await enrichGrokIdentity(ctx, fresh ?? tokens)
+			const fresh = await ensureGrokTokens(ctx, ref)
+			const active = await enrichGrokIdentity(ctx, fresh ?? tokens, ref)
 			let billing
       try {
         billing = await grokBillingFromBundle(JSON.stringify(fresh ?? tokens))
@@ -1617,9 +1643,13 @@ export function apply(ctx, config) {
         },
       }
     })
-    route(GROK_ROUTE + '/probe', ['POST'], async () => ({ ok: true, probe: await probeGrok(ctx) }))
-    route(GROK_ROUTE + '/logout', ['POST'], async () => {
-      await clearGrokTokens(ctx)
+    route(GROK_ROUTE + '/probe', ['POST'], async (request) => {
+      const input = await body(request)
+      return { ok: true, probe: await probeGrok(ctx, oauthRef(input.ref, grokRefPattern, GROK_REF)) }
+    })
+    route(GROK_ROUTE + '/logout', ['POST'], async (request) => {
+      const input = await body(request)
+      await clearGrokTokens(ctx, oauthRef(input.ref, grokRefPattern, GROK_REF))
       return { ok: true }
     })
     route(CHATGPT_ROUTE + '/start', ['POST'], async () => ({ ok: true, device: await startChatGptDevice() }))
@@ -1627,13 +1657,14 @@ export function apply(ctx, config) {
       const input = await body(request)
       const deviceCode = typeof input.deviceCode === 'string' ? input.deviceCode : ''
       if (deviceCode.length === 0) return { ok: false, error: 'missing deviceCode' }
-      return { ok: true, ...(await pollChatGptDevice(ctx, deviceCode)) }
+      return { ok: true, ...(await pollChatGptDevice(ctx, deviceCode, oauthRef(input.ref, chatgptRefPattern, CHATGPT_REF))) }
     })
-    route(CHATGPT_ROUTE + '/status', ['GET'], async () => {
-      const tokens = await readChatGptTokens(ctx)
+    route(CHATGPT_ROUTE + '/status', ['GET'], async (request) => {
+      const ref = queryRef(request, chatgptRefPattern, CHATGPT_REF)
+      const tokens = await readChatGptTokens(ctx, ref)
       if (tokens === undefined) return { ok: true, signedIn: false }
       let active = tokens
-      try { active = (await ensureChatGptTokens(ctx)) ?? tokens } catch { /* report the stored identity; the next request retries refresh */ }
+      try { active = (await ensureChatGptTokens(ctx, ref)) ?? tokens } catch { /* report the stored identity; the next request retries refresh */ }
       let billing
       try { billing = chatgptBillingFromBundle(JSON.stringify(active)) } catch { billing = undefined }
       return {
@@ -1646,9 +1677,13 @@ export function apply(ctx, config) {
         plan: billing?.plan,
       }
     })
-    route(CHATGPT_ROUTE + '/probe', ['POST'], async () => ({ ok: true, probe: await probeChatGpt(ctx) }))
-    route(CHATGPT_ROUTE + '/logout', ['POST'], async () => {
-      await clearChatGptTokens(ctx)
+    route(CHATGPT_ROUTE + '/probe', ['POST'], async (request) => {
+      const input = await body(request)
+      return { ok: true, probe: await probeChatGpt(ctx, oauthRef(input.ref, chatgptRefPattern, CHATGPT_REF)) }
+    })
+    route(CHATGPT_ROUTE + '/logout', ['POST'], async (request) => {
+      const input = await body(request)
+      await clearChatGptTokens(ctx, oauthRef(input.ref, chatgptRefPattern, CHATGPT_REF))
       return { ok: true }
     })
   })

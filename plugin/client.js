@@ -469,6 +469,16 @@ select.pa-input{cursor:pointer;max-width:240px}
 			}
 			return `${stem}_${Date.now()}_API_KEY`
 		}
+		/** Next unused OAuth credential reference for a native provider (base, base_2, …). */
+		function nextOAuthRef(provider, base) {
+			const taken = new Set((provider?.accounts ?? []).map((account) => account.ref))
+			if (!taken.has(base)) return base
+			for (let index = 2; index < 1000; index += 1) {
+				const candidate = `${base}_${index}`
+				if (!taken.has(candidate)) return candidate
+			}
+			return `${base}_${Date.now()}`
+		}
 		/** The suggested account label: the first account is primary, later ones are numbered. */
 		function defaultAccountLabel(t, provider) {
 			const count = provider?.accounts?.length ?? 0
@@ -650,6 +660,8 @@ select.pa-input{cursor:pointer;max-width:240px}
 			remove: 'Delete',
 			addAccount: 'Add account',
 			addOAuthAccount: 'Sign in with OAuth',
+			oauthAddDescription: 'Complete the official OAuth device sign-in to add an account to {provider}. No API key is stored.',
+			oauthReauthDescription: 'Complete OAuth sign-in again to refresh this {provider} account credential.',
 			addAccountTitle: 'Add an account',
 			editAccountTitle: 'Edit the account',
 			accountLabel: 'Account name',
@@ -740,7 +752,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			chatgptSignedIn: 'Signed in as {account}.',
 			chatgptLoginFailed: 'Sign-in failed.',
 			chatgptUnavailable: 'The Host does not offer the ChatGPT subscription routes in this version.',
-			chatgptNativeHint: 'Served by the plugin\'s built-in adapter through ChatGPT subscription OAuth. No API key or llm-pi-ai route is needed. One ChatGPT OAuth account is stored per profile: use Sign in with OAuth on this card to create it, or Sign in on the account row to re-authenticate. API-key accounts are not accepted here.',
+			chatgptNativeHint: 'Served by the plugin\'s built-in adapter through ChatGPT subscription OAuth. Add account starts OAuth device sign-in and stores a separate token bundle for every account; API keys and llm-pi-ai routes are not used here.',
 			customBaseUrlInvalid: 'Enter a valid HTTP or HTTPS URL.',
 			customNeedsModels: 'Discover at least one model before saving.',
 			discover: 'Discover models',
@@ -777,7 +789,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			declaredEndpoint: 'This preset declares its own endpoint: {url}',
 			declaredNeedsModels: 'Discover the models first.',
 			discoverFound: '{count} models found',
-			nativeProviderHint: 'Served by the plugin\'s built-in adapter (OAuth). No llm-pi-ai route or API key is needed. One Grok Build OAuth account is stored per profile: use Sign in with OAuth on this card to create it, or Sign in on the account row to re-authenticate. API-key accounts are not accepted here.',
+			nativeProviderHint: 'Served by the plugin\'s built-in adapter (OAuth). Add account starts OAuth device sign-in and stores a separate token bundle for every account; API keys and llm-pi-ai routes are not used here.',
 			usageNav: 'Usage & balance',
 			usageLine: 'Today {tokens} · {requests} req · {failures} fail',
 			usageTokens: 'Total tokens today: {tokens}',
@@ -883,6 +895,8 @@ select.pa-input{cursor:pointer;max-width:240px}
 			remove: '删除',
 			addAccount: '添加账号',
 			addOAuthAccount: '使用 OAuth 登录',
+			oauthAddDescription: '完成 {provider} 官方 OAuth 设备码登录以添加账号；不保存 API Key。',
+			oauthReauthDescription: '重新完成 {provider} 的 OAuth 登录以刷新该账号凭据。',
 			addAccountTitle: '添加账号',
 			editAccountTitle: '编辑账号',
 			accountLabel: '账号名称',
@@ -973,7 +987,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			chatgptSignedIn: '已登录：{account}。',
 			chatgptLoginFailed: '登录失败。',
 			chatgptUnavailable: '当前版本 Host 未提供 ChatGPT 订阅路由。',
-			chatgptNativeHint: '该提供商由插件内置适配器通过 ChatGPT 订阅 OAuth 直接提供，不需要 API Key 或 llm-pi-ai 路由。每个 profile 保存一个 ChatGPT OAuth 账号：空卡片用“使用 OAuth 登录”添加，已有账号时通过账号行“登录”重新认证；这里不接收 API Key 账号。',
+			chatgptNativeHint: '该提供商由插件内置适配器通过 ChatGPT 订阅 OAuth 提供。点击“添加账号”会启动 OAuth 设备码登录，每个账号保存独立 token bundle；这里不使用 API Key 或 llm-pi-ai 路由。',
 			customBaseUrlInvalid: '请输入有效的 HTTP 或 HTTPS 地址。',
 			customNeedsModels: '请先探测出至少一个模型再保存。',
 			discover: '探测模型',
@@ -1010,7 +1024,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			declaredEndpoint: '该预设自带端点：{url}',
 			declaredNeedsModels: '请先探测模型。',
 			discoverFound: '找到 {count} 个模型',
-			nativeProviderHint: '该提供商由插件内置适配器（OAuth）直接提供，不需要 llm-pi-ai 路由或 API Key。每个 profile 保存一个 Grok Build OAuth 账号：空卡片用“使用 OAuth 登录”添加，已有账号时通过账号行“登录”重新认证；这里不接收 API Key 账号。',
+			nativeProviderHint: '该提供商由插件内置适配器（OAuth）提供。点击“添加账号”会启动 OAuth 设备码登录，每个账号保存独立 token bundle；这里不使用 API Key 或 llm-pi-ai 路由。',
 			usageNav: '用量与余额',
 			usageLine: '今日 {tokens} · 请求 {requests} · 失败 {failures}',
 			usageTokens: '今日 tokens 总量：{tokens}',
@@ -1292,8 +1306,27 @@ select.pa-input{cursor:pointer;max-width:240px}
 					return { kind: 'ok' }
 				}),
 
+				/** Add a native OAuth account whose token bundle was stored by the verified device flow. */
+				addOAuthAccount: guarded(async ({ providerIndex, provider, label, ref }) => {
+					const native = provider.id === GROK_PROVIDER ? { pattern: /^GROK_BUILD_OAUTH(?:_\d+)?$/, name: 'Grok Build' } : provider.id === CHATGPT_PROVIDER ? { pattern: /^CHATGPT_OAUTH(?:_\d+)?$/, name: 'ChatGPT' } : undefined
+					if (native === undefined) return invalid('refInvalid')
+					if (label.trim().length === 0) return invalid('labelRequired')
+					if (typeof ref !== 'string' || !native.pattern.test(ref)) return invalid('refInvalid')
+					if (provider.accounts.some((account) => account.ref === ref)) return invalid('refDuplicate')
+					const accounts = [...provider.accounts.map(plainAccount), plainAccount({ id: makeAccountId(provider.id, provider.accounts), label: label.trim(), ref })]
+					const written = await mutate(NS, [{ op: 'set', path: ['providers', String(providerIndex), 'accounts'], value: accounts }])
+					return written.kind === 'written' ? { kind: 'ok' } : written
+				}),
+
 				/** Point the provider's route at an existing account. */
-				activateAccount: guarded(async ({ account, provider }) => {
+				activateAccount: guarded(async ({ providerIndex, account, provider }) => {
+					if (provider.id === GROK_PROVIDER || provider.id === CHATGPT_PROVIDER) {
+						const selected = provider.accounts.find((candidate) => candidate.ref === account.ref)
+						if (selected === undefined) return invalid('refInvalid')
+						const ordered = [selected, ...provider.accounts.filter((candidate) => candidate.ref !== account.ref)].map(plainAccount)
+						const written = await mutate(NS, [{ op: 'set', path: ['providers', String(providerIndex), 'accounts'], value: ordered }])
+						return written.kind === 'written' ? { kind: 'ok' } : written
+					}
 					const routed = await pointRouteAt(provider, account.ref)
 					return routed.kind === 'written' ? { kind: 'ok' } : routed
 				}),
@@ -2397,6 +2430,177 @@ function usageSlice(data, providerId, account) {
 				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
 		}
 
+		/**
+		 * Add or re-authenticate one native OAuth account. The token bundle is written
+		 * directly by the verified device flow under this account's own credential ref;
+		 * the settings mutation stores only the account row and its display label.
+		 */
+		function OAuthAccountDialog({ t, state, operations, controller, request, onClose, onSaved }) {
+			const provider = state.providers[request.providerIndex]
+			const existing = request.account
+			const editing = existing !== undefined
+			const isGpt = provider.id === CHATGPT_PROVIDER
+			const baseRef = isGpt ? CHATGPT_REF : GROK_REF
+			const credentialRef = existing?.ref ?? nextOAuthRef(provider, baseRef)
+			const endpoint = isGpt ? CHATGPT_URL : GROK_URL
+			const fieldId = React.useId()
+			const [label, setLabel] = React.useState(existing?.label ?? '')
+			const [status, setStatus] = React.useState('idle')
+			const [device, setDevice] = React.useState(null)
+			const [error, setError] = React.useState(null)
+			const [busy, setBusy] = React.useState(false)
+			const timer = React.useRef(null)
+			const mounted = React.useRef(true)
+			const stopPolling = () => {
+				if (timer.current !== null) clearInterval(timer.current)
+				timer.current = null
+			}
+			React.useEffect(() => () => {
+				mounted.current = false
+				stopPolling()
+			}, [])
+			const start = async () => {
+				if (busy || status === 'starting' || status === 'waiting') return
+				stopPolling()
+				setStatus('starting')
+				setError(null)
+				setDevice(null)
+				const failedKey = isGpt ? 'chatgptLoginFailed' : 'grokLoginFailed'
+				try {
+					const response = await fetch(endpoint + '/start', { method: 'POST', credentials: 'same-origin' })
+					const body = await response.json()
+					const next = body?.device
+					if (!response.ok || body?.ok !== true || next === null || typeof next !== 'object' || typeof next.deviceCode !== 'string') {
+						if (mounted.current) {
+							setStatus('failed')
+							setError(body?.error ?? t(failedKey))
+						}
+						return
+					}
+					if (!mounted.current) return
+					setDevice(next)
+					setStatus('waiting')
+					const deadline = Date.now() + (Number(next.expiresInMs) > 0 ? Number(next.expiresInMs) : 900_000)
+					const tick = async () => {
+						if (Date.now() > deadline) {
+							stopPolling()
+							if (mounted.current) {
+								setDevice(null)
+								setStatus('failed')
+								setError(t('grokCodeExpired'))
+							}
+							return
+						}
+						try {
+							const poll = await fetch(endpoint + '/poll', {
+								method: 'POST',
+								credentials: 'same-origin',
+								headers: { 'content-type': 'application/json' },
+								body: JSON.stringify({ deviceCode: next.deviceCode, ref: credentialRef }),
+							})
+							const result = await poll.json()
+							if (poll.ok && result?.ok === true && result.status === 'ok') {
+								stopPolling()
+								if (!mounted.current) return
+								setDevice(null)
+								setBusy(true)
+								const tokens = result.tokens ?? {}
+								const verified = isGpt ? chatgptIdentityLabel(tokens.email, tokens.userId) : grokIdentityLabel(tokens.email, tokens.userId)
+								const typed = label.trim()
+								const unchanged = editing && typed === existing.label
+								const autoLabel = editing && /@|^(?:ChatGPT|Grok Build)(?: · | account| 账号)/i.test(existing.label)
+								const savedLabel = unchanged
+									? (verified !== undefined && autoLabel ? verified : existing.label)
+									: (typed.length > 0 ? typed : (verified ?? existing?.label ?? (isGpt ? t('chatgptAccount') : t('grokAccount'))))
+								const resultWrite = editing
+									? await operations.updateAccount({
+										providerIndex: request.providerIndex,
+										accountIndex: request.accountIndex,
+										provider,
+										account: existing,
+										label: savedLabel,
+										key: '',
+									})
+									: await operations.addOAuthAccount({
+										providerIndex: request.providerIndex,
+										provider,
+										label: savedLabel,
+										ref: credentialRef,
+									})
+								if (!mounted.current) return
+								setBusy(false)
+								if (resultWrite.kind === 'ok') {
+									onSaved(t(editing ? 'accountSaved' : 'accountAdded'))
+									return
+								}
+								setStatus('failed')
+								setError(resultWrite.kind === 'conflict' ? t('conflict') : (resultWrite.message ?? t(failedKey)))
+								if (resultWrite.kind === 'conflict') await controller.load()
+								return
+							}
+							if (result?.status === 'denied' || result?.status === 'failed' || result?.ok === false) {
+								stopPolling()
+								if (mounted.current) {
+									setDevice(null)
+									setStatus('failed')
+									setError(result.message ?? result.error ?? t(failedKey))
+								}
+							}
+						} catch {
+							// Transient poll failures retry on the next interval until the deadline.
+						}
+					}
+					timer.current = setInterval(() => { void tick() }, Math.max(2000, Number(next.intervalMs) || 5000))
+				} catch (caught) {
+					if (mounted.current) {
+						setStatus('failed')
+						setError(messageOf(caught))
+					}
+				}
+			}
+			const waiting = status === 'starting' || status === 'waiting'
+			const confirmLabel = status === 'failed' ? 'retry' : (editing ? 'grokRelogin' : 'addOAuthAccount')
+			return h(Modal, {
+				t,
+				title: t(editing ? 'grokRelogin' : 'addAccountTitle'),
+				description: editing
+					? copy(t('oauthReauthDescription'), { provider: provider.name })
+					: copy(t('oauthAddDescription'), { provider: provider.name }),
+				onClose,
+				busy,
+				footer: h(React.Fragment, null,
+					h('button', { type: 'button', className: 'pa-btnSecondary', disabled: busy, onClick: onClose }, t('cancel')),
+					h('button', {
+						type: 'button',
+						className: 'pa-btnPrimary',
+						disabled: busy || waiting,
+						onClick: () => { void start() },
+					}, t(waiting ? 'grokWaitingShort' : confirmLabel))),
+			},
+				h('p', { className: 'pa-hint' }, t(isGpt ? 'chatgptOauthExplain' : 'grokOauthExplain')),
+				h(Field, { id: `${fieldId}-label`, label: t('accountLabel') },
+					h('input', {
+						id: `${fieldId}-label`,
+						className: 'pa-input',
+						type: 'text',
+						value: label,
+						disabled: busy || waiting,
+						placeholder: t(isGpt ? 'chatgptAccount' : 'grokAccount'),
+						'data-autofocus': '',
+						onChange: (event) => setLabel(event.target.value),
+					})),
+				device === null ? null : h('div', { className: 'pa-grokCode' },
+					h('span', { className: 'pa-grokCodeValue' }, device.userCode),
+					h('a', {
+						className: 'pa-btnLink',
+						href: device.verificationUriComplete ?? device.verificationUri,
+						target: '_blank',
+						rel: 'noreferrer',
+					}, t('grokOpenLink'))),
+				status === 'waiting' ? h('p', { className: 'pa-hint' }, t('grokWaiting')) : null,
+				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
+		}
+
 		/** Confirm deleting one account, optionally with its stored key. */
 		function DeleteAccountDialog({ t, operations, controller, request, onClose, onSaved }) {
 			const [busy, setBusy] = React.useState(false)
@@ -3019,9 +3223,9 @@ function usageSlice(data, providerId, account) {
 					native === true ? h('button', {
 						type: 'button',
 						className: 'pa-btnPrimary pa-btnSmall',
-						disabled: disabled || grok?.status === 'waiting' || grok?.status === 'starting',
+						disabled,
 						onClick: () => { void onGrokLogin() },
-					}, t(grok?.status === 'signedIn' ? 'grokRelogin' : grok?.status === 'waiting' ? 'grokWaitingShort' : 'grokLogin')) : null,
+					}, t(configured ? 'grokRelogin' : 'grokLogin')) : null,
 					active ? null : h('button', {
 						type: 'button',
 						className: 'pa-btnSecondary pa-btnSmall',
@@ -3045,7 +3249,7 @@ function usageSlice(data, providerId, account) {
 					native === true ? h('button', {
 						type: 'button',
 						className: 'pa-btnSecondary pa-btnSmall',
-						disabled: disabled || grok?.status !== 'signedIn',
+						disabled: disabled || !configured,
 						onClick: () => { void onGrokLogout() },
 					}, t('grokLogout')) : null,
 					h('button', {
@@ -3078,7 +3282,7 @@ function usageSlice(data, providerId, account) {
 							className: 'pa-btnSecondary pa-btnSmall',
 							disabled: disabled || providerTest?.status === 'running',
 							onClick: () => (native
-								? onProbe(`provider:${providerIndex}`)
+								? onProbe(`provider:${providerIndex}`, active?.ref)
 								: onTest(`provider:${providerIndex}`, { provider: provider.id }, undefined)),
 						}, t(providerTest?.status === 'running' ? 'testing' : 'test')),
 						h('button', {
@@ -3088,7 +3292,7 @@ function usageSlice(data, providerId, account) {
 							onClick: () => onAction({ kind: 'provider-delete', providerIndex, provider }),
 						}, t('removeProvider')))),
 				diagnostic === undefined ? null : h('p', { className: 'pa-routeError', role: 'alert' }, diagnostic),
-				native || provider.accounts.length === 0
+				provider.accounts.length === 0
 					? null
 					: h('div', { className: 'pa-switcher' },
 						h('span', { className: 'pa-switcherLabel' }, t('switchAccount')),
@@ -3137,11 +3341,13 @@ function usageSlice(data, providerId, account) {
 							account,
 							accountIndex,
 							native,
-							onProbe: (key) => onProbe(key),
+							onProbe: (key) => onProbe(key, account.ref),
 							usage: usageSlice(usageData, provider.id, account),
-							grok,
-							onGrokLogin,
-							onGrokLogout,
+							grok: native
+								? { status: credentialConfigured(state.credentials, account.ref) ? 'signedIn' : 'signedOut', email: account.label }
+								: grok,
+							onGrokLogin: () => onGrokLogin(account, accountIndex),
+							onGrokLogout: () => onGrokLogout(account),
 							active: account === active,
 							configured: credentialConfigured(state.credentials, account.ref),
 							disabled,
@@ -3153,15 +3359,13 @@ function usageSlice(data, providerId, account) {
 					className: cx('pa-testLine', providerTest.status === 'ok' ? 'pa-testOk' : 'pa-testError'),
 					role: 'status',
 				}, providerTest.message),
-				native && provider.accounts.length > 0
-					? null
-					: h('div', { className: 'pa-cardActions' },
-						h('button', {
-							type: 'button',
-							className: 'pa-btnSecondary pa-btnSmall',
-							disabled: disabled || (native && (grok?.status === 'waiting' || grok?.status === 'starting')),
-							onClick: () => (native ? onGrokLogin() : onAddAccount(providerIndex, provider)),
-						}, t(native ? 'addOAuthAccount' : 'addAccount'))))
+				h('div', { className: 'pa-cardActions' },
+					h('button', {
+						type: 'button',
+						className: 'pa-btnSecondary pa-btnSmall',
+						disabled,
+						onClick: () => onAddAccount(providerIndex, provider),
+					}, t('addAccount'))))
 		}
 
 		/** First-run empty state plus the llm-pi-ai import card. */
@@ -3352,10 +3556,15 @@ function usageSlice(data, providerId, account) {
 				}
 			}
 			/** Run the Grok probe and record it under the same key shape the key test uses. */
-			const runGrokProbeFor = async (key) => {
+			const runGrokProbeFor = async (key, ref) => {
 				setTests((previous) => ({ ...previous, [key]: { status: 'running', message: t('grokProbing') } }))
 				try {
-					const response = await fetch(GROK_URL + '/probe', { method: 'POST', credentials: 'same-origin' })
+					const response = await fetch(GROK_URL + '/probe', {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify(ref === undefined ? {} : { ref }),
+					})
 					const body = await response.json()
 					const probe = body?.probe
 					const message = probe?.ok === true
@@ -3493,10 +3702,15 @@ function usageSlice(data, providerId, account) {
 					setChatgptBusy(false)
 				}
 			}
-			const runChatGptProbeFor = async (key) => {
+			const runChatGptProbeFor = async (key, ref) => {
 				setTests((previous) => ({ ...previous, [key]: { status: 'running', message: t('grokProbing') } }))
 				try {
-					const response = await fetch(CHATGPT_URL + '/probe', { method: 'POST', credentials: 'same-origin' })
+					const response = await fetch(CHATGPT_URL + '/probe', {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify(ref === undefined ? {} : { ref }),
+					})
 					const body = await response.json()
 					const probe = body?.probe
 					const message = probe?.ok === true
@@ -3562,7 +3776,7 @@ function usageSlice(data, providerId, account) {
 					if (activating !== undefined) return
 					setActivating(`${request.providerIndex}:${request.accountIndex}`)
 					setNotice(null)
-					const result = await operations.activateAccount({ provider: request.provider, account: request.account })
+					const result = await operations.activateAccount({ providerIndex: request.providerIndex, provider: request.provider, account: request.account })
 					setActivating(undefined)
 					if (result.kind === 'ok') {
 						announce('success', copy(t('switchedTo'), { account: request.account.label }))
@@ -3658,9 +3872,24 @@ function usageSlice(data, providerId, account) {
 								grok: provider.id === CHATGPT_PROVIDER
 									? { status: chatgpt.status, email: chatgpt.email, plan: chatgpt.plan, device: chatgptDevice, message: chatgpt.message }
 									: { status: grok.status, email: grok.email, plan: grok.plan, quota: grok.quota, device: grokDevice, message: grok.message },
-								onGrokLogin: provider.id === CHATGPT_PROVIDER ? startChatGptLogin : startGrokLogin,
-								onGrokLogout: provider.id === CHATGPT_PROVIDER ? logoutChatGpt : logoutGrok,
-								onAddAccount: (index, target) => openDialog({ kind: 'account-add', providerIndex: index, provider: target }),
+								onGrokLogin: (account, accountIndex) => openDialog({ kind: 'oauth-account', providerIndex, provider, account, accountIndex }),
+								onGrokLogout: async (account) => {
+									const endpoint = provider.id === CHATGPT_PROVIDER ? CHATGPT_URL : GROK_URL
+									try {
+										await fetch(endpoint + '/logout', {
+											method: 'POST',
+											credentials: 'same-origin',
+											headers: { 'content-type': 'application/json' },
+											body: JSON.stringify({ ref: account.ref }),
+										})
+									} catch {
+										// Local sign-out is best effort; reload reports the stored credential state.
+									}
+									await controller.load()
+								},
+								onAddAccount: (index, target) => openDialog(target.id === GROK_PROVIDER || target.id === CHATGPT_PROVIDER
+									? { kind: 'oauth-account', providerIndex: index, provider: target }
+									: { kind: 'account-add', providerIndex: index, provider: target }),
 							}))),
 					state.providers.length === 0 ? null : h('div', { className: 'pa-cardActions' },
 						h('button', { type: 'button', className: 'pa-btnSecondary', disabled, onClick: () => openDialog({ kind: 'provider-add' }) }, t('addProvider'))),
@@ -3674,6 +3903,7 @@ function usageSlice(data, providerId, account) {
 				if (request === null) return null
 				const shared = { t, state, operations, controller, request, onClose: () => setDialog(null), onSaved: saved }
 				if (request.kind === 'account-add' || request.kind === 'account-edit') return h(AccountDialog, { key: 'account', ...shared })
+				if (request.kind === 'oauth-account') return h(OAuthAccountDialog, { key: 'oauth-account', ...shared })
 				if (request.kind === 'account-delete') return h(DeleteAccountDialog, { key: 'account-delete', t, operations, controller, request, onClose: shared.onClose, onSaved: saved })
 				if (request.kind === 'provider-add') return h(AddProviderDialog, { key: 'provider-add', ...shared })
 				return h(DeleteProviderDialog, { key: 'provider-delete', t, operations, controller, request, onClose: shared.onClose, onSaved: saved })

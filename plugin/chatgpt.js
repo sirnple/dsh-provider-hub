@@ -51,11 +51,11 @@ function authClaims(claims) {
   return nested !== null && typeof nested === 'object' ? nested : {}
 }
 
-export async function readChatGptTokens(ctx) {
+export async function readChatGptTokens(ctx, ref = CHATGPT_REF) {
   const credentials = optionalService(ctx, 'credentials')
   if (typeof credentials?.resolve !== 'function') return undefined
   try {
-    const hit = await credentials.resolve(CHATGPT_REF)
+    const hit = await credentials.resolve(ref)
     const raw = typeof hit?.value === 'string' ? hit.value : ''
     if (raw.length === 0) return undefined
     const parsed = JSON.parse(raw)
@@ -65,15 +65,15 @@ export async function readChatGptTokens(ctx) {
   }
 }
 
-async function saveChatGptTokens(ctx, tokens) {
+async function saveChatGptTokens(ctx, tokens, ref = CHATGPT_REF) {
   const credentials = optionalService(ctx, 'credentials')
   if (typeof credentials?.set !== 'function') throw new Error('the credential store is unavailable')
-  await credentials.set(CHATGPT_REF, JSON.stringify(tokens))
+  await credentials.set(ref, JSON.stringify(tokens))
 }
 
-export async function clearChatGptTokens(ctx) {
+export async function clearChatGptTokens(ctx, ref = CHATGPT_REF) {
   const credentials = optionalService(ctx, 'credentials')
-  if (typeof credentials?.unset === 'function') await credentials.unset(CHATGPT_REF)
+  if (typeof credentials?.unset === 'function') await credentials.unset(ref)
 }
 
 async function postJson(url, value) {
@@ -169,7 +169,7 @@ function decodeDeviceCode(opaque) {
  * Poll once. The device backend first returns an authorization code and its
  * PKCE pair; the CLI then exchanges those for tokens at /oauth/token.
  */
-export async function pollChatGptDevice(ctx, opaque) {
+export async function pollChatGptDevice(ctx, opaque, ref = CHATGPT_REF) {
   const pressed = decodeDeviceCode(opaque)
   const answer = await postJson(DEVICE_POLL_URL, { device_auth_id: pressed.deviceAuthId, user_code: pressed.userCode })
   if (answer.status === 403 || answer.status === 404) return { status: 'pending' }
@@ -192,24 +192,24 @@ export async function pollChatGptDevice(ctx, opaque) {
   if (!exchange.ok) return { status: 'failed', message: describeAuthFailure(exchange, 'token endpoint answered') }
   let stored
   try {
-    stored = tokenRecord(exchange.body, await readChatGptTokens(ctx))
-    await saveChatGptTokens(ctx, stored)
+    stored = tokenRecord(exchange.body, await readChatGptTokens(ctx, ref))
+    await saveChatGptTokens(ctx, stored, ref)
   } catch (error) {
     return { status: 'failed', message: String(error?.message ?? error).slice(0, 300) }
   }
   return { status: 'ok', tokens: publicIdentity(stored) }
 }
 
-let refreshInFlight
+const refreshInFlight = new Map()
 
 /** Refresh the access token close to expiry, sharing one rotating refresh with concurrent calls. */
-export async function ensureChatGptTokens(ctx) {
-  const tokens = await readChatGptTokens(ctx)
+export async function ensureChatGptTokens(ctx, ref = CHATGPT_REF) {
+  const tokens = await readChatGptTokens(ctx, ref)
   if (tokens === undefined) return undefined
   if (typeof tokens.expiresAt === 'number' && tokens.expiresAt - Date.now() > 60_000) return tokens
   if (typeof tokens.refreshToken !== 'string' || tokens.refreshToken.length === 0) return tokens
-  if (refreshInFlight !== undefined) return await refreshInFlight
-  refreshInFlight = (async () => {
+  if (refreshInFlight.has(ref)) return await refreshInFlight.get(ref)
+  const job = (async () => {
     const answer = await postForm(TOKEN_URL, {
       grant_type: 'refresh_token',
       client_id: CLIENT_ID,
@@ -218,10 +218,11 @@ export async function ensureChatGptTokens(ctx) {
     })
     if (!answer.ok) throw new Error(describeAuthFailure(answer, 'ChatGPT token refresh answered'))
     const stored = tokenRecord(answer.body, tokens)
-    await saveChatGptTokens(ctx, stored)
+    await saveChatGptTokens(ctx, stored, ref)
     return stored
   })()
-  try { return await refreshInFlight } finally { refreshInFlight = undefined }
+  refreshInFlight.set(ref, job)
+  try { return await job } finally { if (refreshInFlight.get(ref) === job) refreshInFlight.delete(ref) }
 }
 
 /** Never put access or refresh tokens in a route response. */
@@ -263,10 +264,10 @@ function usageMeterId(seconds) {
  * Read the Codex subscription quota (the same source as Codex `/status`).
  * Only quota fields are returned; account ids, email and tokens stay private.
  */
-export async function queryChatGptUsage(raw, ctx) {
+export async function queryChatGptUsage(raw, ctx, ref = CHATGPT_REF) {
   let tokens = storedBundle(raw)
   if (ctx !== undefined) {
-    try { tokens = (await ensureChatGptTokens(ctx)) ?? tokens } catch { /* the stored token may still be usable briefly */ }
+    try { tokens = (await ensureChatGptTokens(ctx, ref)) ?? tokens } catch { /* the stored token may still be usable briefly */ }
   }
   const headers = {
     authorization: `Bearer ${tokens.accessToken}`,
@@ -328,8 +329,8 @@ function codexHeaders(tokens, sessionId, stream) {
   return headers
 }
 
-async function codexJson(ctx, path, init = {}) {
-  const tokens = await ensureChatGptTokens(ctx)
+async function codexJson(ctx, path, init = {}, ref = CHATGPT_REF) {
+  const tokens = await ensureChatGptTokens(ctx, ref)
   if (tokens === undefined) throw new Error('ChatGPT is not signed in')
   const response = await fetch(`${BASE_URL}${path}`, { ...init, headers: { ...codexHeaders(tokens, randomUUID(), false), ...init.headers } })
   const text = await response.text()
@@ -339,10 +340,10 @@ async function codexJson(ctx, path, init = {}) {
 }
 
 /** Live entitlement roster with a conservative fallback when discovery is unavailable. */
-export async function listChatGptModels(ctx, options = {}) {
+export async function listChatGptModels(ctx, options = {}, ref = CHATGPT_REF) {
   let answer
   try {
-    answer = await codexJson(ctx, `/models?client_version=${encodeURIComponent(CLIENT_VERSION)}`)
+    answer = await codexJson(ctx, `/models?client_version=${encodeURIComponent(CLIENT_VERSION)}`, {}, ref)
   } catch (error) {
     if (options.fallback === true) return FALLBACK_MODELS.map((id) => ({ id, name: id, contextWindow: DEFAULT_CONTEXT, maxTokens: DEFAULT_MAX_TOKENS }))
     throw error
@@ -427,9 +428,9 @@ async function* sseFrames(body) {
 }
 
 /** One ChatGPT Codex call translated to the Harness chunk protocol. */
-async function* chatgptStream(ctx, options) {
+async function* chatgptStream(ctx, options, ref = CHATGPT_REF) {
   let tokens
-  try { tokens = await ensureChatGptTokens(ctx) } catch (error) {
+  try { tokens = await ensureChatGptTokens(ctx, ref) } catch (error) {
     yield { type: 'finish', reason: { kind: 'error', failure: { message: String(error?.message ?? error).slice(0, 300), code: 'AUTH' } } }
     return
   }
@@ -579,14 +580,14 @@ async function* chatgptStream(ctx, options) {
 }
 
 /** Verify sign-in, model discovery and one tiny streamed completion. */
-export async function probeChatGpt(ctx) {
+export async function probeChatGpt(ctx, ref = CHATGPT_REF) {
   let tokens
-  try { tokens = await ensureChatGptTokens(ctx) } catch (error) {
+  try { tokens = await ensureChatGptTokens(ctx, ref) } catch (error) {
     return { ok: false, stage: 'token', error: String(error?.message ?? error).slice(0, 300) }
   }
   if (tokens === undefined) return { ok: false, stage: 'auth', error: 'ChatGPT is not signed in' }
   let models
-  try { models = await listChatGptModels(ctx) } catch (error) {
+  try { models = await listChatGptModels(ctx, {}, ref) } catch (error) {
     return { ok: false, stage: 'models', error: String(error?.message ?? error).slice(0, 300) }
   }
   const model = models[0]?.id
@@ -598,7 +599,7 @@ export async function probeChatGpt(ctx) {
       model,
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply with pong.' }] }],
       maxTokens: 64,
-    })) {
+    }, ref)) {
       if (chunk.type === 'text-delta') sample += chunk.text
       else if (chunk.type === 'finish') finish = chunk.reason
     }
@@ -609,7 +610,7 @@ export async function probeChatGpt(ctx) {
   return { ok: true, stage: 'ok', model, models: models.length, sample: sample.slice(0, 80), finish: finish?.kind }
 }
 
-export function createChatGptAdapter() {
+export function createChatGptAdapter(resolveRef = () => CHATGPT_REF) {
   const providerInfo = (provider) => ({ id: provider, name: 'ChatGPT' })
   const resolveModel = async (provider, model) => ({
     provider,
@@ -625,18 +626,20 @@ export function createChatGptAdapter() {
     imageRequestPricing: () => undefined,
     imageRequestTarget: (_provider, _model, image) => ({ width: image.width, height: image.height, maxBytes: 1024 * 1024 }),
     async listModels(provider) {
-      const models = await listChatGptModels(this.ctx, { fallback: true })
+      const models = await listChatGptModels(this.ctx, { fallback: true }, this.accountRef())
       return models.map((model) => ({ provider, id: model.id, name: model.name, inputModalities: ['text', 'image'] }))
     },
     resolveModel,
     async prepareCall(provider, model) {
       return { model: await resolveModel(provider, model), stream: (options) => this.stream(options) }
     },
-    async *stream(options) { yield* chatgptStream(this.ctx, options) },
+    async *stream(options) { yield* chatgptStream(this.ctx, options, this.accountRef()) },
+    accountRef: resolveRef,
   }
 }
 
-export function bindChatGptAdapter(adapter, ctx) {
+export function bindChatGptAdapter(adapter, ctx, resolveRef) {
   adapter.ctx = ctx
+  if (typeof resolveRef === 'function') adapter.accountRef = resolveRef
   return adapter
 }
