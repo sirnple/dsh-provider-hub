@@ -481,8 +481,12 @@ function recordAttempt(providerId, ref) {
   usageDirty = true
 }
 
-/** Record one settled attempt's token usage and terminal failure, if any. */
-function recordOutcome(providerId, ref, tokenUsage, failure) {
+/**
+ * Record one settled attempt's token usage and terminal failure, if any.
+ * A non-error finish proves the account just answered, so it clears the
+ * sticky availability marker while keeping the historical failure counters.
+ */
+function recordOutcome(providerId, ref, tokenUsage, failure, completed = false) {
   const row = usageRow(providerId, ref)
   if (tokenUsage !== null && typeof tokenUsage === 'object') {
     const input = count(tokenUsage.inputTokens)
@@ -507,6 +511,8 @@ function recordOutcome(providerId, ref, tokenUsage, failure) {
       message: typeof failure.message === 'string' ? failure.message.slice(0, 300) : '',
       at: Date.now(),
     }
+  } else if (completed === true && row.lastError !== null && row.lastError !== undefined) {
+    row.lastError = null
   }
   usageDirty = true
 }
@@ -1407,19 +1413,23 @@ function usageStream(provider, ref, next) {
   return (async function* accounting() {
     let tokenUsage
     let failure
+    let completed = false
     recordAttempt(provider.id, ref)
     try {
       for await (const chunk of next()) {
         if (chunk !== null && typeof chunk === 'object') {
           if (chunk.type === 'usage' && chunk.usage !== undefined) tokenUsage = chunk.usage
-          else if (chunk.type === 'finish' && chunk.reason?.kind === 'error') failure = chunk.reason.failure
+          else if (chunk.type === 'finish') {
+            if (chunk.reason?.kind === 'error') failure = chunk.reason.failure
+            else completed = true
+          }
         }
         yield chunk
       }
     } finally {
       // The failure wrapper breaks at the terminal chunk, which closes this
       // iterator: only a finally block can still account the attempt.
-      recordOutcome(provider.id, ref, tokenUsage, failure)
+      recordOutcome(provider.id, ref, tokenUsage, failure, completed)
     }
   })()
 }

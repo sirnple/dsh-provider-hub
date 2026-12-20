@@ -158,7 +158,10 @@ Collapsed ids and keys are stored in `localStorage` under
 Failure details never expand inside the panel. Every account row ends with one `16px`
 availability icon: a green circled check (`Available` / `可用`) for a usable account with no
 reported problem; an amber warning triangle when the balance probe is unavailable but there is
-no request error; and a red warning triangle when the last request error is present. Request
+no request error; and a red warning triangle when the last request error is present. A request
+that ends with a non-error `finish` clears that sticky red marker, while historical failure
+totals stay intact; an attempt that ends without a terminal finish (cancel or disconnect)
+leaves the marker in place so an unverified outcome is not shown as recovered. Request
 exceptions are never shown as provider text: the Host snapshot projects `lastError` to the
 stable `code` and timestamp only (the raw ledger text stays local for diagnosis), and the client
 maps `QUOTA`, `RATE_LIMIT` / `RATE_LIMITED`, `AUTH` / `INVALID_CREDENTIAL`,

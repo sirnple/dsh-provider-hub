@@ -148,8 +148,18 @@ async function readSnapshot(host) {
   assert.deepEqual(Object.keys(row.lastError).sort(), ['at', 'code'])
   assert.equal(row.lastError.message, undefined)
   assert.equal(row.input, 5)
+  // No terminal finish (cancel/disconnect) leaves the sticky failure visible.
+  await runStream(host, [{ type: 'block-start', index: 0, blockType: 'text' }])
+  const partial = (await readSnapshot(host)).accounts.find((account) => account.ref === 'OPENCODE_GO_API_KEY')
+  assert.equal(partial.lastError.code, 'QUOTA', 'an attempt without a terminal finish keeps the request error marker')
+  // A later non-error finish proves the account answered and clears the marker.
+  await runStream(host, USAGE_CHUNKS)
+  const recovered = (await readSnapshot(host)).accounts.find((account) => account.ref === 'OPENCODE_GO_API_KEY')
+  assert.equal(recovered.lastError, null, 'a successful terminal finish clears the sticky request error')
+  assert.equal(recovered.failures, 1, 'clearing the marker retains historical failure counts')
+  assert.equal(recovered.requests, 3, 'the partial and successful attempts are both counted')
   host.disposers.forEach((dispose) => dispose())
-  console.log('ok 2 terminal failure recorded with its code while the page snapshot omits raw exception text')
+  console.log('ok 2 terminal failure recorded with its code; a successful finish clears the sticky marker')
 }
 
 // --- 3. Unmanaged providers are not counted ---------------------------------
