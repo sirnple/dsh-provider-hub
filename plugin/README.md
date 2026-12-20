@@ -249,6 +249,11 @@ credential is a sign-in instead of a key:
    **Test** / **Sign out**, in the same place every other provider keeps its per-account detail.
 4. Its models appear in the picker under the `grok-build` route the plugin's adapter serves.
 
+The native card is OAuth-only. With an account present it omits the generic **Add account**
+button, so it never opens the API-key account form; use **Sign in** / **Sign in again** on the
+account row. If the provider is present with no accounts, its **Sign in with OAuth** button runs
+the device flow and restores the single account entry after authorization.
+
 ### Deferred in this version
 
 Prompt-cache/session affinity (`x-grok-session-id`, `prompt_cache_key`), reasoning replay,
@@ -315,6 +320,11 @@ authorization as the official Codex CLI; it never asks for an API key or API cre
 3. On the account row use **Test** to check the live entitlement roster and one small completion, or
    **Sign out** to remove the stored bundle. **OpenAI (API key)** remains available separately.
 4. Pick a model from the **ChatGPT** provider group in the model selector.
+
+A populated ChatGPT card also omits generic **Add account**: that dialog stores API keys and is not
+a valid path for this OAuth-only route. With no account linked, the card shows **Sign in with
+OAuth**, which runs the same device flow and links the single account with the verified identity.
+Signing out clears the token bundle; removing the account itself uses **Delete** on its row.
 
 Limitations: one subscription bundle per harness profile; unlike the build adapter this preset
 does not support multiple simultaneous ChatGPT OAuth accounts. The ChatGPT Codex backend is a

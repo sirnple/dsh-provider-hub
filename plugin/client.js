@@ -649,6 +649,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			edit: 'Edit',
 			remove: 'Delete',
 			addAccount: 'Add account',
+			addOAuthAccount: 'Sign in with OAuth',
 			addAccountTitle: 'Add an account',
 			editAccountTitle: 'Edit the account',
 			accountLabel: 'Account name',
@@ -739,7 +740,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			chatgptSignedIn: 'Signed in as {account}.',
 			chatgptLoginFailed: 'Sign-in failed.',
 			chatgptUnavailable: 'The Host does not offer the ChatGPT subscription routes in this version.',
-			chatgptNativeHint: 'Served by the plugin\'s built-in adapter through ChatGPT subscription OAuth. No API key or llm-pi-ai route is needed — sign in below, then pick the ChatGPT models.',
+			chatgptNativeHint: 'Served by the plugin\'s built-in adapter through ChatGPT subscription OAuth. No API key or llm-pi-ai route is needed. One ChatGPT OAuth account is stored per profile: use Sign in with OAuth on this card to create it, or Sign in on the account row to re-authenticate. API-key accounts are not accepted here.',
 			customBaseUrlInvalid: 'Enter a valid HTTP or HTTPS URL.',
 			customNeedsModels: 'Discover at least one model before saving.',
 			discover: 'Discover models',
@@ -776,7 +777,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			declaredEndpoint: 'This preset declares its own endpoint: {url}',
 			declaredNeedsModels: 'Discover the models first.',
 			discoverFound: '{count} models found',
-			nativeProviderHint: 'Served by the plugin\'s built-in adapter (OAuth). No llm-pi-ai route is needed — sign in on the account below, then pick the Grok Build models.',
+			nativeProviderHint: 'Served by the plugin\'s built-in adapter (OAuth). No llm-pi-ai route or API key is needed. One Grok Build OAuth account is stored per profile: use Sign in with OAuth on this card to create it, or Sign in on the account row to re-authenticate. API-key accounts are not accepted here.',
 			usageNav: 'Usage & balance',
 			usageLine: 'Today {tokens} · {requests} req · {failures} fail',
 			usageTokens: 'Total tokens today: {tokens}',
@@ -881,6 +882,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			edit: '编辑',
 			remove: '删除',
 			addAccount: '添加账号',
+			addOAuthAccount: '使用 OAuth 登录',
 			addAccountTitle: '添加账号',
 			editAccountTitle: '编辑账号',
 			accountLabel: '账号名称',
@@ -971,7 +973,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			chatgptSignedIn: '已登录：{account}。',
 			chatgptLoginFailed: '登录失败。',
 			chatgptUnavailable: '当前版本 Host 未提供 ChatGPT 订阅路由。',
-			chatgptNativeHint: '该提供商由插件内置适配器通过 ChatGPT 订阅 OAuth 直接提供，不需要 API Key 或 llm-pi-ai 路由。先在下方登录，再在模型选择器里选 ChatGPT 分组。',
+			chatgptNativeHint: '该提供商由插件内置适配器通过 ChatGPT 订阅 OAuth 直接提供，不需要 API Key 或 llm-pi-ai 路由。每个 profile 保存一个 ChatGPT OAuth 账号：空卡片用“使用 OAuth 登录”添加，已有账号时通过账号行“登录”重新认证；这里不接收 API Key 账号。',
 			customBaseUrlInvalid: '请输入有效的 HTTP 或 HTTPS 地址。',
 			customNeedsModels: '请先探测出至少一个模型再保存。',
 			discover: '探测模型',
@@ -1008,7 +1010,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			declaredEndpoint: '该预设自带端点：{url}',
 			declaredNeedsModels: '请先探测模型。',
 			discoverFound: '找到 {count} 个模型',
-			nativeProviderHint: '该提供商由插件内置适配器（OAuth）直接提供，不需要 llm-pi-ai 路由。先在下方账号上登录，然后在模型选择器里选 Grok Build 分组。',
+			nativeProviderHint: '该提供商由插件内置适配器（OAuth）直接提供，不需要 llm-pi-ai 路由或 API Key。每个 profile 保存一个 Grok Build OAuth 账号：空卡片用“使用 OAuth 登录”添加，已有账号时通过账号行“登录”重新认证；这里不接收 API Key 账号。',
 			usageNav: '用量与余额',
 			usageLine: '今日 {tokens} · 请求 {requests} · 失败 {failures}',
 			usageTokens: '今日 tokens 总量：{tokens}',
@@ -3151,8 +3153,15 @@ function usageSlice(data, providerId, account) {
 					className: cx('pa-testLine', providerTest.status === 'ok' ? 'pa-testOk' : 'pa-testError'),
 					role: 'status',
 				}, providerTest.message),
-				h('div', { className: 'pa-cardActions' },
-					h('button', { type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled, onClick: () => onAddAccount(providerIndex, provider) }, t('addAccount'))))
+				native && provider.accounts.length > 0
+					? null
+					: h('div', { className: 'pa-cardActions' },
+						h('button', {
+							type: 'button',
+							className: 'pa-btnSecondary pa-btnSmall',
+							disabled: disabled || (native && (grok?.status === 'waiting' || grok?.status === 'starting')),
+							onClick: () => (native ? onGrokLogin() : onAddAccount(providerIndex, provider)),
+						}, t(native ? 'addOAuthAccount' : 'addAccount'))))
 		}
 
 		/** First-run empty state plus the llm-pi-ai import card. */
@@ -3282,11 +3291,13 @@ function usageSlice(data, providerId, account) {
 				setGrokBusy(false)
 				const status = await loadGrok()
 				const email = status.status === 'signedIn' && typeof status.email === 'string' && status.email.length > 0 ? status.email : undefined
-				// Give the provider an entry so its billing lands in the quota pill.
+				// Link the verified OAuth bundle even when the provider card already exists
+				// with no account (for example after its last account was removed).
 				const providers = state.providers ?? []
-				if (!providers.some((provider) => provider.id === GROK_PROVIDER)) {
-					const index = providers.length
-					await operations.ensureGrokProvider({ index, label: email ?? status.displayLabel ?? t('grokAccount') })
+				const providerIndex = providers.findIndex((provider) => provider.id === GROK_PROVIDER)
+				const linked = providerIndex >= 0 && (providers[providerIndex].accounts ?? []).some((account) => account.ref === GROK_REF)
+				if (!linked) {
+					await operations.ensureGrokProvider({ index: providerIndex >= 0 ? providerIndex : providers.length, label: email ?? status.displayLabel ?? t('grokAccount') })
 					await controller.load()
 				}
 			}
@@ -3425,8 +3436,10 @@ function usageSlice(data, providerId, account) {
 				const status = await loadChatGpt()
 				const email = status.status === 'signedIn' && typeof status.email === 'string' && status.email.length > 0 ? status.email : undefined
 				const providers = state.providers ?? []
-				if (status.status === 'signedIn' && !providers.some((provider) => provider.id === CHATGPT_PROVIDER)) {
-					await operations.ensureChatGptProvider({ index: providers.length, label: email ?? status.displayLabel ?? t('chatgptAccount') })
+				const providerIndex = providers.findIndex((provider) => provider.id === CHATGPT_PROVIDER)
+				const linked = providerIndex >= 0 && (providers[providerIndex].accounts ?? []).some((account) => account.ref === CHATGPT_REF)
+				if (status.status === 'signedIn' && !linked) {
+					await operations.ensureChatGptProvider({ index: providerIndex >= 0 ? providerIndex : providers.length, label: email ?? status.displayLabel ?? t('chatgptAccount') })
 					await controller.load()
 				}
 			}

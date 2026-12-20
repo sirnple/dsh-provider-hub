@@ -27,6 +27,7 @@ const probeCalls = []
 let probeAnswer = { supported: true, ok: true }
 let gptStarts = 0
 let gptDialogPollAnswer = { ok: true, status: 'pending' }
+let gptCardPollAnswer = { ok: true, status: 'pending' }
 globalThis.fetch = async (url, init) => {
   const target = String(url)
   probeCalls.push({ url: target, body: init?.body })
@@ -44,7 +45,9 @@ globalThis.fetch = async (url, init) => {
   }
   if (target.endsWith('/provider-accounts-chatgpt/poll')) {
     const deviceCode = JSON.parse(init?.body ?? '{}').deviceCode
-    return answer(deviceCode === 'opaque-chatgpt-device-2' ? gptDialogPollAnswer : { ok: true, status: 'pending' })
+    return answer(deviceCode === 'opaque-chatgpt-device-2'
+      ? gptDialogPollAnswer
+      : deviceCode === 'opaque-chatgpt-device-1' ? gptCardPollAnswer : { ok: true, status: 'pending' })
   }
   if (target.endsWith('/provider-accounts-chatgpt/probe')) return answer({ ok: true, probe: { ok: true, stage: 'ok', model: 'gpt-5.3-codex', models: 1, sample: 'pong' } })
   if (target.endsWith('/provider-accounts-usage')) {
@@ -344,6 +347,7 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   check(cardText.includes('ChatGPT subscription OAuth') && cardText.includes('No API key'), 'the ChatGPT card explains subscription OAuth without an API key', cardText.slice(0, 240))
   check(cardText.includes('Not signed in') && !cardText.includes('API credits are used'), 'the ChatGPT card uses its own signed-out explanation', cardText.slice(0, 240))
   check(card?.querySelector('.pa-switcher') === null, 'single-account ChatGPT hides the account switcher')
+  check(![...card.querySelectorAll('button')].some((node) => (node.textContent ?? '').trim() === 'Add account'), 'the populated native OAuth card offers no API-key Add account button')
   const gptMeters = [...(card?.querySelectorAll('[role="progressbar"]') ?? [])]
   check(gptMeters.length === 2 && gptMeters.every((meter) => meter.getAttribute('aria-valuenow') === '0'), 'ChatGPT shows its 5-hour and weekly zero-percent meters rather than an empty quota area', gptMeters.map((meter) => meter.getAttribute('aria-label') + '=' + meter.getAttribute('aria-valuenow')).join(','))
   const gptMeterTitles = gptMeters.map((meter) => meter.parentElement?.getAttribute('title') ?? '')
@@ -358,11 +362,13 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   const link = card.querySelector('a[href="https://auth.openai.com/codex/device"]')
   check(link !== null, 'the ChatGPT verification link points to OpenAI')
   probeCalls.length = 0
+  gptCardPollAnswer = { ok: true, status: 'ok', tokens: { email: 'subscription@example.test', userId: 'user-subscription' } }
   const test = [...card.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Test')
   await click(test, 'ChatGPT test')
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
   check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/probe')), 'the ChatGPT test uses its own probe route')
   check((card.textContent ?? '').includes('Works: gpt-5.3-codex'), 'the ChatGPT probe result is shown', card.textContent?.slice(0, 300))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2150)) })
 }
 
 // 4. add-provider dialog lists catalog presets
@@ -402,6 +408,32 @@ await act(async () => { window.document.dispatchEvent(new window.KeyboardEvent('
 await click(byText('Delete provider'), 'Delete provider')
 check(text().toLowerCase().includes('delete'), 'delete provider confirmation renders')
 await act(async () => { window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+
+// 6. an empty native OAuth provider adds its account through OAuth, never an API key.
+{
+  const cards = [...container.querySelectorAll('.pa-card')]
+  const nativeCards = cards.filter((card) => card.querySelector('.pa-chip[title="grok-build"], .pa-chip[title="chatgpt"]') !== null)
+  check(nativeCards.length >= 3 && nativeCards.every((card) => ![...card.querySelectorAll('button')].some((node) => (node.textContent ?? '').trim() === 'Add account')), 'populated native OAuth cards never expose the API-key account dialog', String(nativeCards.length))
+  const fixtureCard = cards[2]
+  check((fixtureCard.textContent ?? '').includes('CHATGPT_OAUTH'), 'locate the native ChatGPT card with its OAuth account')
+  const deleteAccount = [...fixtureCard.querySelectorAll('.pa-account button')].find((node) => (node.textContent ?? '').trim() === 'Delete')
+  await click(deleteAccount, 'delete native OAuth account')
+  const confirmDialog = container.querySelector('[role="dialog"]')
+  const confirmDelete = [...(confirmDialog?.querySelectorAll('button') ?? [])].find((node) => (node.textContent ?? '').trim() === 'Delete account')
+  calls.length = 0
+  await click(confirmDelete, 'confirm native account deletion')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+  check(state.own.providers[2].id === 'chatgpt' && state.own.providers[2].accounts.length === 0, 'the native provider remains with no account after deletion', JSON.stringify(state.own.providers[2]))
+  const emptyCard = [...container.querySelectorAll('.pa-card')][2]
+  const oauthAdd = [...emptyCard.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Sign in with OAuth')
+  check(oauthAdd !== undefined && emptyCard.querySelector('.pa-account') === null, 'the empty native card offers OAuth sign-in instead of API-key account creation')
+  probeCalls.length = 0
+  const startsBefore = gptStarts
+  await click(oauthAdd, 'add empty native account through OAuth')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+  check(gptStarts === startsBefore + 1 && probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/start')), 'the empty-card control starts the ChatGPT OAuth device flow')
+  check(container.querySelector('[role="dialog"]') === null, 'no API-key account dialog opens for the OAuth provider')
+}
 
 console.log('\nfinal text sample:', text().slice(0, 400).replace(/\s+/g, ' '))
 
