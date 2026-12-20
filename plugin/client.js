@@ -351,8 +351,11 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pu-metricIcon svg{display:block;width:14px;height:14px}
 .pu-metricValue{color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12);font-weight:500;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pu-metric[data-major] .pu-metricValue{font-weight:600}
+.pu-metricNumber{font-weight:inherit}
+.pu-metricUnit{font-weight:500}
 .pu-metric[data-major] .pu-metricIcon{color:var(--dsw-alias-label-secondary)}
 .pu-metric[data-zero] .pu-metricValue{color:var(--dsw-alias-label-tertiary);font-weight:400}
+.pu-metric[data-zero] .pu-metricUnit{font-weight:400}
 .pu-metric[data-major][data-zero] .pu-metricIcon{color:var(--dsw-alias-label-tertiary)}
 .pu-spark{display:block;flex:none;align-self:center;width:40px;height:16px;margin-left:auto}
 .pu-sparkBar{fill:var(--dsw-alias-state-business-primary)}
@@ -1566,6 +1569,12 @@ select.pa-input{cursor:pointer;max-width:240px}
 			if (value < 10_000) return formatCount(value)
 			tokenFormatter ??= new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 			return tokenFormatter.format(value)
+		}
+
+		/** Keep compact units out of the major-total weight so every 万/K/M glyph matches. */
+		function splitMetricUnit(value) {
+			const match = /^([\d.,\s]*)(.*)$/u.exec(value)
+			return { number: match[1], unit: match[2] }
 		}
 
 		/** A local date and time for a tooltip; empty when the value is not a timestamp. */
@@ -3916,18 +3925,23 @@ function providerIdentity(id, name) {
 			const outputText = formatTokens(outputToday)
 			const requestsText = formatCount(account.requests)
 			const failuresText = formatCount(account.failures)
-			const metric = (kind, value, label, zero, major) => h('span', {
-				key: kind,
-				className: 'pu-metric',
-				'data-kind': kind,
-				'data-major': major ? '' : undefined,
-				'data-zero': zero ? '' : undefined,
-				role: 'img',
-				'aria-label': label,
-				title: label,
-			},
-			h('span', { className: 'pu-metricIcon' }, h(MetricGlyph, { kind })),
-			h('span', { className: 'pu-metricValue' }, value))
+			const metric = (kind, value, label, zero, major) => {
+				const parts = splitMetricUnit(value)
+				return h('span', {
+					key: kind,
+					className: 'pu-metric',
+					'data-kind': kind,
+					'data-major': major ? '' : undefined,
+					'data-zero': zero ? '' : undefined,
+					role: 'img',
+					'aria-label': label,
+					title: label,
+				},
+				h('span', { className: 'pu-metricIcon' }, h(MetricGlyph, { kind })),
+				h('span', { className: 'pu-metricValue' },
+					h('span', { className: 'pu-metricNumber' }, parts.number),
+					parts.unit === '' ? null : h('span', { className: 'pu-metricUnit' }, parts.unit)))
+			}
 			return h('li', { className: 'pu-row', 'data-collapsed': collapsed ? '' : undefined },
 				h('div', { className: 'pu-rowHead' },
 					h('button', {

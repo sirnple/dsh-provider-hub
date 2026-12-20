@@ -126,7 +126,10 @@ Each account row is:
   viewBox so its optical center lines up with the database cylinder. Numeric values are 12px
   tabular type; the two totals
   (tokens, requests) are semibold, supporting numbers are medium, and zero-valued metrics recede
-  to tertiary regular weight. There are no visible caption words. Every metric instead carries a
+  to tertiary regular weight. Compact suffixes (`万`, `K`, `M`) sit in their own
+  `.pu-metricUnit` span with medium weight (regular for zero), so the total's semibold applies to
+  the number and every unit glyph keeps the same weight across the row. There are no visible
+  caption words. Every metric instead carries a
   complete localized `aria-label`/`title` (`Total tokens today: …`, `Input tokens today: …`,
   `Output tokens today: …`, `Requests today: …`, `Failures today: …`) and the group title keeps
   the full localized summary. The database and paper-plane path data are copied from this Harness
