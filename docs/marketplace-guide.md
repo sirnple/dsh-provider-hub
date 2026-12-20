@@ -80,7 +80,7 @@
 
 卡片摘要不在本仓库的 `plugin/package.json` 里，也不读取 npm README 的第一段；它来自第三方的 `data/plugins/sirnple__dsh-provider-hub--plugin.yml`。需要维护者向 `awesome-dsh-plugin/awesome-dsh-plugin` 提一个只改该 YAML 的 PR（或请目录维护者更新）。不要运行生成器手改根 README，也不要把新键加到旧的 `data/screenshots.json`。
 
-建议替换成下面这份完整条目。分类、仓库地址、图标位置和发行包地址保持原值；摘要改成当前真实功能，英文以英文句号结尾，中文以句号结尾，均为单行。不要写入注释。
+已向 `awesome-dsh-plugin/awesome-dsh-plugin` 提交 [PR #25023](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25023)，只修改下面这个 YAML 的 `description.en` 与 `description.zh`；其余字段保持原值。摘要对应插件当前真实功能，英文以英文句号结尾，中文以句号结尾，均为单行。如果以后需要再次更新，沿用以下格式，不要写入注释。
 
 ```yaml
 url: https://github.com/sirnple/dsh-provider-hub/tree/main/plugin
@@ -89,8 +89,8 @@ category: model
 icon: https://raw.githubusercontent.com/sirnple/dsh-provider-hub/main/assets/icon-180.png
 tarball: https://github.com/sirnple/dsh-provider-hub/releases/latest/download/dsh-provider-hub.tgz
 description:
-  en: 'Model provider and account hub for DeepSeek Harness: manage API-key providers and native ChatGPT or Grok Build subscription accounts, inspect per-account usage and quotas, switch accounts automatically on quota or credential failures, and tune automatic compaction thresholds.'
-  zh: 'DeepSeek Harness 的模型提供商与账号中心：统一管理目录与自定义端点、API Key 账号及原生 ChatGPT、Grok Build 订阅，分账号查看配额和今日用量，额度或凭据失败时自动换号，并可调整自动压缩阈值。'
+  en: 'Manage multiple model providers and accounts in DeepSeek Harness: keep several API keys with automatic failover, sign in with ChatGPT or Grok Build subscriptions, inspect per-account quotas, balances and daily usage, and tune automatic compaction thresholds.'
+  zh: '统一管理多个模型提供商与账号：保存多把 API Key 并自动换号，支持 ChatGPT、Grok Build 订阅登录，分账号查看配额、余额和今日用量，并可调整自动压缩阈值。'
 ```
 
 如果只想先改卡片摘要而不改其它字段，保留原 YAML 的 `icon`、`tarball` 等行，只替换两个 `description` 值也可以。截图无需提交到该仓库，因为本仓库已有 `plugin/screenshots.json`。
