@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Providers & Accounts",
-    "description": "Onboard third-party model providers, hold several API-key accounts for one provider, switch the account a request uses, fail over automatically when a quota runs out, and watch per-account usage, quota and balance."
+    "description": "Onboard third-party model providers, manage multiple API-key accounts, failover, usage quotas and balances, and configure automatic compaction thresholds by window percentage, fixed token budget or per-model overrides."
   }
 }

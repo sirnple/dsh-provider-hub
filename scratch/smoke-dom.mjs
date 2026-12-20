@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
+import { mockDshPrimitives } from './dsh-primitives-mock.mjs'
 
 const CLIENT = 'C:\\Users\\Administrator\\repos\\dsh-provider-hub\\plugin\\client.js'
 const NS = 'provider-accounts'
@@ -190,6 +191,7 @@ const ctx = {
 }
 const plugin = definition.factory((name) => {
   if (name === 'react') return React
+  if (name === '@deepseek-ai/dsh-client-ui-primitives') return mockDshPrimitives(React)
   throw new Error(`unexpected module: ${name}`)
 })
 plugin.apply(ctx)
@@ -206,7 +208,7 @@ await flush(14)
 
 const text = () => container.textContent ?? ''
 const byText = (label, selector = 'button') => [...container.querySelectorAll(selector)].find((element) => (element.textContent ?? '').trim() === label)
-const cardById = (id) => [...container.querySelectorAll('.pa-card')].find((card) => card.querySelector(`.pa-chip[title="${id}"]`) !== null)
+const cardById = (id) => [...container.querySelectorAll('.pa-card')].find((card) => card.querySelector(`.pa-chip[data-provider-id="${id}"]`) !== null)
 const click = async (element, label) => {
   check(element !== undefined, `found control ${label}`)
   if (element === undefined) return
@@ -223,7 +225,20 @@ const input = (element, value) => {
 check(text().includes('OpenCode Go'), 'provider card renders')
 check(text().includes('Main account'), 'account rows render')
 check(text().includes('Work account'), 'second account renders')
-check([...container.querySelectorAll('.pa-card .pa-chip[title]')].map((chip) => chip.getAttribute('title')).join(',') === 'chatgpt,grok-build,opencode-go', 'provider cards are sorted alphabetically by display name', [...container.querySelectorAll('.pa-card .pa-chip[title]')].map((chip) => chip.getAttribute('title')).join(','))
+check([...container.querySelectorAll('.pa-card .pa-chip[data-provider-id]')].map((chip) => chip.getAttribute('data-provider-id')).join(',') === 'chatgpt,grok-build,opencode-go' && [...container.querySelectorAll('.pa-card .pa-chip[title]')].length === 0, 'provider cards are sorted alphabetically by display name without native browser titles', [...container.querySelectorAll('.pa-card .pa-chip[data-provider-id]')].map((chip) => chip.getAttribute('data-provider-id')).join(','))
+{
+  const localDateTime = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(Date.parse(iso))
+  const providerHeads = [...container.querySelectorAll('.pa-card > .pa-cardHead')]
+  const accountRows = [...container.querySelectorAll('.pa-account')]
+  check(providerHeads.length === 3 && accountRows.length === 4 && [...providerHeads, ...accountRows].every((node) => node.getAttribute('data-dsh') === 'HoverCard' && node.getAttribute('data-dsh-hovercard-side') === 'end' && node.getAttribute('data-dsh-hovercard-gap') === '16' && node.getAttribute('data-dsh-hovercard-surface') === 'theme'), 'every provider header and account row anchors one right-side theme HoverCard with the official 16px gap', [...providerHeads, ...accountRows].map((node) => `${node.className}:${node.getAttribute('data-dsh-hovercard-gap')}`).join(' | '))
+  check(container.querySelectorAll('.pa-card [data-dsh-tooltip], .pa-card [title]').length === 0 && container.querySelectorAll('.pa-dot[data-dsh-tooltip], .pa-ref[data-dsh-tooltip], .pa-switchBtn[data-dsh-tooltip]').length === 0, 'provider and account cards, status dots, credential references and account switch chips use no Tooltip and no native title')
+  const providerCard = globalThis.__dshHoverCards.findLast((card) => card.title === 'OpenCode Go' && card.caption === 'opencode-go')
+  check(providerCard?.tone === 'ok' && providerCard?.status === 'Account configured' && providerCard?.side === 'end' && providerCard?.gap === 16 && providerCard?.surface === 'theme' && providerCard?.openDelayMs === 300 && providerCard?.description.includes('add or sign in an account') && providerCard.rows.map(([label, value]) => `${label}=${value}`).join('|') === 'Provider type=Catalog provider|Accounts=2|Active account=Main account|Credential reference name=OPENCODE_GO_MAIN_API_KEY', 'the provider rich card summarizes type, account count, active account, credential reference and where its actions live', JSON.stringify(providerCard))
+  const accountCard = globalThis.__dshHoverCards.findLast((card) => card.title === 'Main account' && card.caption === 'OpenCode Go · opencode-go')
+  check(accountCard?.tone === 'ok' && accountCard?.status === 'Account configured' && accountCard?.description.includes('sign in, switch, test, edit or remove') && accountCard?.side === 'end' && accountCard?.gap === 16 && accountCard?.surface === 'theme' && accountCard?.rows.some(([label, value]) => label === 'Credential reference name' && value === 'OPENCODE_GO_MAIN_API_KEY') && accountCard?.rows.some(([label, value]) => label === '5-hour' && value.includes('4%')) && accountCard?.rows.some(([label, value]) => label === 'Requests' && value === '12'), 'the account rich card carries account identity, provider, credential reference, sign-in state, quota rows and usage totals', JSON.stringify(accountCard))
+  const nativeAccount = globalThis.__dshHoverCards.findLast((card) => card.title === 'ChatGPT account' && card.caption === 'ChatGPT · chatgpt')
+  check(nativeAccount?.status === 'Signed in' && nativeAccount?.tone === 'ok' && nativeAccount?.rows.some(([label, value]) => label === 'Credential reference name' && value === 'CHATGPT_OAUTH') && nativeAccount?.rows.some(([label, value]) => label === 'Weekly' && value.includes(localDateTime('2026-12-27T10:52:53.000Z'))) && nativeAccount?.description.includes('sign in, switch, test, edit or remove'), 'native OAuth accounts show signed-in status, token reference and reset details in the same card design', JSON.stringify(nativeAccount))
+}
 check(container.querySelectorAll('button').length > 4, 'page has interactive controls', String(container.querySelectorAll('button').length))
 
 // 1. activate the second account -> llm-pi-ai apiKeyEnv rewrite
@@ -355,10 +370,15 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   check([...card.querySelectorAll('button')].some((node) => (node.textContent ?? '').trim() === 'Add account'), 'the populated native OAuth card offers Add account')
   const gptMeters = [...(card?.querySelectorAll('[role="progressbar"]') ?? [])]
   check(gptMeters.length === 2 && gptMeters.every((meter) => meter.getAttribute('aria-valuenow') === '0'), 'ChatGPT shows its 5-hour and weekly zero-percent meters rather than an empty quota area', gptMeters.map((meter) => meter.getAttribute('aria-label') + '=' + meter.getAttribute('aria-valuenow')).join(','))
-  const gptMeterTitles = gptMeters.map((meter) => meter.parentElement?.getAttribute('title') ?? '')
+  const gptRows = gptMeters.map((meter) => meter.closest('.pa-account'))
+  const gptMeterTitles = gptRows.map((row) => {
+    const title = row?.getAttribute('data-dsh-hovercard')
+    const usageCard = globalThis.__dshHoverCards.findLast((entry) => entry.title === title && entry.caption?.startsWith('ChatGPT') && entry.rows.some(([label]) => label === '5-hour' || label === 'Weekly'))
+    return usageCard?.rows.map(([label, value]) => `${label} · ${value}`).join(' | ') ?? ''
+  })
   const localDateTime = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(Date.parse(iso))
   check(gptMeterTitles[0].includes(localDateTime('2026-12-20T15:52:53.000Z')) && gptMeterTitles[1].includes(localDateTime('2026-12-27T10:52:53.000Z')), 'each ChatGPT reset time is shown in local time', gptMeterTitles.join(' | '))
-  check(!gptMeterTitles.some((title) => /2026-12-\d\wT\d\d:\d\d:\d\d\.\d{3}Z/.test(title)), 'quota tooltips contain no raw UTC ISO timestamps', gptMeterTitles.join(' | '))
+  check(gptMeters.every((meter) => meter.parentElement?.getAttribute('title') === null) && gptRows.every((row) => row?.getAttribute('data-dsh') === 'HoverCard' && row?.getAttribute('data-dsh-hovercard-gap') === '16') && !gptMeterTitles.some((title) => /2026-12-\d\wT\d\d:\d\d:\d\d\.\d{3}Z/.test(title)), 'account-level official HoverCards carry quota reset rows without native titles or raw UTC ISO timestamps', gptMeterTitles.join(' | '))
   probeCalls.length = 0
   await click([...card.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Add account'), 'ChatGPT add OAuth account')
   let dialog = container.querySelector('[role="dialog"]')
@@ -437,7 +457,7 @@ await act(async () => { window.document.dispatchEvent(new window.KeyboardEvent('
 
 // 6. Grok Build uses the same multi-account OAuth dialog and stores its own ref.
 {
-  const grokCard = [...container.querySelectorAll('.pa-card')].find((card) => card.querySelector('.pa-chip[title="grok-build"]') !== null)
+  const grokCard = [...container.querySelectorAll('.pa-card')].find((card) => card.querySelector('.pa-chip[data-provider-id="grok-build"]') !== null)
   await click([...grokCard.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Add account'), 'Grok Build add OAuth account')
   const dialog = container.querySelector('[role="dialog"]')
   check(dialog !== null && (dialog.textContent ?? '').includes('official OAuth device sign-in') && dialog.querySelector('input[type="password"]') === null, 'Grok Build Add account opens OAuth sign-in without an API-key field')
@@ -447,7 +467,7 @@ await act(async () => { window.document.dispatchEvent(new window.KeyboardEvent('
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
   const grokProvider = state.own.providers.find((provider) => provider.id === 'grok-build')
   check(grokProvider.accounts.length === 2 && grokProvider.accounts[1].ref === 'GROK_BUILD_OAUTH_2' && grokProvider.accounts[1].label === 'grok-second@example.test', 'Grok OAuth authorization adds a separate account and verified-email label', JSON.stringify(grokProvider.accounts))
-  const refreshedGrok = [...container.querySelectorAll('.pa-card')].find((card) => card.querySelector('.pa-chip[title="grok-build"]') !== null)
+  const refreshedGrok = [...container.querySelectorAll('.pa-card')].find((card) => card.querySelector('.pa-chip[data-provider-id="grok-build"]') !== null)
   check(refreshedGrok.querySelectorAll('li.pa-account').length === 2 && refreshedGrok.querySelector('.pa-switcher') !== null, 'both Grok OAuth accounts render with a switcher')
 }
 

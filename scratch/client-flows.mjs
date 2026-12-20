@@ -4,6 +4,7 @@
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
+import { mockDshPrimitives } from './dsh-primitives-mock.mjs'
 
 const CLIENT = 'C:\\Users\\Administrator\\repos\\dsh-provider-hub\\plugin\\client.js'
 const NS = 'provider-accounts'
@@ -135,6 +136,7 @@ const ctx = {
 }
 const plugin = definition.factory((name) => {
 	if (name === 'react') return React
+	if (name === '@deepseek-ai/dsh-client-ui-primitives') return mockDshPrimitives(React)
 	return require(name)
 })
 plugin.apply(ctx)
@@ -234,7 +236,7 @@ check(customEntry?.catalog === false && customEntry?.models?.[0]?.input?.join(',
 // ---------------------------------------------------------------- account edit / delete
 const rowByLabel = (label) => [...window.document.querySelectorAll('li.pa-account')].find((element) => (element.textContent ?? '').includes(label))
 const rowButton = (label, text) => [...rowByLabel(label).querySelectorAll('button')].find((element) => (element.textContent ?? '').trim() === text)
-const cardByProviderId = (id) => [...window.document.querySelectorAll('.pa-card')].find((card) => card.querySelector(`.pa-chip[title="${id}"]`) !== null)
+const cardByProviderId = (id) => [...window.document.querySelectorAll('.pa-card')].find((card) => card.querySelector(`.pa-chip[data-provider-id="${id}"]`) !== null)
 
 calls.length = 0
 await click([...cardByProviderId('legacy-x').querySelectorAll('button')].find((element) => (element.textContent ?? '').trim() === 'Add account'), 'Add account (legacy-x provider)')

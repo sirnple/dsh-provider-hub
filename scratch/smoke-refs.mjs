@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
+import { mockDshPrimitives } from './dsh-primitives-mock.mjs'
 
 const CLIENT = 'C:\\Users\\Administrator\\repos\\dsh-provider-hub\\plugin\\client.js'
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1:55099/' })
@@ -81,7 +82,7 @@ const ctx = {
   },
   remote,
 }
-definition.factory((name) => { if (name === 'react') return React; throw new Error(name) }).apply(ctx)
+definition.factory((name) => { if (name === 'react') return React; if (name === '@deepseek-ai/dsh-client-ui-primitives') return mockDshPrimitives(React); throw new Error(name) }).apply(ctx)
 const props = registered.declaration.inject()
 const container = window.document.getElementById('root')
 const root = ReactDOMClient.createRoot(container)

@@ -20,6 +20,13 @@ window.__ModuleLoader__.load({
 	factory(require) {
 		const React = require('react')
 		const h = React.createElement
+		// Shared DSH controls: these bring the host's own geometry, focus, hover
+		// and theme behavior instead of a plugin-local approximation.
+		const {
+			Button: DshButton, Input: DshInput, Menu: DshMenu, SegmentedControl: DshSegmentedControl,
+			HoverCard: DshHoverCard, HoverCardGroup: DshHoverCardGroup, Tooltip: DshTooltip,
+			IconChevronDownOutlineRegular: DshChevronDown,
+		} = require('@deepseek-ai/dsh-client-ui-primitives')
 
 		/**
 		 * react-dom is offered by the page's static module registry so a dialog
@@ -39,6 +46,17 @@ window.__ModuleLoader__.load({
 
 		/** Settings namespace owned by this bundle's Host half (the profile entry id). */
 		const NS = 'provider-accounts'
+		const COMPACTION_DEFAULTS = Object.freeze({
+			mode: 'percent', thresholdPercent: 80, thresholdTokens: 200000, modelOverrides: Object.freeze([]),
+		})
+		const MAX_MODEL_OVERRIDES = 64
+		/** Native default reserve before output; percentage mode inherits this headroom. */
+		const COMPACTION_HEADROOM_TOKENS = 65536
+		/** Neutral policy hook proposed to dsh-context, plus the legacy key used by the local compatibility patch. */
+		const COMPACTION_DISPLAY_HOOKS = Object.freeze([
+			Symbol.for('dsh-context.compaction-policy'),
+			Symbol.for('dsh-provider-hub.compaction.display'),
+		])
 		/** Locale dictionary namespace owned by this plugin. */
 		const LOCALE_NS = 'provider-accounts'
 		/** Settings namespace holding the pi-ai route table. */
@@ -147,6 +165,7 @@ window.__ModuleLoader__.load({
 		const TEST_URL = '/api/provider-accounts-test'
 		const GROK_URL = '/api/provider-accounts-grok'
 		const CHATGPT_URL = '/api/provider-accounts-chatgpt'
+		const MODEL_LIMITS_URL = '/api/provider-accounts-model-limits'
 		/** Provider id the plugin's own adapter serves. */
 		const GROK_PROVIDER = 'grok-build'
 		/** Credential reference holding the OAuth bundle. */
@@ -303,7 +322,53 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pa-modelMeta{flex:none;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}
 .pa-emptyCard{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:.5px dashed var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-lg)}
 .pa-cardTitle{margin:0;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:20px}
-.pa-failoverCard{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
+		.pa-failoverCard{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
+		.pa-compactionCard{display:flex;flex-direction:column;gap:12px;padding:12px 14px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
+		.pa-compactionModeField{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+		.pa-compactionPercent{display:flex;align-items:center;gap:12px}
+		.pa-compactionPercent input{flex:1;min-width:0;accent-color:var(--dsw-alias-state-business-primary)}
+		.pa-compactionPercent output{min-width:46px;text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
+		.pa-compactionTokenField{max-width:280px}
+		.pa-compactionNumberInput{display:flex;width:100%;min-width:0}
+		.pa-compactionNumberInput:has(input[aria-invalid=true]){border-color:var(--dsw-alias-state-error-primary)}
+		.pa-compactionModelAnchor{display:flex;width:100%;min-width:0}
+		.pa-modelTrigger{display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;max-width:100%;height:34px;padding:0 12px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);background-color:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:1.5;text-align:left;cursor:pointer}
+		.pa-modelTrigger:focus-visible{outline:none;border-color:var(--dsw-alias-state-business-primary)}
+		.pa-modelTrigger:disabled{color:var(--dsw-alias-label-tertiary);cursor:default}
+		@media(hover:hover){.pa-modelTrigger:hover:not(:disabled){background-color:var(--dsw-alias-interactive-bg-hover)}}
+		.pa-modelTrigger[data-placeholder=true] .pa-modelTriggerValue{color:var(--dsw-alias-label-tertiary)}
+		.pa-modelTriggerValue{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+		.pa-modelTriggerChevron{flex:none;color:var(--dsw-alias-label-caption);transition:transform 120ms ease}
+		.pa-modelTrigger[aria-expanded=true] .pa-modelTriggerChevron{transform:rotate(180deg)}
+		.pa-modelTrigger[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary)}
+		.pa-compactionOverrides{display:flex;flex-direction:column;gap:12px;padding:14px 16px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-module-platform)}
+		.pa-compactionOverrideHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+		.pa-compactionRows{display:flex;flex-direction:column;gap:12px}
+		.pa-compactionRow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(120px,.75fr) auto;gap:10px;align-items:end;padding:8px 8px 8px 12px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-lg)}
+		.pa-compactionRow .pa-field{min-width:0}
+		.pa-compactionRowError{grid-column:1/-1;margin:0}
+		.pa-compactionCapacity{grid-column:1/-1;margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
+		.pa-compactionWarning{color:var(--dsw-alias-state-warn-primary)}
+		.ph-details{display:flex;flex-direction:column;gap:6px;min-width:0;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;text-align:left;white-space:normal}
+		.ph-title{font-weight:600;overflow-wrap:anywhere}
+		.ph-caption{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+		.ph-status{display:flex;align-items:flex-start;gap:6px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
+		.ph-statusText{min-width:0;overflow-wrap:anywhere;white-space:pre-line;text-wrap:balance}
+		.ph-dot{flex:none;width:6px;height:6px;margin-top:6px;border-radius:50%;background:var(--dsw-alias-label-tertiary)}
+		.ph-status[data-tone='ok'] .ph-dot{background:var(--dsw-alias-state-success-primary)}
+		.ph-status[data-tone='ok']{color:var(--dsw-alias-state-success-primary)}
+		.ph-status[data-tone='warn'] .ph-dot{background:var(--dsw-alias-state-warn-primary)}
+		.ph-status[data-tone='error'] .ph-dot{background:var(--dsw-alias-state-error-primary)}
+		.ph-status[data-tone='error']{color:var(--dsw-alias-state-error-primary)}
+		.ph-description{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;overflow-wrap:anywhere;white-space:pre-line;text-wrap:pretty}
+		.ph-rows{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:4px 12px;margin:4px 0 0;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:18px}
+		.ph-rows dt{min-width:0;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+		.ph-rows dd{min-width:0;margin:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+		.ph-rowLine{display:block;white-space:nowrap}
+		.pa-compactionErrors{display:flex;flex-direction:column;gap:4px}
+		.pa-compactionFooter{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+		.pa-compactionMuted{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;margin:0}
+		@media(max-width:640px){.pa-compactionRow{grid-template-columns:1fr}.pa-compactionTokenField,.pa-compactionModeField{max-width:none}}
 .pa-switchRow{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .pa-switch{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;height:20px;padding:2px;border:0;border-radius:999px;background:var(--dsw-alias-border-l3);cursor:pointer}
 .pa-switch[aria-checked=true]{background:var(--dsw-alias-brand-primary)}
@@ -328,7 +393,8 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pu-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0;min-height:24px;padding:0 6px 2px}
 .pu-meta{display:inline-flex;align-items:center;gap:4px;margin:0;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px}
 .pu-meta svg{display:block;flex:none;width:12px;height:12px}
-.pu-actions{display:flex;align-items:center;gap:4px;min-width:0;margin-left:auto}
+		.pu-actions{display:flex;align-items:center;gap:4px;min-width:0;margin-left:auto}
+		.pu-actions>span:last-of-type{display:flex;flex:none;min-width:0}
 .pu-status{display:inline-flex;align-items:center;flex:none}
 .pu-refresh{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .pu-refresh:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
@@ -346,11 +412,6 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pu-statusIcon:hover[data-tone='info']{color:var(--dsw-alias-label-secondary)}
 .pu-statusIcon:hover{opacity:.82}
 .pu-statusIcon:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
-.pu-tooltip{position:fixed;z-index:1100;box-sizing:border-box;width:max-content;max-width:min(264px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:4px 8px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-tooltip-bg);color:var(--dsw-alias-tooltip-label);font-size:13px;line-height:20px;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;animation:pu-tooltip-in 150ms var(--ds-ease-in-out)}
-.pu-tooltip[data-side='left']{transform:translate(-100%,-50%)}
-.pu-tooltip[data-side='top']{transform:translate(-50%,-100%)}
-.pu-tooltip[data-side='bottom']{transform:translate(-50%,0)}
-@keyframes pu-tooltip-in{from{opacity:0}}
 .pu-list{display:flex;flex-direction:column;gap:4px;min-width:0}
 .pu-block{display:flex;flex-direction:column;min-width:0;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform)}
 .pu-blockHead{display:flex;align-items:center;gap:8px;min-width:0;min-height:36px;padding:0 6px}
@@ -371,8 +432,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pu-blockName{flex:0 1 auto;min-width:0;overflow:hidden;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);font-weight:600;line-height:20px;text-overflow:ellipsis;white-space:nowrap}
 .pu-blockHead > .pu-statusIcon{flex:none;margin-left:auto}
 .pu-rows{display:flex;flex-direction:column;gap:0;min-width:0;margin:0;padding:0 8px 6px 6px;list-style:none}
+.pu-rows>span{margin-left:-12px;margin-right:-8px}
 .pu-row{display:flex;flex-direction:column;gap:3px;min-width:0;padding:4px 0 6px}
-.pu-row + .pu-row{padding-top:8px;border-top:.5px solid var(--dsw-alias-border-l1)}
+.pu-rows>span + span>.pu-row{padding-top:8px;border-top:.5px solid var(--dsw-alias-border-l1)}
 .pu-rowHead{display:flex;align-items:center;gap:6px;min-width:0;min-height:20px}
 .pu-rowToggle{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;max-width:100%;padding:0;border:0;border-radius:var(--dsw-radius-xs);background:0 0;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .pu-rowChevron{margin-left:1px}
@@ -380,20 +442,20 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pu-accountIcon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;margin-right:2px;color:var(--dsw-alias-label-tertiary)}
 .pu-accountIcon svg{display:block;width:16px;height:16px}
 .pu-rowLabel{flex:0 1 auto;min-width:0;overflow:hidden;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);text-overflow:ellipsis;white-space:nowrap}
-.pu-rowStatus{display:inline-flex;align-items:center;gap:6px;flex:none;min-width:0;margin-left:auto}
+		.pu-rowStatus{display:inline-flex;align-items:center;gap:6px;flex:none;min-width:0;margin-left:auto}
 .pu-balance{color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12);line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pu-fields{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;min-width:0;margin-left:24px}
 .pu-field{display:inline-flex;align-items:baseline;gap:4px;min-width:0}
 .pu-fieldLabel{flex:none;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px;white-space:nowrap}
 .pu-fieldValue{min-width:0;overflow:hidden;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12);line-height:18px;font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
 .pu-quota{display:flex;align-items:center;gap:8px;min-width:0;margin-left:24px}
-.pu-quotaMeters{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;max-width:196px}
+		.pu-quotaMeters{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;max-width:196px}
 .pu-meter{display:inline-flex;align-items:center;gap:4px;flex:1 1 0;min-width:0}
 .pu-meterTag{display:inline-flex;align-items:center;justify-content:center;flex:none;width:12px;height:12px;color:var(--dsw-alias-label-tertiary)}
 .pu-meterTag svg{display:block;flex:none;width:12px;height:12px}
 .pu-track{display:block;flex:1 1 20px;min-width:16px;height:4px;overflow:hidden;border-radius:999px;background:var(--dsw-alias-border-l2)}
 .pu-fill{display:block;height:100%;border-radius:inherit;transition:width .2s ease}
-.pu-quotaSummary{display:inline-flex;align-items:center;gap:3px;flex:none;margin-left:auto;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px;white-space:nowrap}
+		.pu-quotaSummary{display:inline-flex;align-items:center;gap:3px;flex:none;margin-left:auto;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px;white-space:nowrap}
 .pu-quotaSummary[data-tone='danger']{color:var(--dsw-alias-state-error-primary)}
 .pu-quotaSummaryIcon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:12px;height:12px}
 .pu-quotaSummaryIcon svg{display:block;width:12px;height:12px}
@@ -421,7 +483,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pu-stateText{min-width:0;overflow:hidden;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12);line-height:18px;text-overflow:ellipsis;white-space:nowrap}
 .pu-state > .pu-refresh{margin-left:auto}
 .pu-empty{margin:0;padding:4px 6px;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px}
-@media (prefers-reduced-motion:reduce){.pa-thumb{transition:none}.pu-fill{transition:none}.pu-refresh[data-busy] svg,.pu-tooltip{animation:none}}
+@media (prefers-reduced-motion:reduce){.pa-thumb{transition:none}.pu-fill{transition:none}.pu-refresh[data-busy] svg{animation:none}}
 .pa-grokDetail{display:flex;flex-direction:column;gap:4px;min-width:0;max-width:100%}
 .pa-grokStatus{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
 .pa-accountUsage{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:100%}
@@ -636,6 +698,77 @@ select.pa-input{cursor:pointer;max-width:240px}
 				enabled: value.enabled === true,
 				codes: Array.isArray(value.codes) ? value.codes.filter((code) => typeof code === 'string') : [],
 				maxHops: typeof value.maxHops === 'number' && Number.isFinite(value.maxHops) ? value.maxHops : undefined,
+			}
+		}
+		/** Normalize the own-namespace compaction policy; malformed entries fall back safely. */
+		function normalizeCompaction(raw) {
+			const value = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+			const thresholdPercent = positiveInteger(value.thresholdPercent)
+			const thresholdTokens = positiveInteger(value.thresholdTokens)
+			const modelOverrides = Array.isArray(value.modelOverrides) ? value.modelOverrides : []
+			return {
+				configured: value.configured === true,
+				mode: value.mode === 'tokens' ? 'tokens' : 'percent',
+				thresholdPercent: thresholdPercent !== undefined && thresholdPercent <= 100 ? thresholdPercent : COMPACTION_DEFAULTS.thresholdPercent,
+				thresholdTokens: thresholdTokens ?? COMPACTION_DEFAULTS.thresholdTokens,
+				modelOverrides: modelOverrides
+					.filter((entry) => entry !== null && typeof entry === 'object'
+						&& typeof entry.provider === 'string' && entry.provider.trim().length > 0
+						&& typeof entry.model === 'string' && entry.model.trim().length > 0
+						&& positiveInteger(entry.thresholdTokens) !== undefined)
+					.slice(0, MAX_MODEL_OVERRIDES)
+					.map((entry) => ({ provider: entry.provider.trim(), model: entry.model.trim(), thresholdTokens: positiveInteger(entry.thresholdTokens) })),
+			}
+		}
+		/**
+		 * Resolve the token count displayed by dsh-context's overview from the same
+		 * policy the hub installed on the native engine. Return undefined for an
+		 * unconfigured hub so the third-party plugin keeps its own estimate.
+		 */
+		function estimateCompactionDisplayLine(policy, request) {
+			if (policy?.configured !== true || request === null || typeof request !== 'object') return undefined
+			const contextWindow = request.contextWindow
+			if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) return undefined
+			const rawOutput = request.maxOutputTokens
+			const output = Number.isFinite(rawOutput) && rawOutput > 0 ? Math.min(Math.floor(rawOutput), contextWindow) : 0
+			const capacity = contextWindow - output
+			if (capacity <= 0) return undefined
+			const provider = typeof request.provider === 'string' ? request.provider.trim() : ''
+			const model = typeof request.model === 'string' ? request.model.trim() : ''
+			const override = policy.modelOverrides.find((entry) => entry.provider === provider && entry.model === model)
+			const requested = override !== undefined ? override.thresholdTokens : policy.mode === 'tokens' ? policy.thresholdTokens : undefined
+			if (requested !== undefined) {
+				const threshold = Math.min(requested, capacity)
+				return Object.freeze({ threshold, headroom: capacity - threshold, output, showTrigger: true, explicit: true })
+			}
+			// Native policy: min(floor(window * ratio), window - reservedOutput - headroomTokens).
+			const pressureBudget = capacity - COMPACTION_HEADROOM_TOKENS
+			if (pressureBudget <= 0) return undefined
+			const threshold = Math.floor(Math.min(contextWindow * policy.thresholdPercent / 100, pressureBudget))
+			return Object.freeze({ threshold, headroom: COMPACTION_HEADROOM_TOKENS, output, showTrigger: true, explicit: true })
+		}
+		/** Own the shared read-only estimator and return its publisher plus disposer. */
+		function installCompactionDisplayBridge() {
+			let policy
+			const estimate = (request) => {
+				try {
+					return estimateCompactionDisplayLine(policy, request)
+				} catch {
+					return undefined
+				}
+			}
+			const bridge = Object.freeze({ version: 1, resolve: estimate, estimate })
+			const previous = COMPACTION_DISPLAY_HOOKS.map((hook) => [hook, Object.getOwnPropertyDescriptor(globalThis, hook)])
+			for (const hook of COMPACTION_DISPLAY_HOOKS) Object.defineProperty(globalThis, hook, { value: bridge, configurable: true })
+			return {
+				publish(next) { policy = next },
+				dispose() {
+					for (const [hook, descriptor] of previous) {
+						if (globalThis[hook] !== bridge) continue
+						delete globalThis[hook]
+						if (descriptor !== undefined) Object.defineProperty(globalThis, hook, descriptor)
+					}
+				},
 			}
 		}
 		/** Every distinct credential reference a provider list mentions. */
@@ -902,6 +1035,67 @@ select.pa-input{cursor:pointer;max-width:240px}
 			balanceChip: 'Prepaid balance',
 			usageNoAccounts: 'No account data for this provider.',
 			usageEmptyDescription: 'Usage is counted only for the providers managed on the "Model providers and accounts" page. Requests made before this plugin was installed are not counted.',
+			compactionTitle: 'Automatic compaction thresholds',
+			compactionMode: 'Threshold mode',
+			compactionHint: 'Choose a percentage of the model context window or a fixed input-token budget. A per-model override takes precedence over the global mode; every budget remains bounded by the model input capacity after output reservation.',
+			compactionPercentMode: 'Window percentage',
+			compactionTokensMode: 'Fixed token budget',
+			compactionPercent: 'Trigger ratio',
+			compactionPercentHint: '1–100%, default 80%. Lower values trigger compaction sooner and also reduce the retained history tail.',
+			compactionTokens: 'Global trigger input budget (tokens)',
+			compactionTokensHint: 'Default 200000 tokens. Applies to models without an override. The actual trigger is the smaller of this budget and the routed model input capacity.',
+			compactionErrorPercent: 'The percentage must be an integer from 1 to 100.',
+			compactionErrorTokens: 'The global token budget must be a positive integer.',
+			compactionErrorRowFields: 'Enter both a provider and a model identifier.',
+			compactionErrorRowTokens: 'Each override budget must be a positive integer.',
+			compactionErrorDuplicate: 'Each provider and model pair can appear only once.',
+			compactionErrorMax: 'At most 64 model overrides are allowed.',
+			compactionRowLabel: 'Model override {n}',
+			compactionOverrides: 'Per-model overrides',
+			compactionOverridesHint: 'Exact provider + model matches set an independent fixed token budget. Overrides work in both global modes; unmatched models keep the global rule.',
+			compactionAdd: 'Add model override',
+			compactionEmpty: 'No model overrides. Every model uses the global rule.',
+			compactionModel: 'Model',
+			compactionChooseModel: 'Choose a model',
+			compactionUnavailableModel: '{provider} / {model} (configured; not in current catalog)',
+			compactionCatalogFailed: 'The model catalog is unavailable: {message}',
+			compactionCatalogEmpty: 'No routable models are available to choose from.',
+			compactionSearchModels: 'Search models',
+			compactionSearchClear: 'Clear search',
+			compactionSearchEmpty: 'No matching models',
+			compactionUnavailableGroup: 'Configured model',
+			compactionRowTokens: 'Trigger input budget (tokens)',
+			compactionRemove: 'Delete',
+			compactionSave: 'Save threshold settings',
+			compactionSaving: 'Saving…',
+			compactionReset: 'Restore defaults',
+			compactionSaved: 'Compaction thresholds saved. They apply from the next pressure check.',
+			compactionInvalid: 'Fix the highlighted fields before saving.',
+			compactionUnsaved: 'Unsaved changes',
+			compactionPercentValue: '{n}%',
+			compactionCapacityChecking: 'Checking model limits…',
+			compactionCapacityDetected: 'Detected limits: {window} context window · {output} output reserve · {capacity} usable input.',
+			compactionCapacityClamped: 'Budget {requested} exceeds usable input capacity; the effective trigger is clamped to {effective}.',
+			compactionCapacityUnknown: 'Model limits were not detected: {message}. Saving remains available.',
+			compactionCapacityUnavailable: 'provider metadata unavailable',
+			detailsTokensToday: 'Total tokens',
+			detailsInputToday: 'Input tokens',
+			detailsOutputToday: 'Output tokens',
+			detailsRequestsToday: 'Requests',
+			detailsFailuresToday: 'Failures',
+			accountStatusReady: 'Account configured',
+			accountStatusMissing: 'Account not configured',
+			accountCardSignedIn: 'Signed in',
+			accountCardSignedOut: 'Not signed in',
+			accountCardManage: 'Use the buttons on the provider card to sign in, switch, test, edit or remove this account.',
+			providerStatusNoAccount: 'No active account',
+			providerKindCatalog: 'Catalog provider',
+			providerKindCustom: 'Custom endpoint',
+			providerKindOAuth: 'Built-in OAuth adapter',
+			providerCardAccounts: 'Accounts',
+			providerCardKind: 'Provider type',
+			providerCardActive: 'Active account',
+			providerCardManage: 'Use the buttons on this card to add or sign in an account, test, edit or remove the provider.',
 		}
 		/** Simplified Chinese strings (same keys as {@link en}). */
 		const zh = {
@@ -1137,6 +1331,67 @@ select.pa-input{cursor:pointer;max-width:240px}
 			balanceChip: '预付余额',
 			usageNoAccounts: '该提供商暂无账号数据。',
 			usageEmptyDescription: '用量仅统计「模型提供商与账号」页中管理的提供商。安装本插件之前的请求不会被计入。',
+			compactionTitle: '自动压缩阈值',
+			compactionMode: '阈值模式',
+			compactionHint: '可按模型窗口百分比或固定输入 token 预算触发原生自动压缩。按模型覆盖优先于全局模式；所有预算仍受模型输入容量与输出预留上限约束。',
+			compactionPercentMode: '窗口百分比',
+			compactionTokensMode: '固定 token 预算',
+			compactionPercent: '触发比例',
+			compactionPercentHint: '范围 1–100%，默认 80%。阈值越低，压缩触发越早，同时会相应缩小最近历史的保留尾部。',
+			compactionTokens: '全局触发输入预算（tokens）',
+			compactionTokensHint: '默认 200000 tokens。未配置模型覆盖时使用此预算；实际触发点不会超过目标模型扣除输出预留后的输入容量。',
+			compactionErrorPercent: '百分比必须是 1 至 100 的整数。',
+			compactionErrorTokens: '全局 token 预算必须是正整数。',
+			compactionErrorRowFields: '需要同时填写提供商标识和模型标识。',
+			compactionErrorRowTokens: '每条模型覆盖的触发预算必须是正整数。',
+			compactionErrorDuplicate: '同一组 provider/model 只能配置一次。',
+			compactionErrorMax: '模型覆盖最多允许 64 条。',
+			compactionRowLabel: '模型覆盖 {n}',
+			compactionOverrides: '按模型覆盖',
+			compactionOverridesHint: '按 provider + model 精确匹配，为指定模型设置独立的固定 token 预算。覆盖在两种全局模式下都生效；未匹配模型继续使用全局规则。',
+			compactionAdd: '添加模型覆盖',
+			compactionEmpty: '暂无模型覆盖，所有模型使用全局规则。',
+			compactionModel: '模型',
+			compactionChooseModel: '请选择模型',
+			compactionUnavailableModel: '{provider} / {model}（当前配置，不在可选目录中）',
+			compactionCatalogFailed: '模型目录暂不可用：{message}',
+			compactionCatalogEmpty: '当前没有可选的已路由模型。',
+			compactionSearchModels: '搜索模型',
+			compactionSearchClear: '清除搜索',
+			compactionSearchEmpty: '没有匹配的模型',
+			compactionUnavailableGroup: '当前已配置模型',
+			compactionRowTokens: '触发输入预算（tokens）',
+			compactionRemove: '删除',
+			compactionSave: '保存阈值设置',
+			compactionSaving: '正在保存…',
+			compactionReset: '恢复默认设置',
+			compactionSaved: '自动压缩阈值已保存，下一次压力检查起生效。',
+			compactionInvalid: '请修正标出的输入后再保存。',
+			compactionUnsaved: '有未保存的修改',
+			compactionPercentValue: '{n}%',
+			compactionCapacityChecking: '正在检测模型限制…',
+			compactionCapacityDetected: '检测到模型限制：上下文窗口 {window} · 输出预留 {output} · 可用输入 {capacity}。',
+			compactionCapacityClamped: '预算 {requested} 超过可用输入容量，实际触发阈值会截到 {effective}。',
+			compactionCapacityUnknown: '未能检测到模型限制：{message}。仍可保存设置。',
+			compactionCapacityUnavailable: '提供商元数据不可用',
+			detailsTokensToday: '总 Token 数',
+			detailsInputToday: '输入 Token 数',
+			detailsOutputToday: '输出 Token 数',
+			detailsRequestsToday: '请求数',
+			detailsFailuresToday: '失败次数',
+			accountStatusReady: '账号已配置',
+			accountStatusMissing: '账号未配置',
+			accountCardSignedIn: '已登录',
+			accountCardSignedOut: '未登录',
+			accountCardManage: '登录、切换账号、测试或编辑请使用提供商卡片上的按钮。',
+			providerStatusNoAccount: '尚无可用账号',
+			providerKindCatalog: '目录提供商',
+			providerKindCustom: '自定义端点',
+			providerKindOAuth: '内置 OAuth 适配器',
+			providerCardAccounts: '账号数',
+			providerCardKind: '提供商类型',
+			providerCardActive: '当前账号',
+			providerCardManage: '添加或登录账号、测试、编辑或移除提供商请使用卡片上的按钮。',
 		}
 		//#endregion
 
@@ -1156,6 +1411,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			const settings = ctx.remote.settings
 			const credentials = ctx.remote.credentials
 			const llm = ctx.remote.llm
+			const models = ctx.remote.models
 
 			/** Map one settings mutate response onto the outcomes the page renders. */
 			async function mutate(ns, ops) {
@@ -1203,6 +1459,30 @@ select.pa-input{cursor:pointer;max-width:240px}
 					}
 				}
 				return diagnostics
+			}
+			/** Currently routable models grouped by provider; the compaction editor uses these as its only choices. */
+			async function readModelCatalog() {
+				if (typeof models?.catalog !== 'function') return { groups: [], error: null }
+				try {
+					const response = await models.catalog()
+					if (!response?.ok) return { groups: [], error: response?.error?.message ?? t('compactionCatalogFailed') }
+					const groups = Array.isArray(response.value?.groups) ? response.value.groups : []
+					return {
+						groups: groups
+							.filter((group) => group !== null && typeof group === 'object' && typeof group.id === 'string' && group.id.length > 0)
+							.map((group) => ({
+								id: group.id,
+								name: typeof group.name === 'string' && group.name.length > 0 ? group.name : group.id,
+								models: (Array.isArray(group.models) ? group.models : [])
+									.filter((model) => model !== null && typeof model === 'object' && typeof model.id === 'string' && model.id.length > 0)
+									.map((model) => ({ id: model.id, name: typeof model.name === 'string' && model.name.length > 0 ? model.name : model.id })),
+							}))
+							.filter((group) => group.models.length > 0),
+						error: null,
+					}
+				} catch (error) {
+					return { groups: [], error: messageOf(error) }
+				}
 			}
 			/** Point a provider's pi-ai route at one credential reference, creating the route when it is absent. */
 			async function pointRouteAt(provider, ref) {
@@ -1255,6 +1535,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 						const refs = collectRefs(providers)
 						const storedKeys = refs.length === 0 ? {} : await describeKeys(refs)
 						const diagnostics = await readDiagnostics()
+						const catalog = await readModelCatalog()
 						return {
 							ok: true,
 							writable: described.value.writable === true,
@@ -1263,6 +1544,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 							credentials: storedKeys,
 							diagnostics,
 							failover: normalizeFailover(own.value?.failover),
+							compaction: normalizeCompaction(own.value?.compaction),
+							modelCatalog: catalog.groups,
+							modelCatalogError: catalog.error,
 							revisions: { [NS]: own.revision, [LLM_NS]: llmView?.revision },
 							llmMounted: llmView !== undefined,
 						}
@@ -1523,6 +1807,16 @@ select.pa-input{cursor:pointer;max-width:240px}
 					const written = await mutate(NS, [{ op: 'set', path: ['failover', 'enabled'], value: enabled === true }])
 					return written.kind === 'written' ? { kind: 'ok' } : written
 				}),
+
+				/** Persist the complete validated compaction policy in one revision. */
+				setCompaction: guarded(async (draft) => {
+					const value = normalizeCompaction(draft)
+					if (value.mode !== draft?.mode || value.thresholdPercent !== draft.thresholdPercent
+						|| value.thresholdTokens !== draft.thresholdTokens
+						|| value.modelOverrides.length !== draft.modelOverrides?.length) return invalid('compactionInvalid')
+					const written = await mutate(NS, [{ op: 'set', path: ['compaction'], value: { ...value, configured: true } }])
+					return written.kind === 'written' ? { kind: 'ok' } : written
+				}),
 			}
 		}
 		//#endregion
@@ -1533,8 +1827,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 		 * mutated, so `useSyncExternalStore` can compare by identity.
 		 */
 		class ProviderAccountsStore {
-			constructor(loader) {
+			constructor(loader, onSnapshot) {
 				this.loader = loader
+				this.onSnapshot = onSnapshot
 				this.listeners = new Set()
 				this.pending = false
 				/** Whether one read has succeeded; a failed first read may be retried on mount. */
@@ -1554,6 +1849,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 					credentials: Object.freeze({}),
 					diagnostics: Object.freeze({}),
 					failover: Object.freeze({ enabled: false, codes: Object.freeze([]), maxHops: undefined }),
+					compaction: Object.freeze({ configured: false, ...COMPACTION_DEFAULTS }),
+					modelCatalog: Object.freeze([]),
+					modelCatalogError: null,
 					revisions: Object.freeze({}),
 					llmMounted: false,
 				})
@@ -1568,6 +1866,11 @@ select.pa-input{cursor:pointer;max-width:240px}
 			/** Publish a replaced snapshot and wake every subscriber. */
 			update(patch) {
 				this.snapshot = Object.freeze({ ...this.snapshot, ...patch })
+				try {
+					this.onSnapshot?.(this.snapshot)
+				} catch {
+					// A display observer must not interrupt settings persistence or loading.
+				}
 				for (const listener of [...this.listeners]) {
 					try {
 						listener()
@@ -1625,6 +1928,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 					credentials: result.credentials,
 					diagnostics: result.diagnostics,
 					failover: result.failover,
+					compaction: result.compaction,
+					modelCatalog: result.modelCatalog,
+					modelCatalogError: result.modelCatalogError,
 					revisions: result.revisions,
 					llmMounted: result.llmMounted,
 				})
@@ -1764,6 +2070,21 @@ select.pa-input{cursor:pointer;max-width:240px}
 			const used = dollarText(meter.usedUSD)
 			const limit = dollarText(meter.limitUSD)
 			return used === undefined || limit === undefined ? undefined : `${used} / ${limit}`
+		}
+
+		/**
+		 * Quota facts stay on intentional lines inside the narrow theme HoverCard:
+		 * usage, countdown, throttled state and local reset time never break in the middle
+		 * of an amount, date or time.
+		 */
+		function meterDetailSegments(t, meter) {
+			const usage = [Math.round(meter.percent) + '%', meterDollars(meter)].filter((part) => part !== undefined).join(' · ')
+			return [
+				usage,
+				gaugeResetText(t, meter.resetsAt),
+				meter.status === 'rate-limited' ? t('gaugeRateLimited') : undefined,
+				localDateTimeText(meter.resetsAt),
+			].filter((part) => part !== undefined && part !== '')
 		}
 
 		/**
@@ -2240,9 +2561,37 @@ function usageSlice(data, providerId, account) {
 			if (reactDom !== undefined && typeof document !== 'undefined' && document.body !== null) return reactDom.createPortal(node, document.body)
 			return node
 		}
+		/** Official compact DSH tooltip for a short, single-line hint. */
+		function HintTooltip({ label, children, side = 'top', maxWidth = 320 }) {
+			return h(DshTooltip, { label, side, portal: true, delayMs: 250, focusDelayMs: 0, maxWidth }, children)
+		}
+		/**
+		 * Break a long two-clause status at its first punctuation mark instead of
+		 * letting the narrow card split a Chinese word or leave a short orphan.
+		 */
+		function cardStatusText(status) {
+			const text = String(status)
+			if (text.includes('\n')) return text
+			const match = text.match(/^(.+?[.。，,;；])\s*(.+)$/)
+			return match === null ? text : `${match[1]}\n${match[2]}`
+		}
+		/** Theme-surface rich content shared by the official HoverCard instances. */
+		function HoverDetails({ title, caption, status, tone = 'info', description, rows = [] }) {
+			return h('div', { className: 'ph-details' },
+				title === undefined ? null : h('div', { className: 'ph-title' }, title),
+				caption === undefined ? null : h('div', { className: 'ph-caption' }, caption),
+				status === undefined ? null : h('div', { className: 'ph-status', 'data-tone': tone },
+					h('span', { className: 'ph-dot', 'aria-hidden': 'true' }), h('span', { className: 'ph-statusText' }, cardStatusText(status))),
+				description === undefined ? null : h('p', { className: 'ph-description' }, description),
+				rows.length === 0 ? null : h('dl', { className: 'ph-rows' }, rows.filter((row) => row[1] !== undefined && row[1] !== '').map(([label, value]) => h(React.Fragment, { key: label },
+					h('dt', null, label),
+					h('dd', null, Array.isArray(value)
+						? value.filter((part) => part !== undefined && part !== '').map((part, index) => h('span', { key: index, className: 'ph-rowLine' }, part))
+						: value)))))
+		}
 		/** A configured/missing key dot with a spoken label. */
 		function StatusDot({ on, label }) {
-			return h('span', { className: cx('pa-dot', on ? 'pa-dotOn' : 'pa-dotOff'), role: 'img', 'aria-label': label, title: label })
+			return h('span', { className: cx('pa-dot', on ? 'pa-dotOn' : 'pa-dotOff'), role: 'img', 'aria-label': label })
 		}
 		/** One labeled field; the label is bound to the control by id. */
 		function Field({ id, label, hint, children }) {
@@ -3148,7 +3497,7 @@ function usageSlice(data, providerId, account) {
 					h('span', { className: 'pa-label' }, copy(t('modelsFound'), { count: models.length })),
 					h('ul', { className: 'pa-modelList' },
 						models.map((model) => h('li', { key: model.id, className: 'pa-modelRow' },
-							h('span', { className: 'pa-modelId', title: model.id }, model.name === model.id ? model.id : `${model.name} · ${model.id}`),
+							h(HintTooltip, { label: model.id }, h('span', { className: 'pa-modelId' }, model.name === model.id ? model.id : `${model.name} · ${model.id}`)),
 							h('span', { className: 'pa-modelMeta' }, `${model.contextWindow} / ${model.maxTokens}`))))),
 				h(Field, { key: 'clabel', id: `${fieldId}-clabel`, label: t('accountLabel') },
 					h('input', {
@@ -3255,13 +3604,25 @@ function usageSlice(data, providerId, account) {
 				className: cx('pa-testLine', testState.status === 'ok' ? 'pa-testOk' : testState.status === 'error' ? 'pa-testError' : undefined),
 				role: 'status',
 			}, testState.message)
-			return h('li', { className: 'pa-account' },
+			const accountStatus = native === true
+				? t(configured ? 'accountCardSignedIn' : 'accountCardSignedOut')
+				: t(configured ? 'accountStatusReady' : 'accountStatusMissing')
+			const accountRows = [[t('accountRef'), account.ref]]
+			for (const meter of meters) accountRows.push([t(GAUGE_LABEL_KEYS[meter.id]), meterDetailSegments(t, meter)])
+			if (totals !== undefined) {
+				accountRows.push(
+					[t('detailsTokensToday'), formatCount(totals.tokens)],
+					[t('detailsRequestsToday'), formatCount(totals.requests)],
+					[t('detailsFailuresToday'), formatCount(totals.failures)],
+				)
+			}
+			const row = h('li', { className: 'pa-account' },
 				h(StatusDot, { on: configured, label: t(configured ? 'credentialConfigured' : 'credentialMissing') }),
 				h('div', { className: 'pa-accountIdentity' },
 					h('span', { className: 'pa-accountLabel' },
 						account.label,
 						active ? h('span', { className: 'pa-badge' }, t('activeAccount')) : null),
-					h('span', { className: 'pa-ref', title: account.ref }, account.ref),
+					h('span', { className: 'pa-ref' }, account.ref),
 					grokDetail,
 					usageDetail,
 					testMessage),
@@ -3304,6 +3665,22 @@ function usageSlice(data, providerId, account) {
 						disabled,
 						onClick: () => onAction({ kind: 'account-delete', providerIndex, provider, accountIndex, account }),
 					}, t('remove'))))
+			return h(DshHoverCard, {
+				grouped: true,
+				side: 'end',
+				gap: 16,
+				openDelayMs: 300,
+				surface: 'theme',
+				anchor: row,
+				content: h(HoverDetails, {
+					title: account.label,
+					caption: `${provider.name} · ${provider.id}`,
+					status: accountStatus,
+					tone: configured ? 'ok' : 'error',
+					description: t('accountCardManage'),
+					rows: accountRows,
+				}),
+			})
 		}
 
 		/** One provider card: identity, status, accounts, and card-level actions. */
@@ -3316,10 +3693,18 @@ function usageSlice(data, providerId, account) {
 			const activeConfigured = active === undefined ? false : credentialConfigured(state.credentials, active.ref)
 			const diagnostic = asString(state.diagnostics?.[provider.id]?.error)
 			const providerTest = testState(`provider:${providerIndex}`)
-			return h('li', { className: 'pa-card' },
-				h('div', { className: 'pa-cardHead' },
+			const providerStatus = active === undefined
+				? t('providerStatusNoAccount')
+				: t(activeConfigured ? 'accountStatusReady' : 'accountStatusMissing')
+			const providerRows = [
+				[t('providerCardKind'), native ? t('providerKindOAuth') : provider.catalog ? t('providerKindCatalog') : t('providerKindCustom')],
+				[t('providerCardAccounts'), formatCount(provider.accounts.length)],
+				[t('providerCardActive'), active === undefined ? t('providerStatusNoAccount') : active.label],
+			]
+			if (active !== undefined) providerRows.push([t('accountRef'), active.ref])
+			const head = h('div', { className: 'pa-cardHead' },
 					h('span', { className: 'pa-name' }, provider.name),
-					h('span', { className: 'pa-chip', title: provider.id }, provider.id),
+					h('span', { className: 'pa-chip', 'data-provider-id': provider.id }, provider.id),
 					active === undefined ? null : h(StatusDot, { on: activeConfigured, label: t(activeConfigured ? 'credentialConfigured' : 'credentialMissing') }),
 					provider.catalog ? h('span', { className: 'pa-chip' }, t('catalogTag')) : null,
 					h('span', { className: 'pa-rowActions' },
@@ -3336,7 +3721,24 @@ function usageSlice(data, providerId, account) {
 							className: 'pa-btnDanger pa-btnSmall',
 							disabled,
 							onClick: () => onAction({ kind: 'provider-delete', providerIndex, provider }),
-						}, t('removeProvider')))),
+						}, t('removeProvider'))))
+			return h('li', { className: 'pa-card' },
+				h(DshHoverCard, {
+					grouped: true,
+					side: 'end',
+					gap: 16,
+					openDelayMs: 300,
+					surface: 'theme',
+					anchor: head,
+					content: h(HoverDetails, {
+						title: provider.name,
+						caption: provider.id,
+						status: providerStatus,
+						tone: active === undefined ? 'warn' : activeConfigured ? 'ok' : 'error',
+						description: t('providerCardManage'),
+						rows: providerRows,
+					}),
+				}),
 				diagnostic === undefined ? null : h('p', { className: 'pa-routeError', role: 'alert' }, diagnostic),
 				provider.accounts.length === 0
 					? null
@@ -3354,7 +3756,6 @@ function usageSlice(data, providerId, account) {
 									type: 'button',
 									className: cx('pa-switchBtn', isActive && 'pa-switchActive'),
 									'aria-pressed': isActive ? 'true' : 'false',
-									title: candidate.ref,
 									disabled,
 									onClick: () => {
 										if (!isActive) onAction({ kind: 'activate', providerIndex, provider, account: candidate, accountIndex })
@@ -3454,6 +3855,316 @@ function usageSlice(data, providerId, account) {
 						? h('span', { className: 'pa-hint' }, t('failoverNoCodes'))
 						: failover.codes.map((code) => h('span', { key: code, className: 'pa-code' }, code))),
 				failover.maxHops === undefined ? null : h('p', { className: 'pa-hint' }, copy(t('failoverHops'), { hops: failover.maxHops })))
+		}
+
+		let compactionRowSerial = 0
+		function compactionUiRow(entry) {
+			return {
+				id: ++compactionRowSerial,
+				provider: entry?.provider ?? '',
+				model: entry?.model ?? '',
+				thresholdTokens: String(entry?.thresholdTokens ?? COMPACTION_DEFAULTS.thresholdTokens),
+			}
+		}
+		function positiveCompactionTokens(value) {
+			const text = String(value).trim()
+			if (!/^[0-9]+$/.test(text)) return undefined
+			const number = Number(text)
+			return Number.isSafeInteger(number) && number >= 1 ? number : undefined
+		}
+		function validateCompactionDraft(t, percent, tokenText, rows) {
+			const errors = []
+			if (!Number.isInteger(percent) || percent < 1 || percent > 100) errors.push(t('compactionErrorPercent'))
+			const thresholdTokens = positiveCompactionTokens(tokenText)
+			if (thresholdTokens === undefined) errors.push(t('compactionErrorTokens'))
+			if (rows.length > MAX_MODEL_OVERRIDES) errors.push(t('compactionErrorMax'))
+			const counts = new Map()
+			const checked = rows.map((row) => {
+				const provider = row.provider.trim()
+				const model = row.model.trim()
+				const tokens = positiveCompactionTokens(row.thresholdTokens)
+				const rowErrors = []
+				if (provider.length === 0 || model.length === 0) rowErrors.push(t('compactionErrorRowFields'))
+				if (tokens === undefined) rowErrors.push(t('compactionErrorRowTokens'))
+				const key = `${provider}\u0000${model}`
+				if (provider.length > 0 && model.length > 0) counts.set(key, (counts.get(key) ?? 0) + 1)
+				return { row, provider, model, thresholdTokens: tokens, key, rowErrors }
+			})
+			for (const item of checked) {
+				if (item.provider.length > 0 && item.model.length > 0 && counts.get(item.key) > 1) item.rowErrors.push(t('compactionErrorDuplicate'))
+			}
+			const valid = errors.length === 0 && checked.every((item) => item.rowErrors.length === 0)
+			return {
+				valid,
+				errors,
+				checked,
+				draft: valid ? {
+					thresholdPercent: percent,
+					thresholdTokens,
+					modelOverrides: checked.map((item) => ({ provider: item.provider, model: item.model, thresholdTokens: item.thresholdTokens })),
+				} : undefined,
+			}
+		}
+		/** Read the native window and output reserve used to clamp a model's token budget. */
+		async function requestModelLimits(provider, model) {
+			try {
+				const response = await fetch(MODEL_LIMITS_URL, {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ provider, model }),
+				})
+				if (!response.ok) return { kind: 'failed', message: `HTTP ${response.status}` }
+				const value = await response.json()
+				if (value?.ok !== true) return { kind: 'failed', message: asString(value?.error) ?? '' }
+				if (value.resolved !== true) return { kind: 'failed', message: asString(value?.error) ?? '' }
+				const { contextWindow, reservedOutputTokens, inputCapacityTokens } = value
+				if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0 || !Number.isSafeInteger(reservedOutputTokens) || reservedOutputTokens < 0 || !Number.isSafeInteger(inputCapacityTokens) || inputCapacityTokens < 0 || inputCapacityTokens > contextWindow) {
+					return { kind: 'failed', message: '' }
+				}
+				return { kind: 'ready', contextWindow, reservedOutputTokens, inputCapacityTokens }
+			} catch (error) {
+				return { kind: 'failed', message: messageOf(error) }
+			}
+		}
+
+		/** Native compaction threshold editor; dirty drafts stay local until Save. */
+		function CompactionCard({ t, state, controller, operations, disabled, onSaved }) {
+			const accepted = normalizeCompaction(state.compaction)
+			const acceptedKey = JSON.stringify({ mode: accepted.mode, thresholdPercent: accepted.thresholdPercent, thresholdTokens: accepted.thresholdTokens, modelOverrides: accepted.modelOverrides })
+			const [mode, setMode] = React.useState(accepted.mode)
+			const [percent, setPercent] = React.useState(accepted.thresholdPercent)
+			const [tokenText, setTokenText] = React.useState(String(accepted.thresholdTokens))
+			const [rows, setRows] = React.useState(() => accepted.modelOverrides.map(compactionUiRow))
+			const [saving, setSaving] = React.useState(false)
+			const [error, setError] = React.useState(null)
+			const [openModelRow, setOpenModelRow] = React.useState(null)
+			const [modelQuery, setModelQuery] = React.useState('')
+			const [modelLimits, setModelLimits] = React.useState({})
+			const requestedLimits = React.useRef(new Set())
+			const mounted = React.useRef(false)
+			React.useEffect(() => {
+				mounted.current = true
+				return () => { mounted.current = false }
+			}, [])
+			React.useEffect(() => {
+				setMode(accepted.mode)
+				setPercent(accepted.thresholdPercent)
+				setTokenText(String(accepted.thresholdTokens))
+				setRows(accepted.modelOverrides.map(compactionUiRow))
+				setError(null)
+				setOpenModelRow(null)
+				setModelQuery('')
+			}, [acceptedKey])
+			const validation = validateCompactionDraft(t, percent, tokenText, rows)
+			const draft = validation.valid ? { mode, ...validation.draft } : undefined
+			const dirty = draft === undefined || JSON.stringify(draft) !== acceptedKey
+			const isDefault = accepted.mode === 'percent' && accepted.thresholdPercent === COMPACTION_DEFAULTS.thresholdPercent
+				&& accepted.thresholdTokens === COMPACTION_DEFAULTS.thresholdTokens && accepted.modelOverrides.length === 0
+			const unavailable = disabled || saving
+			const canSave = !unavailable && draft !== undefined && dirty
+			const percentValue = (value) => copy(t('compactionPercentValue'), { n: value })
+			const edit = (setter, value) => { setter(value); setError(null) }
+			const updateRow = (id, field, value) => {
+				setRows((current) => current.map((row) => row.id === id ? { ...row, [field]: value } : row))
+				setError(null)
+			}
+			const save = async (target) => {
+				if (saving) return
+				setSaving(true)
+				setError(null)
+				const result = await operations.setCompaction(target)
+				setSaving(false)
+				if (result.kind === 'ok') {
+					setMode(target.mode)
+					setPercent(target.thresholdPercent)
+					setTokenText(String(target.thresholdTokens))
+					setRows(target.modelOverrides.map(compactionUiRow))
+					onSaved()
+					return
+				}
+				if (result.kind === 'conflict') {
+					setError(t('conflict'))
+					void controller.load()
+					return
+				}
+				setError(result.kind === 'invalid' ? t(result.key ?? 'compactionInvalid') : result.message ?? '')
+			}
+			const reset = () => {
+				if (!isDefault) {
+					void save({ mode: COMPACTION_DEFAULTS.mode, thresholdPercent: COMPACTION_DEFAULTS.thresholdPercent, thresholdTokens: COMPACTION_DEFAULTS.thresholdTokens, modelOverrides: [] })
+					return
+				}
+				setMode(COMPACTION_DEFAULTS.mode)
+				setPercent(COMPACTION_DEFAULTS.thresholdPercent)
+				setTokenText(String(COMPACTION_DEFAULTS.thresholdTokens))
+				setRows([])
+				setError(null)
+			}
+			const catalog = Array.isArray(state.modelCatalog) ? state.modelCatalog : []
+			const encodeModel = (provider, model) => JSON.stringify([provider, model])
+			const requestedModels = rows
+				.filter((row) => row.provider.trim().length > 0 && row.model.trim().length > 0)
+				.map((row) => encodeModel(row.provider.trim(), row.model.trim()))
+			const requestedModelsKey = requestedModels.join('\u0000')
+			React.useEffect(() => {
+				for (const key of requestedModelsKey.length === 0 ? [] : requestedModelsKey.split('\u0000')) {
+					if (requestedLimits.current.has(key)) continue
+					requestedLimits.current.add(key)
+					const [provider, model] = JSON.parse(key)
+					setModelLimits((current) => ({ ...current, [key]: { kind: 'loading' } }))
+					void requestModelLimits(provider, model).then((result) => {
+						if (!mounted.current) return
+						if (result.kind === 'failed') requestedLimits.current.delete(key)
+						setModelLimits((current) => ({ ...current, [key]: result }))
+					})
+				}
+			}, [requestedModelsKey])
+			const catalogKeys = new Set(catalog.flatMap((group) => group.models.map((model) => encodeModel(group.id, model.id))))
+			const chooseModel = (id, value) => {
+				let provider = ''
+				let model = ''
+				if (value.length > 0) {
+					try {
+						const parsed = JSON.parse(value)
+						if (Array.isArray(parsed) && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') [provider, model] = parsed
+					} catch { /* an invalid option value leaves the row unselected */ }
+				}
+				setRows((current) => current.map((row) => row.id === id ? { ...row, provider, model } : row))
+				setError(null)
+			}
+			const globalTokensInvalid = positiveCompactionTokens(tokenText) === undefined
+			const searchModels = catalog.reduce((count, group) => count + group.models.length, 0) > 4
+			const closeModelMenu = () => {
+				setOpenModelRow(null)
+				setModelQuery('')
+			}
+			const modelLabel = (row) => {
+				if (row.provider.length === 0 || row.model.length === 0) return t('compactionChooseModel')
+				const group = catalog.find((item) => item.id === row.provider)
+				const model = group?.models.find((item) => item.id === row.model)
+				return model === undefined ? copy(t('compactionUnavailableModel'), { provider: row.provider, model: row.model }) : `${model.name} · ${group.name}`
+			}
+			const modelItems = (row, rowValue, unavailableSaved) => {
+				const query = modelQuery.trim().toLowerCase()
+				const items = query.length === 0 ? [{ id: '', label: t('compactionChooseModel') }] : []
+				for (const group of catalog) {
+					const providerMatches = group.name.toLowerCase().includes(query)
+					const matches = query.length === 0 || providerMatches
+						? group.models
+						: group.models.filter((model) => model.name.toLowerCase().includes(query) || model.id.toLowerCase().includes(query))
+					if (matches.length === 0) continue
+					items.push({ type: 'label', id: `provider:${group.id}`, text: group.name })
+					for (const model of matches) items.push({ id: encodeModel(group.id, model.id), label: model.name })
+				}
+				if (query.length === 0 && unavailableSaved) {
+					items.push({ type: 'label', id: 'unavailable', text: t('compactionUnavailableGroup') })
+					items.push({ id: rowValue, label: copy(t('compactionUnavailableModel'), { provider: row.provider, model: row.model }) })
+				}
+				return items
+			}
+			const newRow = () => {
+				if (rows.length >= MAX_MODEL_OVERRIDES) { setError(t('compactionErrorMax')); return }
+				const suggested = validation.draft?.thresholdTokens ?? accepted.thresholdTokens
+				setRows((current) => [...current, compactionUiRow({ thresholdTokens: suggested })])
+				setError(null)
+			}
+			const titleId = 'pa-compaction-title'
+			return h('section', { className: 'pa-compactionCard', 'aria-labelledby': titleId },
+				h('p', { className: 'pa-cardTitle', id: titleId }, t('compactionTitle')),
+				h('p', { className: 'pa-hint' }, t('compactionHint')),
+				h('div', { className: 'pa-compactionModeField' },
+					h('span', { className: 'pa-hint' }, t('compactionMode')),
+					h(DshSegmentedControl, {
+						id: 'pa-compaction-mode', value: mode, label: t('compactionMode'), disabled: unavailable,
+						options: [
+							{ value: 'percent', label: t('compactionPercentMode') },
+							{ value: 'tokens', label: t('compactionTokensMode') },
+						],
+						onChange: (next) => edit(setMode, next),
+					})),
+				h('div', { id: `pa-compaction-mode-${mode}-panel`, role: 'tabpanel', 'aria-labelledby': `pa-compaction-mode-${mode}` },
+					mode === 'percent'
+						? h('div', { className: 'pa-field' },
+							h('label', { htmlFor: 'pa-compaction-percent', className: 'pa-hint' }, t('compactionPercent')),
+							h('div', { className: 'pa-compactionPercent' },
+								h('input', { id: 'pa-compaction-percent', type: 'range', min: 1, max: 100, step: 1, value: percent, disabled: unavailable, 'aria-label': t('compactionPercent'), 'aria-valuetext': percentValue(percent), onChange: (event) => { edit(setPercent, Number(event.target.value)) } }),
+								h('output', { htmlFor: 'pa-compaction-percent' }, percentValue(percent))),
+							h('p', { className: 'pa-hint' }, t('compactionPercentHint')))
+						: h('label', { className: 'pa-field pa-compactionTokenField' },
+							h('span', { className: 'pa-hint' }, t('compactionTokens')),
+							h(DshInput, { className: 'pa-compactionNumberInput', type: 'text', inputMode: 'numeric', pattern: '[0-9]*', value: tokenText, disabled: unavailable, 'aria-label': t('compactionTokens'), 'aria-invalid': globalTokensInvalid ? 'true' : 'false', 'aria-describedby': 'pa-compaction-tokens-hint', onChange: (event) => { edit(setTokenText, event.target.value) } }),
+							h('p', { className: 'pa-hint', id: 'pa-compaction-tokens-hint' }, t('compactionTokensHint')))),
+				h('div', { className: 'pa-compactionOverrides' },
+					h('div', { className: 'pa-compactionOverrideHead' },
+						h('p', { className: 'pa-cardTitle' }, t('compactionOverrides')),
+						h(DshButton, { type: 'button', variant: 'outline', size: 'sm', disabled: unavailable || rows.length >= MAX_MODEL_OVERRIDES, onClick: newRow }, t('compactionAdd'))),
+					h('p', { className: 'pa-hint' }, t('compactionOverridesHint')),
+					rows.length === 0
+						? h('p', { className: 'pa-hint' }, t('compactionEmpty'))
+						: h('div', { className: 'pa-compactionRows' }, rows.map((row, index) => {
+							const checked = validation.checked[index]
+							const rowNumber = index + 1
+							const fieldsMissing = checked.rowErrors.includes(t('compactionErrorRowFields'))
+							const tokensInvalid = checked.thresholdTokens === undefined
+							const rowValue = row.provider.length > 0 && row.model.length > 0 ? encodeModel(row.provider, row.model) : ''
+							const unavailableSaved = rowValue.length > 0 && !catalogKeys.has(rowValue)
+							const rowMenuOpen = openModelRow === row.id
+							const selectedLabel = modelLabel(row)
+							const capacityStatus = (() => {
+								if (checked.provider.length === 0 || checked.model.length === 0) return null
+								const detected = modelLimits[encodeModel(checked.provider, checked.model)]
+								if (detected === undefined || detected.kind === 'loading') return h('p', { className: 'pa-compactionCapacity', role: 'status' }, t('compactionCapacityChecking'))
+								if (detected.kind === 'failed') return h('p', { className: 'pa-compactionCapacity', role: 'status' }, copy(t('compactionCapacityUnknown'), { message: detected.message.length > 0 ? detected.message : t('compactionCapacityUnavailable') }))
+								const requested = checked.thresholdTokens
+								const effective = requested === undefined ? undefined : Math.min(requested, detected.inputCapacityTokens)
+								return h(React.Fragment, null,
+									h('p', { className: 'pa-compactionCapacity', role: 'status' }, copy(t('compactionCapacityDetected'), { window: formatCount(detected.contextWindow), output: formatCount(detected.reservedOutputTokens), capacity: formatCount(detected.inputCapacityTokens) })),
+									requested !== undefined && effective !== undefined && effective < requested
+										? h('p', { className: 'pa-compactionCapacity pa-compactionWarning', role: 'status' }, copy(t('compactionCapacityClamped'), { requested: formatCount(requested), effective: formatCount(effective) }))
+										: null)
+							})()
+							const modelMenuTrigger = h('button', {
+								type: 'button', id: `pa-compaction-model-${row.id}`, className: 'pa-modelTrigger',
+								disabled: unavailable, 'aria-label': `${t('compactionModel')} ${rowNumber}`,
+								'aria-haspopup': 'menu', 'aria-expanded': rowMenuOpen ? 'true' : 'false',
+								'aria-invalid': fieldsMissing ? 'true' : 'false', 'data-placeholder': rowValue.length === 0 ? 'true' : 'false',
+								onClick: () => { setModelQuery(''); setOpenModelRow(rowMenuOpen ? null : row.id) },
+							},
+								h('span', { className: 'pa-modelTriggerValue' }, selectedLabel),
+								h(DshChevronDown, { size: 12, className: 'pa-modelTriggerChevron' }))
+							return h('div', { className: 'pa-compactionRow', role: 'group', 'aria-label': copy(t('compactionRowLabel'), { n: rowNumber }), key: row.id },
+								h('div', { className: 'pa-field' },
+									h('span', { className: 'pa-hint' }, t('compactionModel')),
+									h(DshMenu, {
+										className: 'pa-compactionModelAnchor', open: rowMenuOpen, portal: true, align: 'start', autoFocus: true,
+										minWidthFromAnchor: true, maxVisibleRows: 10,
+										items: modelItems(row, rowValue, unavailableSaved),
+										selectedId: rowValue.length > 0 ? rowValue : undefined,
+										onSelect: (id) => { chooseModel(row.id, id); closeModelMenu() },
+										onClose: closeModelMenu,
+										search: searchModels ? {
+											label: t('compactionSearchModels'), clearLabel: t('compactionSearchClear'),
+											value: modelQuery, onChange: setModelQuery, emptyMessage: t('compactionSearchEmpty'),
+										} : undefined,
+										anchor: modelMenuTrigger,
+									})),
+								h('label', { className: 'pa-field' },
+									h('span', { className: 'pa-hint' }, t('compactionRowTokens')),
+									h(DshInput, { className: 'pa-compactionNumberInput', type: 'text', inputMode: 'numeric', pattern: '[0-9]*', value: row.thresholdTokens, disabled: unavailable, 'aria-label': `${t('compactionRowTokens')} ${rowNumber}`, 'aria-invalid': tokensInvalid ? 'true' : 'false', onChange: (event) => updateRow(row.id, 'thresholdTokens', event.target.value) })),
+								h(DshButton, { type: 'button', variant: 'ghost', size: 'sm', disabled: unavailable, 'aria-label': `${t('compactionRemove')} ${rowNumber}`, onClick: () => { setRows((current) => current.filter((item) => item.id !== row.id)); setError(null) } }, t('compactionRemove')),
+								checked.rowErrors.length === 0 ? null : h('p', { className: 'pa-error pa-compactionRowError', role: 'alert' }, checked.rowErrors.join(' ')),
+								capacityStatus)
+						})),
+					state.modelCatalogError === null || state.modelCatalogError === undefined
+						? (catalog.length === 0 ? h('p', { className: 'pa-hint' }, t('compactionCatalogEmpty')) : null)
+						: h('p', { className: 'pa-error', role: 'alert' }, copy(t('compactionCatalogFailed'), { message: state.modelCatalogError }))),
+				validation.errors.length === 0 ? null : h('div', { className: 'pa-compactionErrors' }, validation.errors.map((message) => h('p', { className: 'pa-error', role: 'alert', key: message }, message))),
+				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error),
+				h('div', { className: 'pa-compactionFooter' },
+					h(DshButton, { type: 'button', variant: 'primary', disabled: !canSave, onClick: () => { if (draft !== undefined) void save(draft) } }, t(saving ? 'compactionSaving' : 'compactionSave')),
+					h(DshButton, { type: 'button', variant: 'outline', disabled: unavailable || (isDefault && !dirty), onClick: reset }, t('compactionReset')),
+					!unavailable && dirty && validation.valid ? h('span', { className: 'pa-compactionMuted', role: 'status' }, t('compactionUnsaved')) : null))
 		}
 
 		/** The settings page itself. */
@@ -3943,6 +4654,10 @@ function usageSlice(data, providerId, account) {
 					state.providers.length === 0 ? null : h('div', { className: 'pa-cardActions' },
 						h('button', { type: 'button', className: 'pa-btnSecondary', disabled, onClick: () => openDialog({ kind: 'provider-add' }) }, t('addProvider'))),
 					h(FailoverCard, { t, state, disabled, busy: savingFailover, onToggle: toggleFailover }),
+					h(CompactionCard, {
+						t, state, controller, operations, disabled: readOnly,
+						onSaved: () => saved(t('compactionSaved')),
+					}),
 					dialog === null ? null : renderDialog())
 			return h('div', { className: 'pa-section' }, header, body)
 			}
@@ -4081,67 +4796,15 @@ function providerIdentity(id, name) {
 				h('circle', { cx: 8, cy: 11.5, r: 0.72, fill: 'currentColor' }))
 		}
 
-		/**
-		 * A focusable status glyph whose message lives in a fixed-position tooltip
-		 * portaled to document.body, so the panel's overflow cannot clip it. Hover
-		 * and keyboard focus show the bubble; Escape, blur or pointer leave hides it.
-		 */
-		function UsageTip({ label, tone = 'error', children }) {
-			const [position, setPosition] = React.useState(null)
-			const anchorRef = React.useRef(null)
-			const triggers = React.useRef({ hover: false, focus: false })
-			const measure = React.useCallback(() => {
-				const anchor = anchorRef.current
-				if (anchor === null) return null
-				const rect = anchor.getBoundingClientRect()
-				const width = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1024
-				if (rect.left >= 288) return { side: 'left', x: rect.left - 10, y: rect.top + rect.height / 2 }
-				const maxX = Math.max(140, width - 140)
-				const x = Math.min(Math.max(rect.left + rect.width / 2, 140), maxX)
-				const top = rect.top > 96
-				return { side: top ? 'top' : 'bottom', x, y: top ? rect.top - 6 : rect.bottom + 6 }
-			}, [])
-			const open = position !== null
-			React.useEffect(() => {
-				if (!open) return undefined
-				const update = () => setPosition(measure())
-				window.addEventListener('resize', update)
-				window.addEventListener('scroll', update, true)
-				return () => {
-					window.removeEventListener('resize', update)
-					window.removeEventListener('scroll', update, true)
-				}
-			}, [open, measure])
-			const sync = () => {
-				if (triggers.current.hover || triggers.current.focus) setPosition(measure())
-				else setPosition(null)
-			}
-			return h(React.Fragment, null,
-				h('span', {
-					ref: anchorRef,
-					className: 'pu-statusIcon',
-					'data-tone': tone,
-					tabIndex: 0,
-					role: 'img',
-					'aria-label': label,
-					onMouseEnter: () => { triggers.current.hover = true; sync() },
-					onMouseLeave: () => { triggers.current.hover = false; sync() },
-					onFocus: () => { triggers.current.focus = true; sync() },
-					onBlur: () => { triggers.current.focus = false; sync() },
-					onKeyDown: (event) => {
-						if (event.key !== 'Escape') return
-						event.stopPropagation()
-						triggers.current.hover = false
-						triggers.current.focus = false
-						setPosition(null)
-					},
-				}, children ?? h(StatusGlyph, { tone })),
-				open && position !== null ? portal(h('span', {
-					className: 'pu-tooltip',
-					role: 'tooltip',
-					'data-side': position.side,
-					style: { left: position.x + 'px', top: position.y + 'px' },
-				}, label)) : null)
+		/** Status glyph; its localized label stays available to assistive technology. */
+		function UsageTip({ tone = 'error', label, children }) {
+			return h('span', {
+				className: 'pu-statusIcon',
+				'data-tone': tone,
+				tabIndex: 0,
+				role: 'img',
+				'aria-label': label,
+			}, children ?? h(StatusGlyph, { tone }))
 		}
 
 		/** Native `user-outline` regular artwork: one account in the row gutter. */
@@ -4292,11 +4955,7 @@ function providerIdentity(id, name) {
 		function CompactMeter({ t, meter }) {
 			const percent = Math.round(meter.percent)
 			const dollars = meterDollars(meter)
-			const reset = gaugeResetText(t, meter.resetsAt)
-			const title = [t(GAUGE_LABEL_KEYS[meter.id]), percent + '%', dollars, reset, meter.status === 'rate-limited' ? t('gaugeRateLimited') : undefined, localDateTimeText(meter.resetsAt)]
-				.filter((part) => part !== undefined)
-				.join(' · ')
-			return h('span', { className: 'pu-meter', title },
+			return h('span', { className: 'pu-meter' },
 				h('span', { className: 'pu-meterTag' }, h(PeriodGlyph, { kind: meter.id })),
 				h('span', {
 					className: 'pu-track',
@@ -4322,13 +4981,10 @@ function providerIdentity(id, name) {
 		function quotaSummary(t, meters) {
 			const limited = meters.filter((meter) => meter.status === 'rate-limited' || meter.percent >= 100)
 			if (limited.length > 0) {
-				const names = limited.map((meter) => t(GAUGE_LABEL_KEYS[meter.id] ?? GAUGE_IDS[GAUGE_IDS.length - 1]))
-				const next = limited.map((meter) => gaugeResetText(t, meter.resetsAt)).find((text) => text !== undefined)
 				return {
 					tone: 'danger',
 					icon: 'warning',
 					text: t('gaugeRateLimited'),
-					title: [names.join(' · '), t('gaugeRateLimited'), next, localDateTimeText(limited[0].resetsAt)].filter((part) => part !== undefined).join(' · '),
 				}
 			}
 			const resets = meters
@@ -4337,12 +4993,10 @@ function providerIdentity(id, name) {
 				.sort((left, right) => left.at - right.at)
 			if (resets.length === 0) return undefined
 			const next = resets[0]
-			const name = t(GAUGE_LABEL_KEYS[next.meter.id] ?? GAUGE_IDS[GAUGE_IDS.length - 1])
 			return {
 				tone: 'neutral',
 				icon: 'clock',
 				text: next.text,
-				title: [name, next.text, localDateTimeText(next.meter.resetsAt)].filter((part) => part !== undefined).join(' · '),
 			}
 		}
 
@@ -4405,7 +5059,7 @@ function providerIdentity(id, name) {
 		 * second, and today's usage with the sparkline on the third. Failure details
 		 * stay out of the layout and live in the icon's tooltip.
 		 */
-		function CompactRow({ t, account, at, balance, id, collapsed, onToggle }) {
+		function CompactRow({ t, account, providerName, at, balance, id, collapsed, onToggle }) {
 			const today = account.days[dayKey(at)]
 			const inputToday = today === undefined ? 0 : today.input
 			const outputToday = today === undefined ? 0 : today.output
@@ -4417,7 +5071,7 @@ function providerIdentity(id, name) {
 			const problem = accountErrorText(t, account, balance)
 			// The trailing icon is always present and states whether this account
 			// is usable: green check, amber when balance is unknown, red on the
-			// last request error. Its tooltip carries the localized details.
+			// last request error. The row-level rich card carries the details.
 			const problemTone = account.lastError !== undefined ? 'error' : problem.length > 0 ? 'warn' : 'ok'
 			const availabilityLabel = problem.length > 0 ? problem : t('accountAvailable')
 			const tokensText = formatTokens(tokensToday)
@@ -4435,14 +5089,22 @@ function providerIdentity(id, name) {
 					'data-zero': zero ? '' : undefined,
 					role: 'img',
 					'aria-label': label,
-					title: label,
 				},
 				h('span', { className: 'pu-metricIcon' }, h(MetricGlyph, { kind })),
 				h('span', { className: 'pu-metricValue' },
 					h('span', { className: 'pu-metricNumber' }, parts.number),
 					parts.unit === '' ? null : h('span', { className: 'pu-metricUnit' }, parts.unit)))
 			}
-			return h('li', { className: 'pu-row', 'data-collapsed': collapsed ? '' : undefined },
+			const detailRows = [
+				...(prepaid === undefined ? [] : [[t('balanceChip'), prepaid.value]]),
+				...meters.map((meter) => [t(GAUGE_LABEL_KEYS[meter.id]), meterDetailSegments(t, meter)]),
+				[t('detailsTokensToday'), formatCount(tokensToday)],
+				[t('detailsInputToday'), formatCount(inputToday)],
+				[t('detailsOutputToday'), formatCount(outputToday)],
+				[t('detailsRequestsToday'), formatCount(account.requests)],
+				[t('detailsFailuresToday'), formatCount(account.failures)],
+			]
+			const row = h('li', { className: 'pu-row', 'data-collapsed': collapsed ? '' : undefined },
 				h('div', { className: 'pu-rowHead' },
 					h('button', {
 						type: 'button',
@@ -4452,24 +5114,24 @@ function providerIdentity(id, name) {
 						onClick: onToggle,
 					},
 					h('span', { className: 'pu-accountIcon' }, h(AccountGlyph)),
-					h('span', { className: 'pu-rowLabel', title: account.ref }, account.label),
+					h('span', { className: 'pu-rowLabel' }, account.label),
 					h('span', { className: 'pu-rowChevron' }, h(DisclosureGlyph))),
 					h('span', { className: 'pu-rowStatus' },
-						prepaid === undefined ? null : h('span', { className: 'pu-balance', title: t('balanceChip') }, prepaid.value),
+						prepaid === undefined ? null : h('span', { className: 'pu-balance' }, prepaid.value),
 						h(UsageTip, { tone: problemTone, label: availabilityLabel }))),
 				h('div', { id, className: 'pu-rowBody', hidden: collapsed },
 					meters.length === 0
 						? fields.length === 0 ? null : h('div', { className: 'pu-fields' },
 							fields.map((field, index) => h('span', { key: field.key + ':' + index, className: 'pu-field' },
 								h('span', { className: 'pu-fieldLabel' }, balanceFieldLabel(t, field.key)),
-								h('span', { className: 'pu-fieldValue', title: field.value }, balanceFieldValue(field.key, field.value)))))
+								h('span', { className: 'pu-fieldValue' }, balanceFieldValue(field.key, field.value)))))
 						: h('div', { className: 'pu-quota', role: 'group', 'aria-label': copy(t('gaugeGroupLabel'), { account: account.label }) },
 							h('span', { className: 'pu-quotaMeters' }, meters.map((meter) => h(CompactMeter, { key: meter.id, t, meter }))),
-							quota === undefined ? null : h('span', { className: 'pu-quotaSummary', 'data-tone': quota.tone, title: quota.title },
+							quota === undefined ? null : h('span', { className: 'pu-quotaSummary', 'data-tone': quota.tone },
 								h('span', { className: 'pu-quotaSummaryIcon' },
 									quota.icon === 'warning' ? h(StatusGlyph, { tone: 'error' }) : h(PeriodGlyph, { kind: 'clock' })),
 								quota.text)),
-					h('div', { className: 'pu-usage', title: copy(t('usageLine'), { tokens: tokensText, requests: requestsText, failures: failuresText }) },
+					h('div', { className: 'pu-usage' },
 						h('div', { className: 'pu-usageLines' },
 							h('div', { className: 'pu-line' },
 								metric('tokens', tokensText, copy(t('usageTokens'), { tokens: tokensText }), tokensToday === 0, true),
@@ -4480,6 +5142,21 @@ function providerIdentity(id, name) {
 							h('div', { className: 'pu-line' },
 								metric('requests', requestsText, copy(t('usageRequests'), { requests: requestsText }), account.requests === 0, true),
 								metric('failures', failuresText, copy(t('usageFailures'), { failures: failuresText }), account.failures === 0, false))))))
+			return h(DshHoverCard, {
+				grouped: true,
+				side: 'start',
+				gap: 16,
+				openDelayMs: 220,
+				surface: 'theme',
+				anchor: row,
+				content: h(HoverDetails, {
+					title: account.label,
+					caption: providerName,
+					status: availabilityLabel,
+					tone: problemTone,
+					rows: detailRows,
+				}),
+			})
 		}
 
 		/**
@@ -4573,7 +5250,7 @@ function providerIdentity(id, name) {
 			} else if (groups.length === 0) {
 				body = h('p', { className: 'pu-empty' }, t('usageEmptyDescription'))
 			} else {
-				body = h('div', { className: 'pu-list' }, groups.map((group, groupIndex) => {
+				body = h(DshHoverCardGroup, { className: 'pu-list' }, groups.map((group, groupIndex) => {
 					const identity = providerIdentity(group.id, group.name)
 					const logo = PROVIDER_LOGOS[group.id]
 					const mark = logo === undefined
@@ -4592,7 +5269,7 @@ function providerIdentity(id, name) {
 								onClick: () => toggleCollapsed('providers', group.id),
 							},
 							mark,
-							h('span', { className: 'pu-blockName', title: group.id }, group.name),
+							h('span', { className: 'pu-blockName' }, group.name),
 							h('span', { className: 'pu-blockChevron' }, h(DisclosureGlyph))),
 							hasBalance
 								? null
@@ -4607,6 +5284,7 @@ function providerIdentity(id, name) {
 										key: account.ref + ':' + index,
 										t,
 										account,
+										providerName: group.name,
 										at,
 										balance: usageBalanceOf(state.data, group.id, account.ref),
 										id: `${rowsId}-account-${index}`,
@@ -4622,28 +5300,27 @@ function providerIdentity(id, name) {
 			const refreshLabel = t(state.balancePending ? 'refreshingBalances' : 'refreshBalances')
 			return h('div', { className: 'pu-panel' },
 				h('div', { className: 'pu-toolbar' },
-					updatedAt === 0 ? h('span') : h('span', { className: 'pu-meta', title: updatedLabel, 'aria-label': updatedLabel },
+					updatedAt === 0 ? h('span') : h('span', { className: 'pu-meta', 'aria-label': updatedLabel },
 						h(MetricGlyph, { kind: 'clock' }), updatedTime),
 					h('span', { className: 'pu-actions' },
 						balanceStatus === null ? null : h('span', { className: 'pu-status', role: 'status', 'aria-live': 'polite' },
 							h(UsageTip, { tone: statusTone, label: balanceStatus.text })),
-						h('button', {
+						h(HintTooltip, { label: refreshLabel, side: 'bottom' }, h('button', {
 							type: 'button',
 							className: 'pu-refresh',
-							title: refreshLabel,
 							'aria-label': refreshLabel,
 							'aria-busy': state.balancePending ? 'true' : undefined,
 							disabled: state.balancePending || state.status === 'unsupported',
 							'data-busy': state.balancePending ? '' : undefined,
 							onClick: () => { void refreshBalances() },
-						}, h(RefreshGlyph)))),
+						}, h(RefreshGlyph))))),
 				body)
 		}
 		//#endregion
 
 		//#region plugin body
 		/** Required services (cordis fiber inject); the target slot arrives through `slots.inject`. */
-		const inject = ['slots', 'locale', 'remote', 'remote.settings', 'remote.credentials', 'remote.llm']
+		const inject = ['slots', 'locale', 'remote', 'remote.settings', 'remote.credentials', 'remote.llm', 'remote.models']
 
 		/**
 		 * Register the settings section on `settings.section` (the provider/account
@@ -4654,8 +5331,10 @@ function providerIdentity(id, name) {
 		 */
 		function apply(ctx) {
 			let store
+			const compactionDisplay = installCompactionDisplayBridge()
+			ctx.effect(() => () => compactionDisplay.dispose(), 'provider-accounts: compaction display bridge')
 			const operations = createOperations(ctx, () => store.getSnapshot())
-			store = new ProviderAccountsStore(() => operations.read())
+			store = new ProviderAccountsStore(() => operations.read(), (snapshot) => compactionDisplay.publish(snapshot.compaction))
 			/** The usage page's store is inert until its page mounts, so nothing is fetched on activation. */
 			const usage = createUsageStore()
 			/**

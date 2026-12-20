@@ -39,6 +39,7 @@ import {
   readGrokTokens,
   startGrokDevice,
 } from './grok.js'
+import { installCompaction } from './compaction.js'
 import {
   CHATGPT_PROVIDER,
   CHATGPT_REF,
@@ -94,6 +95,7 @@ const BALANCE_ROUTE = '/api/provider-accounts-balance'
 const TEST_ROUTE = '/api/provider-accounts-test'
 const GROK_ROUTE = '/api/provider-accounts-grok'
 const CHATGPT_ROUTE = '/api/provider-accounts-chatgpt'
+const MODEL_LIMITS_ROUTE = '/api/provider-accounts-model-limits'
 
 /** How often a dirty ledger is flushed to disk. */
 const USAGE_FLUSH_MS = 10_000
@@ -149,6 +151,24 @@ export const Config = z.object({
     /** Maximum account switches per model call. */
     maxHops: z.natural().default(2),
   }).default({}).volatile(),
+  /**
+   * Native automatic compaction thresholds. Percentage mode is the historical
+   * default; token mode and exact provider/model overrides use absolute input
+   * budgets clamped by each model's safe input capacity. Read live per pressure
+   * check so page edits take effect without a restart.
+   */
+  compaction: z.object({
+    /** Set by the hub's own editor on first save; until then an installed compact-control keeps its threshold. */
+    configured: z.boolean().default(false),
+    mode: z.union([z.const('percent'), z.const('tokens')]).default('percent'),
+    thresholdPercent: z.number().min(1).max(100).step(1).default(80),
+    thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).default(200000),
+    modelOverrides: z.array(z.object({
+      provider: z.string().min(1).max(256).required(),
+      model: z.string().min(1).max(256).required(),
+      thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).required(),
+    })).max(64).default([]),
+  }).volatile(),
 })
 
 /**
@@ -1490,6 +1510,21 @@ function jsonResponse(value) {
   })
 }
 
+/** Resolved native model limits used by the settings-time compaction budget check. */
+export function modelLimitsFromInfo(provider, model, info) {
+  const contextWindow = info?.context?.contextWindow
+  if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) return undefined
+  const reportedOutput = info?.defaultMaxTokens
+  const reservedOutputTokens = Number.isSafeInteger(reportedOutput) && reportedOutput > 0 ? Math.min(reportedOutput, contextWindow) : 0
+  return {
+    provider,
+    model,
+    contextWindow,
+    reservedOutputTokens,
+    inputCapacityTokens: Math.max(0, contextWindow - reservedOutputTokens),
+  }
+}
+
 /**
  * Plugin entry point.
  *
@@ -1512,6 +1547,10 @@ export function apply(ctx, config) {
     `provider-accounts: ${providers.length} provider(s), ${accountCount} account(s); `
     + `automatic failover ${failoverPolicy(config).enabled ? 'enabled' : 'disabled'}`,
   )
+
+  ctx.effect(() => installCompaction(ctx, config, (message, error) => {
+    warn(ctx, `automatic compaction thresholds: ${message}`, error)
+  }), 'provider-accounts: automatic compaction thresholds')
 
   loadUsage()
   ctx.effect(() => {
@@ -1596,6 +1635,23 @@ export function apply(ctx, config) {
         return {}
       }
     }
+    route(MODEL_LIMITS_ROUTE, ['POST'], async (request) => {
+      const input = await body(request)
+      const provider = typeof input.provider === 'string' ? input.provider.trim() : ''
+      const model = typeof input.model === 'string' ? input.model.trim() : ''
+      if (provider.length === 0 || provider.length > 256 || model.length === 0 || model.length > 256) {
+        return { ok: false, error: 'provider and model identifiers are required' }
+      }
+      try {
+        if (typeof ctx.llm?.resolveModelInfo !== 'function') return { ok: true, resolved: false, error: 'model metadata is unavailable' }
+        const info = await ctx.llm.resolveModelInfo(provider, model, AbortSignal.timeout(8_000))
+        const limits = modelLimitsFromInfo(provider, model, info)
+        if (limits === undefined) return { ok: true, resolved: false, error: 'the provider returned no context window for this model' }
+        return { ok: true, resolved: true, ...limits }
+      } catch (error) {
+        return { ok: true, resolved: false, error: messageOf(error).slice(0, 300) }
+      }
+    })
     const grokRefPattern = /^GROK_BUILD_OAUTH(?:_\d+)?$/
     const chatgptRefPattern = /^CHATGPT_OAUTH(?:_\d+)?$/
     const oauthRef = (value, pattern, fallback) => {

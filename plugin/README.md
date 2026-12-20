@@ -113,10 +113,10 @@ Each account row is:
   has no calendar, so weekly uses a matching calendar with one range bar and monthly a calendar
   with a six-dot date grid. Each meter is a filled bar
   toned green → amber → red. Percentages are no longer painted
-  beside the bars; each bar keeps its percentage in `role="progressbar"` + `aria-valuenow`, and
-  its `aria-valuetext`/tooltip carries `$used / $limit` and the exact reset time. The right side
-  shows a rate-limited warning (red, with the window names and reset in the title) when any
-  window is exhausted; otherwise it shows a clock and the countdown to the nearest reset. If no
+   beside the bars; each bar keeps its percentage in `role="progressbar"` + `aria-valuenow`, and
+   its `aria-valuetext` carries the percentage and `$used / $limit`; the account row's rich
+   card carries those values plus each window's countdown, local reset time and limited status. The right side
+   shows a rate-limited warning (red) when any window is exhausted; otherwise it shows a clock and the nearest reset. If no
   restart timestamp exists, that side stays empty rather than repeating a percent;
 - **usage** — two compact icon lines. The first line leads with the conversation's 16px
   `database-outline` artwork (rendered at 14px) and today's total tokens (`input + output`), then
@@ -139,7 +139,7 @@ Each account row is:
   the full localized summary. The database and paper-plane path data are copied from this Harness
   client's `dsh-client-ui-primitives` artwork so the account panel matches the conversation.
 
-All visible countdown phrases plus every quota, `aria-label` and `title` value come from the `en`
+All visible countdown phrases plus every quota, `aria-label` and hover-card text come from the `en`
 and `zh` dictionaries through `t()`. Period glyphs are `aria-hidden` and contain no text, so
 assistive technology reads the full localized window name (`5-hour` / `Weekly` / `Monthly` or
 `5 小时` / `每周` / `每月`) from the meter's progressbar label and tooltip.
@@ -169,13 +169,17 @@ leaves the marker in place so an unverified outcome is not shown as recovered. R
 exceptions are never shown as provider text: the Host snapshot projects `lastError` to the
 stable `code` and timestamp only (the raw ledger text stays local for diagnosis), and the client
 maps `QUOTA`, `RATE_LIMIT` / `RATE_LIMITED`, `AUTH` / `INVALID_CREDENTIAL`,
-`MISSING_CREDENTIAL` and unknown codes to localized user-facing phrases. Hovering or
-keyboard-focusing the icon opens a fixed tooltip portaled to `document.body`, carrying the
-localized `Available` phrase, balance-probe status, or friendly request-failure explanation;
-Escape, blur, or pointer leave hides it. Load failures and the unsupported Host state show a short `Usage unavailable` line
+`MISSING_CREDENTIAL` and unknown codes to localized user-facing phrases. The entire account row is
+one official `HoverCard` anchor (`side: 'start'`, `gap: 16`, grouped, theme surface), matching the gap Forge passes to the same primitive. Its wrapper extends `12px` left across the list and block inset while each `li.pu-row` keeps its content inset internally, so the anchor starts at the visible panel boundary rather than `9px` inside it. The `16px` gap therefore produces the same visible whitespace as the official card in the supplied reference instead of collapsing against the panel border. The card
+portal card always opens outside the right panel on its left instead of covering another account.
+The rich content carries the account label and provider, localized `Available` or sanitized
+failure status, each quota window, and exact today totals, input/output tokens, requests and
+failures. Quota usage, countdown, limited state and local reset time are deliberate non-breaking
+lines; a two-clause status breaks at punctuation and uses balanced wrapping so dates and words
+stay intact. `aria-label` keeps the same friendly status for assistive technology. Load failures and the unsupported Host state show a short `Usage unavailable` line
 with an icon and Retry, while a balance-refresh result briefly appears as a check or warning icon
 beside the refresh action. The refresh action itself is a quiet 24px ghost button with a small
-circular-arrow glyph; its text lives in `aria-label`/`title`, not in the toolbar. The snapshot age
+circular-arrow glyph; its text lives in `aria-label` and the official `Tooltip`, not in the toolbar. The status icon, quota bars, reset summary and compact usage block share that single full-row HoverCard; they are not separate tooltip anchors. Provider settings use the same official primitive for informational cards: a provider header summarizes type, account count, active account and credential reference, while each account row summarizes provider identity, sign-in or configuration state, credential reference, quota windows and today totals, with copy explaining the existing login, switch, test, edit and remove controls on the card. Provider and account status dots, credential references and account-switch chips have no Tooltip; native titles are absent. Only short control hints (refresh balance) and model identifiers keep the compact official Tooltip. The compaction model selector has no popup: detected limits, errors and the clamped trigger remain inline. The snapshot age
 is likewise a 12px clock glyph plus the relative time (`刚刚`, `1 分钟前`), with the full
 `Updated …` phrase reserved for its accessible label.
 
@@ -338,6 +342,71 @@ removes the account row and can also clear its stored bundle. The ChatGPT Codex 
 subscription channel rather than the public OpenAI API, so model availability follows the
 entitlement list returned for the active account.
 
+## 自动压缩阈值（原生压缩引擎）
+
+「模型提供商与账号」页底部提供自动压缩阈值卡片，配置存于本插件自己的
+`provider-accounts.compaction`，整块通过同一 settings revision 写入，无需重启。
+
+- `mode: 'percent'`（默认）沿用 `thresholdPercent`（1–100，默认 80），触发点为原生
+  `thresholdRatio = percent / 100`，并按上游规则同步缩小保留尾部。
+- `mode: 'tokens'` 使用全局 `thresholdTokens`（正整数，默认 200000），输入估算达到预算时触发。
+- `modelOverrides` 最多 64 条，以 `provider + model` 精确匹配，为指定模型设置独立
+  `thresholdTokens`；覆盖在两种全局模式下都优先于全局规则。设置页不要求手填标识：
+  「添加模型覆盖」后的模型下拉框通过 `ctx.remote.models.catalog()` 读取当前可路由模型，
+  按提供商分组展示，选中后直接写入该模型的 `provider` 与 `model`。目录读取失败时显示错误，
+  已保存但当前目录未列出的覆盖保留为一个标记为“当前配置”的选项，可继续改预算或删除。
+- 卡片直接使用 DSH 客户端基线组件 `@deepseek-ai/dsh-client-ui-primitives` 的 `SegmentedControl`
+  （模式切换）、`Button`（保存、恢复默认、添加、删除）、`Input`（预算输入）、
+  `Menu`（模型选择浮层）和 `IconChevronDownOutlineRegular`（下拉箭头），不再手写这些
+  控件的外观。模型选择使用与 DSH「子智能体」默认模型设置相同的交互：34px 触发器沿用
+  `SubagentDefaultModelField` 的圆角、`.5px` 描边、`--dsw-alias-bg-layer-3` 底色、13px
+  标签和 12px 箭头；点击后由 `Menu` 以 portal 呈现 DSH 菜单材质，按提供商分组标题列出
+  模型显示名，当前值带选中勾，支持键盘走位、外点与 Escape 关闭。可路由模型超过 4 个时
+  菜单顶部显示搜索框，按模型名称、标识或提供商即时过滤，并显示无匹配结果提示。百分比
+  滑块保留原生 `<input type="range">`，使用 DSH 的品牌强调色。
+- 绝对预算换算为原生 `thresholdRatio: 1` 与 `headroomTokens = safeCapacity - budget`，
+  其中 `safeCapacity = contextWindow - reservedOutputTokens`。请求预算大于容量时自动截到容量。
+  如果原生保留尾部不小于绝对预算，则改用 `retainTokens = floor(budget / 5)`，满足原生校验。
+- 为模型覆盖选择或恢复模型后，设置页在同一次编辑中通过认证路由
+  `POST /api/provider-accounts-model-limits` 调用原生 `ctx.llm.resolveModelInfo(provider, model)`，
+  显示检测到的上下文窗口、默认输出预留和可用输入上限，不等待保存或切换会话。输入预算高于可用
+  输入上限时，行内提前提示实际触发值会截到该上限，仍允许把更大的数保存为上限；元数据缺失、
+  超时或响应异常只显示原因，不阻止编辑或保存。同一 `provider/model` 在卡片挂载期间只查询一次。
+- 插件只读包覆 `BasicCompactionEngine` 的 `config` 与单次 `compactPressure`，不替换测量、
+  工具结果裁剪、摘要、锁、重试、失败路径或手动 `/compact`。所有新引擎实例与已挂载的隔离
+  preset 实例都会接入，停用插件后回退原生路径。
+- `dsh-context@0.97.0` 的侧栏“自动压缩触发线”原本在客户端硬编码
+  `Math.min(floor(contextWindow × 0.8), contextWindow - output - 65536)`，不读取原生引擎或
+  任何压缩设置，所以实际阈值已是 40% 时它仍显示 80%。本插件在自己的设置快照就绪后，经
+  `Symbol.for('dsh-context.compaction-policy')` 发布只读 `resolve(request)` 估算器（上游
+  dsh-context 的兼容接口，并保留旧键 `dsh-provider-hub.compaction.display` 给本地补丁）；
+  已配置本插件策略时，
+  百分比模式返回与原生一致的 `min(floor(window × percent / 100), window - reservedOutput - 65536)`，
+  `tokens` 模式和精确 `provider/model` 覆盖返回截到 `window - reservedOutput` 的输入预算，
+  并让该插件在预算恰等于保留区边界时也显示触发线。未配置时估算器返回 `undefined`，保留
+  `dsh-context` 原计算；插件卸载时移除该共享对象。`dsh-context` 的客户端另做了可逆的本地
+  三处替换来消费估算器，未改其 Host、配置或会话数据；原文件备份在同目录
+  `client.js.provider-hub-orig-0.97.0`，可用仓库
+  `scripts/patch-dsh-context-display.mjs status|apply|restore` 检查、重施或还原。若更新或重装
+  `dsh-context` 覆盖了该文件，需要重新应用补丁；上游若改为读取实际策略即可移除本地补丁。
+- 升级自第三方 `dsh-compact-control` 时，本插件卡片尚未保存（`configured: false`）会沿用其
+  当前百分比，不静默改阈值；第一次在卡片保存后由本插件接管。手动在 profile patch 配置时：
+
+```yaml
+compaction:
+  configured: true
+  mode: tokens
+  thresholdPercent: 80
+  thresholdTokens: 200000
+  modelOverrides:
+    - provider: chatgpt
+      model: gpt-6.3-astra
+      thresholdTokens: 190000
+```
+
+该集成需要 DSH `@deepseek-ai/dsh-compaction-basic >= 0.2.2-rc.1`。缺少该引擎包时其余提供商
+与用量功能正常工作，阈值编辑仍可保存，但不会在旧 Host 上生效。
+
 ## Renaming the package
 
 The settings namespace is the **Loader entry id** (`provider-accounts` in `cordis.patch.yml`), not
@@ -403,7 +472,7 @@ allowed to throw into the model pipeline.
 - **Local usage starts when the plugin does.** Requests made before installation are not
   reconstructed from history.
 - **Balance probes are best-effort.** Provider consoles change without notice; a failed probe shows
-  the localized `Balance unavailable` tooltip plus the last good meters when cached, never raw
+  the localized `Balance unavailable` HoverCard status plus the last good meters when cached, never raw
   exception text or an error page. The OpenCode usage request allows `15 s` before timing out.
   Deleted providers keep their historical ledger rows.
 - **No spend estimates.** The harness records tokens, not money; provider-reported dollar figures
@@ -426,18 +495,21 @@ allowed to throw into the model pipeline.
   custom route materialized with api/endpoint/models, and a route deleted later repaired on the
   `llm/adapters-updated` signal.
 - Browser harnesses: SSR render; jsdom mount + real button clicks for the providers page;
+  the compaction editor's percent/token modes, model override validation, revision conflict
+  and restore-defaults flow; pure threshold policy tests cover capacity truncation and legacy
+  compact-control preservation/takeover;
   reference-uniqueness; full flow set (import, catalog add, custom endpoint + discovery, account
   add/edit/delete, route recreation, delete provider, conflict, read-only); and the usage-section
   harness (registration shape — `conversation.session.panel.section` with `order: 50`, not a
   Settings section and not a separate header utility; direct section rendering without its own
   dialog, portal or pill; one labelled filled card per provider with inline official vector logos;
-  account rows; three `role="progressbar"` meters with `aria-valuenow`/tone/dollars/reset tooltip
+  account rows; three `role="progressbar"` meters with `aria-valuenow`/tone and one grouped full-row official rich card per account
   and no painted percentages; bounded left meter group with right-side nearest-reset countdown
   or rate-limited status; right-aligned failures;
   two usage icon lines carrying total/input/output tokens, requests and failures with localized
-  accessible labels, full tooltips and a receded zero state; the
+  accessible labels, exact counts inside that row card and a receded zero state; the
   14-bar sparkline; balance-only labelled fields; a single right-aligned availability icon with
-  green/amber/red states, hover/focus tooltip and hidden verbose copy, with no active-label dot;
+  green/amber/red states, status inside that same row card and hidden verbose copy, with no active-label dot;
   icon-only refresh and clock toolbar controls; short unsupported/load-error states;
   balance POST status icon; independent provider/account folding with `aria-expanded`/`aria-controls`,
   native chevrons, preserved nested state, localStorage remount persistence and expand-on-click
@@ -455,6 +527,7 @@ package.json         bundle manifest (dsh.bundle.patch + dsh.client)
 cordis.patch.yml     inserts the single Host row
 index.js             Host half: Config schema, page policy opt-out, failover, usage ledger,
                      balance adapters, two exact Fetch routes
+compaction.js        live compaction policy adapter: percent/tokens + model overrides
 client.js            browser half: Settings page + Session-panel usage section
 locale/en.json       display metadata (title/description) for Plugin Manager and Settings
 locale/zh.json

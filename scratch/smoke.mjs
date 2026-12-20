@@ -4,6 +4,7 @@
 // page with react-dom/server to catch render-time crashes and assert copy.
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { mockDshPrimitives } from './dsh-primitives-mock.mjs'
 import { createRequire } from 'node:module'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -139,6 +140,7 @@ const ctx = {
 
 const plugin = definition.factory((name) => {
   if (name === 'react') return React
+  if (name === '@deepseek-ai/dsh-client-ui-primitives') return mockDshPrimitives(React)
   throw new Error(`client requested an unexpected module: ${name}`)
 })
 check(Array.isArray(plugin.inject), 'plugin declares inject list', JSON.stringify(plugin.inject))

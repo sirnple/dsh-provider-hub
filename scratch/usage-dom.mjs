@@ -4,6 +4,7 @@
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
+import { mockDshPrimitives } from './dsh-primitives-mock.mjs'
 
 const CLIENT = 'C:\\Users\\Administrator\\repos\\dsh-provider-hub\\plugin\\client.js'
 const USAGE = '/api/provider-accounts-usage'
@@ -189,6 +190,7 @@ function setup(locale = 'en') {
   }
   definition.factory((name) => {
     if (name === 'react') return React
+    if (name === '@deepseek-ai/dsh-client-ui-primitives') return mockDshPrimitives(React)
     throw new Error(`unexpected module: ${name}`)
   }).apply(ctx)
   return { registrations, dicts, disposers }
@@ -197,6 +199,7 @@ function setup(locale = 'en') {
 let mountCount = 0
 async function mount(locale = 'en', options = {}) {
   mountCount += 1
+  globalThis.__dshHoverCards = []
   if (options.keepCollapse !== true) window.localStorage.removeItem('dsh-provider-accounts.usage.collapsed.v1')
   const { registrations, dicts } = setup(locale)
   const registration = registrations.find((entry) => entry.declaration?.id === 'provider-usage')
@@ -296,10 +299,16 @@ async function mount(locale = 'en', options = {}) {
   check(quotaMetersCss.includes('max-width:196px') && quotaSummaryCss.includes('margin-left:auto') && quotaSummaryCss.includes('flex:none') && SOURCE.includes(".pu-line > .pu-metric[data-kind='failures']{margin-left:auto}"), 'quota bars stay in a bounded left group while quota reset and failures anchor right', quotaMetersCss + ' / ' + quotaSummaryCss)
   const limitedSummary = metered.querySelector('.pu-quotaSummary')
   check(limitedSummary?.getAttribute('data-tone') === 'danger' && limitedSummary?.textContent === 'Rate limited', 'a rate-limited window owns the quota row right side', limitedSummary?.outerHTML)
-  check((limitedSummary?.getAttribute('title') ?? '').includes('Monthly · Rate limited') && (limitedSummary?.getAttribute('title') ?? '').includes(localStamp(METERS[2].resetsAt)) && !(limitedSummary?.getAttribute('title') ?? '').includes(METERS[2].resetsAt), 'the rate-limit summary title names the window, reset countdown and local timestamp', limitedSummary?.getAttribute('title'))
+  const accountCard = globalThis.__dshHoverCards.findLast((card) => card.title === '主账号' && card.caption === 'OpenCode Go')
+  const monthlyDetail = accountCard?.rows.find(([label]) => label === 'Monthly')?.[1] ?? ''
+  check(limitedSummary?.getAttribute('title') === null && metered?.getAttribute('data-dsh') === 'HoverCard' && accountCard?.tone === 'error' && accountCard?.status === FRIENDLY_QUOTA && accountCard?.rows.length === 9 && monthlyDetail.includes('100%') && monthlyDetail.includes(`${DOLLAR}40.00 / ${DOLLAR}60.00`) && monthlyDetail.includes('Rate limited') && monthlyDetail.includes(localStamp(METERS[2].resetsAt)) && !monthlyDetail.includes(METERS[2].resetsAt), 'one full-row official HoverCard names every quota window and shows the rate-limited month with local reset time', JSON.stringify(accountCard))
   check(meters[2]?.querySelector('.pu-fill')?.getAttribute('class')?.includes('pu-gaugeFillDanger'), 'a fully used, rate-limited window fills with the danger tone', meters[2]?.querySelector('.pu-fill')?.getAttribute('class'))
   check((meters[0]?.getAttribute('aria-valuetext') ?? '') === `4% · ${DOLLAR}0.00 / ${DOLLAR}12.00`, 'the accessible value carries the dollars', meters[0]?.getAttribute('aria-valuetext'))
-  check((meters[0]?.closest('.pu-meter')?.getAttribute('title') ?? '').includes(localStamp(METERS[0].resetsAt)) && !(meters[0]?.closest('.pu-meter')?.getAttribute('title') ?? '').includes(METERS[0].resetsAt), 'the title carries the reset time converted to local time', meters[0]?.closest('.pu-meter')?.getAttribute('title'))
+  const fiveHourDetail = accountCard?.rows.find(([label]) => label === '5-hour')?.[1] ?? ''
+  check(fiveHourDetail.includes('4%') && fiveHourDetail.includes(`${DOLLAR}0.00 / ${DOLLAR}12.00`) && fiveHourDetail.includes('resets in 2 h') && fiveHourDetail.includes(localStamp(METERS[0].resetsAt)) && !fiveHourDetail.includes(METERS[0].resetsAt), 'the row rich card shows each quota window, dollars and reset time converted to local time', fiveHourDetail)
+  const fiveHourSegments = accountCard?.rows.find(([label]) => label === '5-hour')?.[2] ?? []
+  const monthlySegments = accountCard?.rows.find(([label]) => label === 'Monthly')?.[2] ?? []
+  check(JSON.stringify(fiveHourSegments) === JSON.stringify(['4% · $0.00 / $12.00', 'resets in 2 h', localStamp(METERS[0].resetsAt)]) && JSON.stringify(monthlySegments) === JSON.stringify(['100% · $40.00 / $60.00', 'resets in 20 d', 'Rate limited', localStamp(METERS[2].resetsAt)]) && SOURCE.includes('.ph-rowLine{display:block;white-space:nowrap}') && /\.ph-statusText\{[^}]*text-wrap:balance/.test(SOURCE), 'quota usage, countdown, throttled state and local reset time occupy intentional non-breaking lines so dates never split mid-value and status copy balances without an orphan', JSON.stringify({ fiveHourSegments, monthlySegments }))
   check([...metered.querySelectorAll('.pu-meterTag')].every((node) => (node.textContent ?? '') === '') && [...metered.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(',') === '5-hour,Weekly,Monthly', 'quota tags are icon-only while progressbars retain the full localized window names', [...metered.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(','))
   const periodTags = [...metered.querySelectorAll('.pu-meterTag')]
   const periodGlyphs = periodTags.map((node) => node.firstElementChild)
@@ -325,8 +334,9 @@ async function mount(locale = 'en', options = {}) {
   check(metrics.filter((node) => node.hasAttribute('data-major')).map((node) => node.getAttribute('data-kind')).join(',') === 'tokens,requests', 'total tokens and requests are the two primary metrics')
   check(metrics[4]?.parentElement === usageLines[1] && metrics[4] === usageLines[1]?.lastElementChild, 'failures sit at the right end of the request row', usageLines[1]?.textContent)
   check((usage?.textContent ?? '') === '1.5万1.2万3,000121' && !(usage?.textContent ?? '').includes('Tokens today') && !(usage?.textContent ?? '').includes('Requests') && metered.querySelector('.pu-statLabel') === null, 'the two-line block shows only icons and values, with no visible prose captions', usage?.textContent)
-  check(metrics.map((node) => node.getAttribute('aria-label')).join('|') === 'Total tokens today: 1.5万|Input tokens today: 1.2万|Output tokens today: 3,000|Requests today: 12|Failures today: 1' && metrics.every((node) => node.getAttribute('title') === node.getAttribute('aria-label')), 'every icon metric keeps a full accessible label and title', metrics.map((node) => node.getAttribute('aria-label')).join(' | '))
-  check((usage?.getAttribute('title') ?? '').includes('Today 1.5万 · 12 req · 1 fail'), 'the usage group title keeps the localized summary', usage?.getAttribute('title'))
+  check(metrics.map((node) => node.getAttribute('aria-label')).join('|') === 'Total tokens today: 1.5万|Input tokens today: 1.2万|Output tokens today: 3,000|Requests today: 12|Failures today: 1' && metrics.every((node) => node.getAttribute('title') === null), 'every icon metric keeps a full accessible label without a native browser title', metrics.map((node) => node.getAttribute('aria-label')).join(' | '))
+  const exact = (value) => new Intl.NumberFormat(undefined).format(value)
+  check(usage?.getAttribute('title') === null && accountCard?.rows.slice(-5).map(([label, value]) => `${label}=${value}`).join('|') === `Total tokens=${exact(15000)}|Input tokens=${exact(12000)}|Output tokens=${exact(3000)}|Requests=12|Failures=1` && page.container.querySelectorAll('[data-dsh="HoverCard"]').length === 3, 'each account has one full-row official rich card exposing exact token, request and failure counts', JSON.stringify(accountCard))
   check(rows[2]?.querySelectorAll('.pu-metric[data-zero]').length === 5, 'an idle account recedes all five zero-valued metrics')
   const spark = metered.querySelector('.pu-spark')
   check(spark?.querySelectorAll('rect').length === 14, 'the sparkline draws 14 bars', String(spark?.querySelectorAll('rect').length))
@@ -337,15 +347,9 @@ async function mount(locale = 'en', options = {}) {
   const errorLabel = errorIcon?.getAttribute('aria-label') ?? ''
   check(errorLabel === FRIENDLY_QUOTA && !errorLabel.includes('QUOTA') && !errorLabel.includes('TypeError') && !errorLabel.includes('sk-secret') && !errorLabel.includes('/srv/'), 'the error icon carries a friendly localized quota message instead of the raw exception or code', errorLabel)
   check(!(metered.textContent ?? '').includes('TypeError') && !(metered.textContent ?? '').includes('socket') && !(metered.textContent ?? '').includes('sk-secret'), 'raw exception text and secrets stay out of the visible row layout')
-  await act(async () => { errorIcon.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })) })
-  const hoverTip = page.container.querySelector('.pu-tooltip')
-  check(hoverTip?.getAttribute('role') === 'tooltip' && hoverTip?.textContent === FRIENDLY_QUOTA, 'hovering the error icon shows only the friendly message in a tooltip', hoverTip?.textContent)
-  await act(async () => { errorIcon.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true })) })
-  check(page.container.querySelector('.pu-tooltip') === null, 'leaving the error icon hides the tooltip')
-  await act(async () => { errorIcon.focus() })
-  check(page.container.querySelector('.pu-tooltip')?.textContent === FRIENDLY_QUOTA, 'keyboard focus shows the same sanitized error tooltip')
-  await act(async () => { errorIcon.blur() })
-  check(page.container.querySelector('.pu-tooltip') === null, 'blurring the error icon hides the tooltip')
+  check(errorIcon?.getAttribute('data-dsh-hovercard') === null && errorIcon?.getAttribute('title') === null && metered?.getAttribute('data-dsh-hovercard') === '主账号' && accountCard?.grouped === true && accountCard?.side === 'start' && accountCard?.gap === 16 && accountCard?.surface === 'theme' && accountCard?.openDelayMs === 220 && accountCard?.rows.length === 9 && !JSON.stringify(accountCard).includes('TypeError') && !JSON.stringify(accountCard).includes('sk-secret'), 'the full account row owns the official theme HoverCard with the same 16px gap as Forge; its status and metrics stay sanitized and the icon keeps only its aria-label', JSON.stringify(accountCard))
+  check(SOURCE.includes('.pu-rows>span{margin-left:-12px;margin-right:-8px}') && rowsCss.includes('padding:0 8px 6px 6px'), 'the official HoverCard anchor extends past the list and block inset to the visible panel boundary so its 16px gap renders like Forge, while row content keeps its original inset')
+  check(page.container.querySelector('.pu-tooltip') === null && !SOURCE.includes('.pu-tooltip') && !SOURCE.includes('@keyframes pu-tooltip-in'), 'the legacy hand-built tooltip and its per-element mouse state are removed')
   check(rows[2]?.querySelector('.pu-spark') === null, 'an account without day buckets draws no sparkline')
   check(rows[2]?.querySelector('[role="progressbar"]') === null, 'an account without a probe draws no meters')
 
@@ -367,13 +371,17 @@ async function mount(locale = 'en', options = {}) {
   const row = page.container.querySelectorAll('.pu-row')[1]
   const summary = row?.querySelector('.pu-quotaSummary')
   check(summary?.getAttribute('data-tone') === 'neutral' && (summary?.textContent ?? '') === 'resets in 2 h', 'a healthy quota row uses its right side for the nearest reset countdown', summary?.textContent)
-  check(summary?.querySelector('.pu-quotaSummaryIcon svg path')?.getAttribute('d') === 'M8 4V8.5L11 10' && (summary?.getAttribute('title') ?? '').includes('5-hour · resets in 2 h') && (summary?.getAttribute('title') ?? '').includes(localStamp(METERS[0].resetsAt)) && !(summary?.getAttribute('title') ?? '').includes(METERS[0].resetsAt), 'the reset summary carries the native clock glyph and full window/local-time title', summary?.getAttribute('title'))
+  const healthyCard = globalThis.__dshHoverCards.findLast((card) => card.title === '主账号' && card.caption === 'OpenCode Go')
+  const healthyFiveHour = healthyCard?.rows.find(([label]) => label === '5-hour')?.[1] ?? ''
+  check(summary?.querySelector('.pu-quotaSummaryIcon svg path')?.getAttribute('d') === 'M8 4V8.5L11 10' && summary?.getAttribute('title') === null && healthyCard?.tone === 'error' && healthyCard?.status === FRIENDLY_QUOTA && healthyFiveHour.includes('4%') && healthyFiveHour.includes('resets in 2 h') && healthyFiveHour.includes(localStamp(METERS[0].resetsAt)) && !healthyFiveHour.includes(METERS[0].resetsAt), 'the reset summary keeps its clock glyph while the full-row official HoverCard keeps the sticky account error, healthy window usage and local reset time', JSON.stringify(healthyCard))
   check(row?.querySelectorAll('.pu-pct').length === 0 && row?.querySelectorAll('[role="progressbar"]').length === 3, 'healthy bars keep their accessible progress values without visible percentages', row?.querySelector('.pu-quota')?.textContent)
   await page.unmount()
   const zh = await mount('zh')
   const zhHealthyRow = zh.container.querySelectorAll('.pu-row')[1]
   const zhHealthySummary = zhHealthyRow?.querySelector('.pu-quotaSummary')
-  check([...zhHealthyRow.querySelectorAll('.pu-meterTag')].every((node) => (node.textContent ?? '') === '') && [...zhHealthyRow.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(',') === '5 小时,每周,每月' && zhHealthySummary?.textContent === '2 小时后重置' && (zhHealthySummary?.getAttribute('title') ?? '').includes('5 小时 · 2 小时后重置'), 'the healthy quota row keeps icon-only tags while window names and countdown are localized through the Chinese dictionary', zhHealthyRow?.querySelector('.pu-quota')?.textContent)
+  const zhCard = globalThis.__dshHoverCards.findLast((card) => card.title === '主账号' && card.caption === 'OpenCode Go')
+  const zhFiveHour = zhCard?.rows.find(([label]) => label === '5 小时')?.[1] ?? ''
+  check([...zhHealthyRow.querySelectorAll('.pu-meterTag')].every((node) => (node.textContent ?? '') === '') && [...zhHealthyRow.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(',') === '5 小时,每周,每月' && zhHealthySummary?.textContent === '2 小时后重置' && zhHealthySummary?.getAttribute('title') === null && zhCard?.tone === 'error' && zhCard?.status?.includes('额度已用尽') && zhFiveHour.includes('4%') && zhFiveHour.includes('2 小时后重置'), 'the healthy quota row keeps icon-only tags while the full-row official rich card localizes the sticky status, window names and countdown through the Chinese dictionary', JSON.stringify(zhCard))
   await zh.unmount()
 }
 
@@ -458,9 +466,7 @@ async function mount(locale = 'en', options = {}) {
   check((state?.textContent ?? '').includes('Usage unavailable'), 'a non-JSON body shows a short unavailable state', state?.textContent)
   check((icon?.getAttribute('aria-label') ?? '').includes('not JSON'), 'the error icon aria-label carries the parse failure', icon?.getAttribute('aria-label'))
   check(!(state?.textContent ?? '').includes('not JSON'), 'the verbose parse failure stays out of the visible layout')
-  await act(async () => { icon.focus() })
-  check((broken.container.querySelector('.pu-tooltip')?.textContent ?? '').includes('not JSON'), 'focusing the load error icon reveals its tooltip')
-  await act(async () => { icon.blur() })
+  check(icon?.getAttribute('data-dsh-hovercard') === null && icon?.getAttribute('title') === null && globalThis.__dshHoverCards.length === 0, 'load failures show the plain error icon and Retry action without a dangling row HoverCard')
   await broken.unmount()
 }
 
@@ -476,7 +482,7 @@ async function mount(locale = 'en', options = {}) {
   check(before >= 1, 'mounting the panel read the snapshot once', String(before))
   balanceResponder = () => jsonResponse(200, snapshot())
   const balanceButton = [...page.container.querySelectorAll('button')].find((node) => node.getAttribute('aria-label') === 'Refresh balances')
-  check(balanceButton?.querySelector('svg') !== null && (balanceButton?.textContent ?? '').trim() === '' && balanceButton?.getAttribute('title') === 'Refresh balances', 'the balance action is an icon-only 24px button with an accessible label', balanceButton?.getAttribute('aria-label'))
+  check(balanceButton?.querySelector('svg') !== null && (balanceButton?.textContent ?? '').trim() === '' && balanceButton?.getAttribute('title') === null && balanceButton?.getAttribute('data-dsh-tooltip') === 'Refresh balances', 'the balance action is an icon-only 24px button with an accessible label and the official Tooltip', balanceButton?.outerHTML.slice(0, 240))
   await act(async () => { balanceButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await flush(8)
   const posted = fetchCalls.find((call) => call.method === 'POST')
