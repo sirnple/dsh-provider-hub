@@ -432,10 +432,10 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pu-blockName{flex:0 1 auto;min-width:0;overflow:hidden;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);font-weight:600;line-height:20px;text-overflow:ellipsis;white-space:nowrap}
 .pu-blockHead > .pu-statusIcon{flex:none;margin-left:auto}
 .pu-rows{display:flex;flex-direction:column;gap:0;min-width:0;margin:0;padding:0 8px 6px 6px;list-style:none}
-.pu-rows>span{margin-left:-14px;margin-right:-8px}
-.pu-row{position:relative;display:flex;flex-direction:column;gap:3px;min-width:0;padding:4px 8px 6px 14px}
+.pu-rows>span{margin-left:-6px;margin-right:-8px}
+.pu-row{position:relative;display:flex;flex-direction:column;gap:3px;min-width:0;padding:4px 8px 6px 6px}
 .pu-rows>span + span>.pu-row{padding-top:8px}
-.pu-rows>span + span>.pu-row::before{content:'';position:absolute;top:0;left:14px;right:8px;height:.5px;background:var(--dsw-alias-border-l1)}
+.pu-rows>span + span>.pu-row::before{content:'';position:absolute;top:0;left:6px;right:8px;height:.5px;background:var(--dsw-alias-border-l1)}
 .pu-rowHead{display:flex;align-items:center;gap:6px;min-width:0;min-height:20px}
 .pu-rowToggle{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;max-width:100%;padding:0;border:0;border-radius:var(--dsw-radius-xs);background:0 0;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .pu-rowChevron{margin-left:1px}
