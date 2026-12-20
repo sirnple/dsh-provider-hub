@@ -52,7 +52,7 @@ key 今天用了多少、哪个账号还有额度。这个插件把「提供商 
 插件不发明新的登录方式，只是在 DSH 已有的两种凭据上加了一层「多账号 + 归属」：
 
 - **API Key（默认）** —— 目录提供商与自定义端点都用它。凭据存在 DSH 的 credential store，插件只保存引用名（如 `OPENCODE_GO_API_KEY_1`），不落明文。
-- **OAuth（内置 Grok Build、ChatGPT 订阅；WorkBuddy 走本地网关）** —— xAI 的 Grok Build / SuperGrok 订阅与 ChatGPT Plus / Pro / Business / Enterprise 订阅分别通过各自官方 CLI 的设备码流程登录，不用 API Key 或 API credits。插件自己完成设备码授权、token 刷新，并把两份 Responses 协议翻译成 DSH 的流式事件，不需要 grok2api 或其它本地网关。OpenAI API Key 仍走目录里的 **OpenAI**，与订阅 OAuth 的 **ChatGPT (OAuth)** 分开。详见 [Grok Build](plugin/README.md#grok-build-native-oauth) 与 [ChatGPT 订阅](plugin/README.md#chatgpt-subscription-native-oauth)。
+- **OAuth（内置 Grok Build、ChatGPT 订阅；WorkBuddy 走本地网关）** —— xAI 的 Grok Build / SuperGrok 订阅与 ChatGPT Plus / Pro / Business / Enterprise 订阅分别通过各自官方 CLI 的设备码流程登录，不用 API Key 或 API credits。插件自己完成设备码授权、token 刷新，并把两份 Responses 协议翻译成 DSH 的流式事件，不需要 grok2api 或其它本地网关。OpenAI API Key 仍走目录里的 **OpenAI**，与订阅 OAuth 的 **ChatGPT (OAuth)** 分开。详见 [Grok Build](plugin/DEVELOPMENT.md#grok-build-native-oauth) 与 [ChatGPT 订阅](plugin/DEVELOPMENT.md#chatgpt-subscription-native-oauth)。
 
 其余提供商若将来也需要订阅制 OAuth，按同样的形状加一个适配器即可（`plugin/grok.js` 是参考实现）。
 
@@ -117,7 +117,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 - 提供商卡片：id、是否目录提供商、当前活跃账号；每行一个账号，含凭据引用、配额条、今日用量
 - 添加提供商：目录提供商（列表可选，选中后填 key）、自定义端点（协议 + 端点 + 探测模型）、Grok Build（直接登录）
 - 自动换号开关：错误码可勾选，显示「每个请求最多切换几次」
-- 自动压缩阈值：窗口百分比 / 固定 token 预算切换、按模型覆盖（官方 `Menu` 搜索式下拉框从当前 DSH 模型目录选择并按提供商分组，选择后即检测模型的上下文窗口、输出预留与可用输入上限，容量、不可用原因与截断后的实际触发值全部就地显示）；保存后下一次原生压力检查即生效，无需重启。已安装的 `dsh-context` 侧栏“自动压缩触发线”和保留区图形会显示实际生效的百分比、全局 token 预算或模型覆盖预算；这需要其本机客户端安装配套的只读桥接补丁，见 [插件说明](plugin/README.md)
+- 自动压缩阈值：窗口百分比 / 固定 token 预算切换、按模型覆盖（官方 `Menu` 搜索式下拉框从当前 DSH 模型目录选择并按提供商分组，选择后即检测模型的上下文窗口、输出预留与可用输入上限，容量、不可用原因与截断后的实际触发值全部就地显示）；保存后下一次原生压力检查即生效，无需重启。已安装的 `dsh-context` 侧栏“自动压缩触发线”和保留区图形会显示实际生效的百分比、全局 token 预算或模型覆盖预算；这需要其本机客户端安装配套的只读桥接补丁，见 [插件开发文档](plugin/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](plugin/README.md)。
 - 目录导入：把已在 `llm-pi-ai` 里手配的路由纳管，不改动密钥与模型
 
 **设置 → 用量与余额**，与内置会话面板里的用量分栏共用同一份快照
@@ -205,7 +205,7 @@ assets/      市场图标（位图）
 - 一个路由一个活跃账号，没有「按会话/按请求挑 key」
 - 账本只记本插件经手的调用；切换前的历史不回填
 - 余额探测依赖各家接口，上游改字段就会显示为「余额不可用」而不是瞎猜数字
-- Grok Build 适配器目前无状态（未做 prompt cache / 会话亲和 / 压缩），命中率低于官方 CLI；理由见 [plugin/README.md](plugin/README.md#limits-by-design)
+- Grok Build 适配器目前无状态（未做 prompt cache / 会话亲和 / 压缩），命中率低于官方 CLI；理由见 [plugin/DEVELOPMENT.md](plugin/DEVELOPMENT.md#limits-by-design)
 
 ## License
 

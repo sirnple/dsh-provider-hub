@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Providers & Accounts",
-    "description": "Onboard third-party model providers, manage multiple API-key accounts, failover, usage quotas and balances, and configure automatic compaction thresholds by window percentage, fixed token budget or per-model overrides."
+    "description": "Manage model providers and multiple accounts in one place: catalog and custom endpoints, API keys, native Grok Build and ChatGPT subscription OAuth, automatic account failover, per-account quotas and daily usage, plus configurable automatic compaction thresholds."
   }
 }

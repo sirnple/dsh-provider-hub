@@ -1,6 +1,6 @@
 {
   "name": "@sirnple/dsh-provider-hub",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Model provider and account hub for DeepSeek Harness: multi-account API keys per provider with failover, a per-account usage/quota section in the built-in Session panel, and native Grok Build and ChatGPT subscription OAuth.",
   "type": "module",
   "icon": "./assets/icon-180.png",
@@ -22,7 +22,10 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
-    "assets/icon-180.png"
+    "assets/icon-180.png",
+    "assets/guide/usage-hover.gif",
+    "assets/guide/usage-hover.png",
+    "screenshots.json"
   ],
   "peerDependencies": {
     "@deepseek-ai/dsh-compaction-basic": ">=0.2.2-rc.1",

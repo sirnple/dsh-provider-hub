@@ -1,548 +1,213 @@
 # dsh-provider-hub · 模型提供商与账号
 
-A DeepSeek Harness bundle that adds two pages to Settings:
+给 DeepSeek Harness（DSH）用户用的提供商管理插件：把多个模型服务商、多个账号、用量与订阅登录放到一个地方。
 
-- **模型提供商与账号 / Model providers** — onboard third-party model providers and keep several
-  API-key accounts for one provider, switch the account a request uses, and fail over automatically
-  when an account cannot serve a request.
-- **用量与余额 / Usage & balance** — per-account token/request accounting from the harness itself,
-  plus provider-reported quota percentages, spend meters and prepaid balance where the provider
-  exposes them (OpenCode Go/Zen, DeepSeek, OpenRouter).
+## 你会在什么时候需要它
 
-## 模型提供商与账号
+它不是新的模型，也不是聊天入口。它解决的是日常使用 DSH 时，账号和额度相关的琐事。
 
-- **接入第三方提供商** — onboard any provider the installed pi-ai catalog ships (OpenCode Go,
-  OpenAI, Anthropic, DeepSeek, OpenRouter, Z.AI, Kimi, Qwen, MiniMax, …) with just an API key, or
-  declare any OpenAI- or Anthropic-compatible endpoint with a discovered model list.
-- **多账号** — store any number of named accounts per provider. Every account owns its own
-  credential reference, so its key lives in the harness credential store rather than in
-  `cordis.patch.yml`. Extra accounts get unique references (`OPENCODE_GO_2_API_KEY`, …) so two
-  accounts can never read the same stored key.
-- **列表排序** — the configured provider cards, add-provider catalog and usage-panel provider
-  groups sort by the first letter of the display name (case-insensitive; Chinese names use their
-  pinyin initial). Sorting is display-only: stored provider order, account order and provider
-  indexes stay unchanged.
-- **真实密钥校验** — **测试** verifies the account's stored key against the provider with a real
-  request, because catalogue-backed discovery answers from installed metadata without any network
-  call and therefore cannot tell a good key from a rejected one. A provider with no probe (for
-  example a hand-declared gateway) is labelled *(catalogue models only, key not verified)* instead
-  of claiming success; a rejected key shows the provider's own message.
-- **切换账号** — one provider route, several accounts. Every provider card carries a **account
-  switcher** (one pill per account, the current one highlighted, plus "takes effect on the next
-  model request"), and every account row also offers **使用**. A switch writes the route's single
-  `apiKeyEnv` field, and pi-ai resolves that reference per request, so the next request uses the
-  new account with no restart. A successful switch is reported by name, and the usage page shows an
-  **auto-skipped** counter on accounts the failover has moved away from.
-- **自动切换 (failover)** — when a request dies before producing content because the account cannot
-  serve it (`QUOTA`, `AUTH`, `INVALID_CREDENTIAL`, `MISSING_CREDENTIAL`), the Host switches to the
-  next untried account and re-issues the call, up to `maxHops` times. `RATE_LIMIT` is left to the
-  retry middleware, which waits instead of burning another account.
-- **路由修复 / self-healing** — the page owns the provider list, so the routes it names must exist.
-  On activation, on our own config change and on every `llm/adapters-updated` event the Host
-  reconciles: a provider with accounts whose `llm-pi-ai` route is missing is created (catalog route
-  from the account's reference, custom route with its endpoint fields), a keyless route is pointed
-  at an account, and a route whose reference no longer resolves is repointed. A healthy route is
-  never touched, the provider's display name is filled in when absent (so the model picker names the
-  group), and the last served reference is remembered so a repair keeps the account you chose. The
-  page also offers **创建路由** as a manual action, and deleting a provider removes the page entry
-  **before** the route so a refused write can never leave "route gone, provider still listed".
+### 场景一：同一家服务商有主账号和备用 Key，额度用完就得手改配置
 
-### 账号与模型选择器的关系
+你可能同时持有同一家服务商的几把 API Key：主账号平时用，活动赠送的账号或备用账号等主账号不可用时再上。DSH 的一条模型路由通常只认一个凭据引用，换 Key 要改配置、重载，还要记住每把 Key 对应哪个账号。
 
-The model picker lists **pi-ai routes**, not accounts: one provider route is one group of models
-(`opencode-go` → its catalog models). Account switching is a separate action: **使用** on the
-**模型提供商与账号** page repoints the route's `apiKeyEnv`, and automatic failover does the same when
-a request hits a quota/credential failure. If you want every account to appear separately in the
-picker, that needs one route per account — and because `opencode-go` speaks three protocols
-(anthropic-messages, openai-completions, openai-responses), each account would become three declared
-routes that lose catalog metadata, reasoning levels and pricing.
+这个插件允许你在同一个提供商下保存多个账号，点一下就能切换当前账号。打开「账号自动切换」后，一次请求如果在**还没产出任何内容之前**就因为额度耗尽、密钥被拒或凭据缺失而失败，插件会改用下一个账号重新发起请求，默认每个请求最多切换 2 次。每次尝试记在真正处理它的账号名下。
 
-## 用量与余额
+它适合「主账号 + 备用账号」的轮换，不是把多个账号的额度叠加，也不是把同一个请求同时发给多个账号。
 
-The usage surface is a custom section of the **built-in Session panel**, not a Settings page and not
-a separate header popover. It registers on `conversation.session.panel.section` with id
-`provider-usage` and `order: 50`, so it renders directly below the built-in Environment section
-(`order: 0`) and above Change requests (`order: 100`). The host owns the panel toggle, persisted
-dock preference, narrow-window overlay fallback, Escape/outside dismissal, 300–360 px responsive
-width, rounded surface, elevation, scrolling and section collapse. Usage therefore follows the same
-show/hide and docking logic as Environment and keeps the exact same width and surface style; no
-separate header pill, dialog, portal or geometry code is involved.
+### 场景二：不知道哪个账号还能用，也不知道今天用了多少
 
-The section refreshes itself every 15 s while the built-in panel is visible and Chat is the active
-view, reading once on mount and on returning from a hidden document. When the panel is hidden the
-section unmounts and its timer is cleared. A usage read older than five minutes also makes the Host
-probe the provider consoles again in the background, so the numbers do not go stale between manual
-refreshes. A failed refresh keeps the last successful fields and quota meters, marks them
-`stale: true` with `lastOkAt`, and retries a failed round after `30 s` instead of waiting the full
-five minutes. The bars stay on the account row while the amber availability icon reports the
-probe problem. A first failure with no cached reading shows no meters rather than inventing zero
-bars. Raw probe exceptions remain only in the local ledger and never enter the page snapshot.
+账号多了以后，真正麻烦的是「现在该用哪一个」：主账号的 5 小时窗口是不是快满了？每周额度重置了没有？备用 Key 今天请求失败了几次？以前只能分别打开各家控制台。
 
-All numbers come from this Host process, so they work without reading any provider dashboard HTML.
-The section follows the host's own type scale and rhythm: 13px primary account labels, 12px
-secondary/tertiary metadata, 6px row insets and 16px status glyphs, with no outlined chips.
+插件会按提供商分组、按账号分行显示当前状态：
 
-Each provider is its own filled card using the same `--dsw-alias-bg-module-platform` surface,
-`--dsw-radius-sm` corners and 4px list gap as the built-in Change-requests cards. The card header
-is 36px high and leads with one 16px official provider logo tile (the host's native icon box) and a
-single 13px semibold provider
-name; the technical id stays in `data-provider`, `aria-label` and the name's hover title instead of
-being repeated on screen. All 23 presets and the known catalog providers
-map to inline vector marks (OpenCode, OpenAI, Anthropic, DeepSeek, OpenRouter, Google, Groq,
-Mistral, xAI, Grok, Huawei, WorkBuddy, Z.AI, Moonshot/Kimi, Qwen, MiniMax, Cerebras, Together,
-Fireworks, NVIDIA, Hugging Face) stored in `PROVIDER_LOGOS`; the standalone client makes no logo
-requests at runtime. Icon artwork comes from [Iconify Logos](https://icon-sets.iconify.design/logos/),
-the [official Groq favicon](https://groq.com/favicon.svg), the
-[official OpenCode brand kit](https://opencode.ai/brand), and
-[theSVG WorkBuddy](https://thesvg.org/icon/workbuddy). An unknown custom provider id keeps the
-fallback: a stable two-letter mark and FNV-hashed tile hue. Multiple accounts of one provider stay
-together inside that provider's card, separated by a hairline rule when there is more than one.
+- 配额进度条、已用百分比、重置倒计时与本地重置时间；
+- 今日总 Token、输入 Token、输出 Token、请求数和失败数；
+- 已限流、额度已用尽、可用等账号状态；
+- 服务商提供余额接口时显示预付余额、赠送额度或充值余额。
 
-Each account row is:
+把鼠标移到会话侧栏的账号行，详细用量卡片会在面板左侧打开，不遮挡账号列表。下面的动图演示了这个交互。
 
-- **identity** — a `16px` native `user-outline` account glyph starts the row at the `6px` card
-  inset, directly beneath the provider logo. The account label stays at `30px` (`6px` inset +
-  `16px` icon + `8px` effective gap), aligned with the provider-name column. There is no
-  active-account dot after the label: the row always ends with its single availability icon,
-  with the provider-reported prepaid balance as plain tabular text immediately before it on the
-  right. The quota, balance-field and usage blocks use a `24px` left margin so their contents
-  stay aligned to the account label;
-- **quota** — a bounded left group of three inline meters. Each begins with an icon-only `12px`
-  decorative period glyph; no abbreviation or percentage is painted beside the bar. The 5-hour
-  glyph is the native `clock-outline`; credits use the native `gauge-outline`; the native library
-  has no calendar, so weekly uses a matching calendar with one range bar and monthly a calendar
-  with a six-dot date grid. Each meter is a filled bar
-  toned green → amber → red. Percentages are no longer painted
-   beside the bars; each bar keeps its percentage in `role="progressbar"` + `aria-valuenow`, and
-   its `aria-valuetext` carries the percentage and `$used / $limit`; the account row's rich
-   card carries those values plus each window's countdown, local reset time and limited status. The right side
-   shows a rate-limited warning (red) when any window is exhausted; otherwise it shows a clock and the nearest reset. If no
-  restart timestamp exists, that side stays empty rather than repeating a percent;
-- **usage** — two compact icon lines. The first line leads with the conversation's 16px
-  `database-outline` artwork (rendered at 14px) and today's total tokens (`input + output`), then
-  an up arrow with the input subtotal and a down arrow with the output subtotal. A 40px 14-bar
-  sparkline is right-aligned on this same token-usage line; its bars are each trailing day's
-  token total (`input + output`, not request counts). The second line uses the same native icon
-  family's `paper-plane-outline` for requests on the left, with a circled cross for failures
-  anchored at the right edge. The two usage
-  lines keep the same 3px vertical gap as the other account-row blocks (`.pu-row`). Their leading
-  icons occupy identical 14px boxes; the paper-plane glyph keeps the native `0 .5 15 15`
-  viewBox so its optical center lines up with the database cylinder. Numeric values are 12px
-  tabular type; the two totals
-  (tokens, requests) are semibold, supporting numbers are medium, and zero-valued metrics recede
-  to tertiary regular weight. Compact suffixes (`万`, `K`, `M`) sit in their own
-  `.pu-metricUnit` span with medium weight (regular for zero), so the total's semibold applies to
-  the number and every unit glyph keeps the same weight across the row. There are no visible
-  caption words. Every metric instead carries a
-  complete localized `aria-label`/`title` (`Total tokens today: …`, `Input tokens today: …`,
-  `Output tokens today: …`, `Requests today: …`, `Failures today: …`) and the group title keeps
-  the full localized summary. The database and paper-plane path data are copied from this Harness
-  client's `dsh-client-ui-primitives` artwork so the account panel matches the conversation.
+### 场景三：想用自己的 ChatGPT 或 Grok 订阅，不想再折腾一遍 API Key
 
-All visible countdown phrases plus every quota, `aria-label` and hover-card text come from the `en`
-and `zh` dictionaries through `t()`. Period glyphs are `aria-hidden` and contain no text, so
-assistive technology reads the full localized window name (`5-hour` / `Weekly` / `Monthly` or
-`5 小时` / `每周` / `每月`) from the meter's progressbar label and tooltip.
+ChatGPT 订阅和 OpenAI API 是两套账号体系；Grok Build 也有自己的 OAuth。插件内置原生 OAuth 适配器：
 
-A provider that reports no ratio (DeepSeek) shows its balance fields as labelled inline values instead
-of bars. There is no summary card, no stacked bar, and no large chart — those were the bulk of the
-previous page.
+- **ChatGPT 订阅**：通过 OpenAI 设备码授权登录，不需要 API Key，不消耗 API credits；登录后可查看订阅窗口配额。
+- **Grok Build**：使用 xAI 账号（SuperGrok）登录，不需要 API Key。
 
-Providers and accounts fold independently. Each provider header is a native button with the
-Harness `chevron-down-outline` disclosure glyph (rotated right when collapsed); it controls that
-provider's account group, including the empty-account notice. Each account identity is also a
-button with its own chevron: collapsing hides that account's `.pu-rowBody` (period meters, reset
-summary, balance fields and both usage lines) while the identity row keeps the account glyph,
-label, prepaid balance and rightmost availability icon visible. Both controls expose
-`aria-expanded` and `aria-controls`, rotate the chevron through CSS, and use native buttons so
-Enter and Space work. A provider fold preserves the fold state of each account inside it.
-Collapsed ids and keys are stored in `localStorage` under
-`dsh-provider-accounts.usage.collapsed.v1`; malformed or unavailable storage starts expanded.
+两种方式都可以添加多个账号，每个账号单独保存和刷新自己的登录令牌。模型请求仍由 DSH 发出；插件负责设备码登录、令牌刷新，以及把订阅接口的响应转换为 DSH 能识别的流式事件，不需要额外部署本地网关。
 
-Failure details never expand inside the panel. Every account row ends with one `16px`
-availability icon: a green circled check (`Available` / `可用`) for a usable account with no
-reported problem; an amber warning triangle when the balance probe is unavailable but there is
-no request error; and a red warning triangle when the last request error is present. A request
-that ends with a non-error `finish` clears that sticky red marker, while historical failure
-totals stay intact; an attempt that ends without a terminal finish (cancel or disconnect)
-leaves the marker in place so an unverified outcome is not shown as recovered. Request
-exceptions are never shown as provider text: the Host snapshot projects `lastError` to the
-stable `code` and timestamp only (the raw ledger text stays local for diagnosis), and the client
-maps `QUOTA`, `RATE_LIMIT` / `RATE_LIMITED`, `AUTH` / `INVALID_CREDENTIAL`,
-`MISSING_CREDENTIAL` and unknown codes to localized user-facing phrases. The entire account row is
-one official `HoverCard` anchor (`side: 'start'`, `gap: 16`, grouped, theme surface), matching Forge's `ChangeRequestCard`. Forge fills its `li.change` row and places the block-level HoverCard wrapper inside it, so `gap: 16` is measured from the visible filled row edge. Here the wrapper cancels the `.pu-rows` list's `6px`/`8px` horizontal padding to span the full filled `.pu-block` edge-to-edge; matching `6px`/`8px` horizontal padding on `li.pu-row` plus an inset divider pseudo-element keeps all account icons and content in their original columns. The card
-portal card always opens outside the right panel on its left instead of covering another account.
-The rich content carries the account label and provider, localized `Available` or sanitized
-failure status, each quota window, and exact today totals, input/output tokens, requests and
-failures. Quota usage, countdown, limited state and local reset time are deliberate non-breaking
-lines; a two-clause status breaks at punctuation and uses balanced wrapping so dates and words
-stay intact. `aria-label` keeps the same friendly status for assistive technology. Load failures and the unsupported Host state show a short `Usage unavailable` line
-with an icon and Retry, while a balance-refresh result briefly appears as a check or warning icon
-beside the refresh action. The refresh action itself is a quiet 24px ghost button with a small
-circular-arrow glyph; its text lives in `aria-label` and the official `Tooltip`, not in the toolbar. The status icon, quota bars, reset summary and compact usage block share that single full-row HoverCard; they are not separate tooltip anchors. Provider settings use the same official primitive for informational cards: a provider header summarizes type, account count, active account and credential reference, while each account row summarizes provider identity, sign-in or configuration state, credential reference, quota windows and today totals, with copy explaining the existing login, switch, test, edit and remove controls on the card. Provider and account status dots, credential references and account-switch chips have no Tooltip; native titles are absent. Only short control hints (refresh balance) and model identifiers keep the compact official Tooltip. The compaction model selector has no popup: detected limits, errors and the clamped trigger remain inline. The snapshot age
-is likewise a 12px clock glyph plus the relative time (`刚刚`, `1 分钟前`), with the full
-`Updated …` phrase reserved for its accessible label.
+### 场景四：模型来源不止一个，设置散落在很多地方
 
-- **本地用量台账** — every model attempt on a managed route is attributed to the account the route
-  resolved at that moment: requests, failures, input/output/cache/reasoning tokens, last-used time,
-  last error code, and per-day buckets (retained 90 days). Persisted to
-  `$DSH_HOME/storages/provider-accounts/usage.json`; nothing is written into configuration.
-- **提供商侧配额/余额** — probed **per account** with that account's own stored key (write-only,
-  never rendered):
+除了目录里的提供商，你可能还有自建的兼容端点、公司网关，或以前手工写好的提供商路由。
 
-  | Provider | Probe | What the account row draws |
-  |---|---|---|
-  | OpenCode Go / Zen | `GET https://opencode.ai/zen/go/v1/usage` (+ optional `console/api/billing/status`, `console/api/go/status`) | 5-hour / weekly / monthly **usage bars** with reset countdowns, `rate-limited` state, the account's prepaid **balance chip**, and spend meters from the console (`used / limit` under each bar) |
-  | DeepSeek | `GET https://api.deepseek.com/user/balance` | the account's balance chips (total / granted / topped-up) |
-  | OpenRouter | `GET https://openrouter.ai/api/v1/credits` | one **credits bar** (`used / purchased`) plus limit/used/remaining chips |
-  | xAI | `GET https://api.x.ai/v1/api-key` (key check only) | no quota API exists — the block shows a **No quota API** chip, the key's `active` status, its name and creation time, and the local usage line |
+插件把这些入口放在「设置 → 模型提供商与账号」：
 
-  The `console/api/*` calls are undocumented enrichment: they are tried separately and their
-  failure never hides the official usage percentages. A refused probe is recorded for that account
-  alone and rendered as a warning inside its own row (for example an account with a valid key but no
-- The ledger is read when the section mounts and then every 15 s while the built-in Session panel is
-  open, paused while the tab is hidden and stopped when the panel hides and unmounts the section.
-  **刷新余额** is the only manual action: it re-probes every configured account, because it costs
-  upstream calls.
+- 从 DSH 内置目录添加提供商，模型列表与能力来自目录本身；
+- 添加自定义端点，填写 API 协议、端点地址和要使用的模型；
+- 导入已经在 DSH 中手工配置的提供商，纳管时不改原来的密钥和路由；
+- 在同一页编辑账号、测试连接、切换账号、设置自动切换规则。
 
-### Read API the section uses
+### 场景五：长对话的自动压缩触发得不是时候
 
-Both endpoints are exact Fetch routes on the authenticated `/api` bridge, so the browser calls them
-with a plain same-origin `fetch` and no Remote contribution of its own:
+上下文快满时，DSH 会自动压缩较早的对话，给新内容腾位置。如果你觉得默认触发点太晚容易失败，或太早丢掉细节，可以在插件里设置自动压缩阈值：
 
-| Route | Purpose |
-|---|---|
-| `GET /api/provider-accounts-usage` | the whole snapshot (providers, accounts, balances, `updatedAt`) |
-| `POST /api/provider-accounts-balance` | re-probe balances, then answer with the same snapshot |
-| `POST /api/provider-accounts-test` | verify one account's stored key against its provider (`{ providerId, ref? }`) and answer `{ supported, ok, error? }` |
+- 按可用窗口的百分比；
+- 按固定的 Token 预算；
+- 为某个模型单独覆盖全局设置。
 
-## Grok Build (native OAuth)
+选择模型时，页面会读取当前模型的上下文窗口、输出预留和可用输入上限，并显示实际生效的阈值。保存后从下一次原生压力检查开始生效，不需要重启。这项功能只控制 DSH 自带的自动压缩，不改变模型本身的能力。
 
-A SuperGrok / Grok Build subscription authenticates with **OAuth**, not API credits, so an `xai-…`
-API key cannot use it. This plugin therefore implements the flow itself — no gateway, no external
-service, only requests to x.ai:
+## 使用前先了解这些边界
 
-- **Device OAuth** with the official CLI client (`b1a00492-073a-47ea-816f-4c329264a828`,
-  `https://auth.x.ai/oauth2/device/code` → `https://auth.x.ai/oauth2/token`), including
-  `authorization_pending` / `slow_down` handling and refresh-token rotation.
-- **Token storage** as a write-only credential bundle under `GROK_BUILD_OAUTH`; the access token is
-  refreshed automatically when it is within a minute of expiry.
-- **Account identity** uses the token's `email` claim when present. Build access tokens observed
-  in practice carry only `sub`; the plugin then reads the signed-in profile from
-  `/user?include=subscription` and stores its email in the credential bundle. A sign-in that
-  raced the first status read could previously persist the localized fallback (`Grok Build 账号` /
-  `Grok Build account`); the usage snapshot substitutes the verified email for that placeholder
-  and the settings page repairs the stored label once. When the profile endpoint is unreachable,
-  the stable OAuth subject is shown instead as `Grok Build · <first 8 id characters>`, so two
-  accounts never collapse into one generic name. A user-chosen custom label stays unchanged.
-- **Upstream**: `https://cli-chat-proxy.grok.com/v1` with the CLI identity headers
-  (`x-xai-token-auth: xai-grok-cli`, `x-grok-client-version: 1.0.60`,
-  `x-grok-client-identifier: grok-shell`, `x-grok-client-mode: headless`,
-  `user-agent: grok-shell/1.0.60 (linux; x86_64)`).
-- **Protocol**: `POST /responses` (Responses API, SSE) translated into harness chunks — text,
-  reasoning summaries, function calls, usage and finish reasons; `GET /models` fills the picker;
-  `GET /billing?format=credits` drives the quota meter.
-- **Registration**: the plugin registers its own adapter for the `grok-build` route, so no
-  `llm-pi-ai` entry is written for it and the reconciliation step skips that provider.
+- **同一提供商同一时刻只有一个活跃账号。** 自动切换是失败后的顺次重试，不是并发负载均衡，也不是按对话分开凭证。
+- **自动换号只处理允许重试的失败。** 默认范围是 `QUOTA`、`AUTH`、`INVALID_CREDENTIAL`、`MISSING_CREDENTIAL`，最多 2 跳；可以关闭或勾选触发错误码。回复已经开始输出后再发生的错误不会中途重发，避免重复内容。
+- **用量是本机插件账本。** 只统计安装并纳管之后的请求，不回填历史；服务商的配额窗口和余额则以对应上游接口返回为准。
+- **不是每家服务商都提供相同的查询接口。** 有的支持查询余额，有的只提供模型调用，有的配额窗口会限流。接口不支持或暂时失败时，对应位置会显示「不可用」，不会编造数字。
+- **模型列表由 DSH 内置目录和你的自定义配置决定。** 插件不绕过服务商的额度、限流或账号权限。
 
-### Steps
+## 安装与更新
 
-Grok Build is an ordinary catalog preset, listed next to xAI — the only difference is that its
-credential is a sign-in instead of a key:
+### 运行要求
 
-1. **Model providers and accounts → Add provider → From the catalog → Grok Build (OAuth)**.
-2. The form asks for no API key; press **Sign in**, open the shown link, enter the device code.
-   The dialog polls until the token lands, then **Add provider** becomes usable.
-3. On the saved account row: the sign-in identity, the monthly quota meter and **Sign in again** /
-   **Test** / **Sign out**, in the same place every other provider keeps its per-account detail.
-4. Its models appear in the picker under the `grok-build` route the plugin's adapter serves.
+需要 DeepSeek Harness，插件声明的兼容范围是 `engines.dsh >=0.2.1-rc.1`。界面上的菜单名称可能随 DSH 版本略有变化。
 
-The native card is OAuth-only. Its **Add account** button opens the OAuth device sign-in dialog,
-never the API-key form. Every saved Grok Build account owns a separate token bundle
-(`GROK_BUILD_OAUTH`, `GROK_BUILD_OAUTH_2`, …); the dialog polls with that credential ref and the
-Host stores the token bundle there. Blank labels use the verified account identity. Existing
-accounts offer **Sign in again** to re-authenticate their own ref and **Sign out** to clear only
-that ref. The switcher promotes the selected account to the first configured position, which is
-the ref the native adapter and its probes use for later model requests.
+### 从插件市场安装
 
-### Deferred in this version
+在 DSH 的插件发现页搜索 `dsh-provider-hub` 或 `模型提供商与账号`，进入插件详情后安装。发现页的索引更新可能晚于本仓库的 Release；如果发现页显示的版本较旧，以下面的 Release 安装包为准。
 
-Prompt-cache/session affinity (`x-grok-session-id`, `prompt_cache_key`), reasoning replay,
-gateway compaction and video generation are not implemented; requests are stateless, so cache hits
-are lower than the official CLI's.
+### 从 Release 安装或更新
 
-## ChatGPT subscription (native OAuth)
+当前推荐的安装来源是 GitHub Release 中的预构建包：
 
-OpenAI API keys and ChatGPT subscriptions are separate credentials. The catalog preset **OpenAI**
-still expects an `OPENAI_API_KEY` from the API platform. The separate **ChatGPT (OAuth)** preset
-uses a ChatGPT Plus / Pro / Business / Enterprise subscription through the same Codex device
-authorization as the official Codex CLI; it never asks for an API key or API credits.
-
-- **Device authorization**: the plugin posts the public Codex client id
-  `app_EMoamEEZ73f0CkXaXp7hrann` to
-  `https://auth.openai.com/api/accounts/deviceauth/usercode`, displays `user_code`, and sends the
-  user to `https://auth.openai.com/codex/device`. Polling
-  `https://auth.openai.com/api/accounts/deviceauth/token` treats HTTP 403/404 as pending, then
-  exchanges the returned authorization code and server PKCE verifier at
-  `https://auth.openai.com/oauth/token` with the device callback URI.
-- **Prerequisite**: the ChatGPT account must have Codex device-code authentication enabled
-  (ChatGPT Settings → Security → Device code authentication for Codex). Personal accounts can
-  enable it there; workspace accounts may require an administrator. HTTP 404 from the start
-  endpoint is reported in the dialog with this instruction. The subscription also needs Codex
-  entitlement; an account without it receives an authorization or entitlement error.
-- **Token storage**: one write-only credential bundle under `CHATGPT_OAUTH` holds the access token,
-  rotating refresh token, expiry time, verified email, OAuth subject, ChatGPT account id and plan.
-  Access is refreshed within a minute of expiry. Status, poll and error responses never include
-  either token. The displayed identity is the email claim, else `ChatGPT · <first 8 subject chars>`.
-- **Upstream protocol**: `https://chatgpt.com/backend-api/codex/responses`, always with
-  `stream: true` and `store: false`, carrying `Authorization`, `ChatGPT-Account-Id`,
-  `originator: codex_cli_rs`, `OpenAI-Beta: responses=experimental` and a per-call `session_id` /
-  `prompt_cache_key`. Harness messages map to Responses input with system text in `instructions`;
-  SSE text, reasoning summary, function-call argument deltas and usage map to the same harness
-  chunks as Grok Build. A stream without `response.completed` becomes a `TRANSPORT` error instead
-  of a false successful finish, so it cannot clear the request-error marker.
-- **Models and probe**: `GET /models?client_version=0.179.0` supplies the account's live model
-  roster and hides non-selectable entries. If discovery is unavailable to the picker, a small
-  static Codex list keeps the selector usable; the account probe requires live discovery and runs
-  one tiny streamed completion. The plugin registers the native `chatgpt` adapter, writes no
-  `llm-pi-ai` route, and skips reconciliation for it.
-- **Plan and usage**: `GET https://chatgpt.com/backend-api/wham/usage` returns the same Codex
-  subscription quota that the official client displays. The balance refresh stores the plan and
-  draws the 5-hour and weekly windows as percentage meters with reset times. Windows are named
-  by `limit_window_seconds` (18,000 → 5-hour, 604,800 → weekly), never by primary/secondary
-  position, so plans whose primary window is weekly still get the right label. A zero usage
-  percentage stays visible with a `0%` meter. `limit_reached` or `allowed: false` marks both
-  windows rate-limited; `reset_at` or `reset_after_seconds` supplies the reset time. Only
-  `plan_type` and the two quota windows leave this parser: account ids, email, raw backend
-  objects and tokens are not stored in balance data. The Host keeps reset instants as ISO UTC;
-  every quota tooltip and reset summary formats them in the browser's local time zone and locale.
-  Request, token and failure counts still
-  come from the local ledger and follow the same successful-finish recovery rule as other
-  providers. Subscription quota is not an API-platform dollar balance; the endpoint's optional
-  credits or additional metered limits do not produce dollar meters in this version.
-
-### Steps
-
-1. **Model providers and accounts → Add provider → From the catalog → ChatGPT (OAuth)**.
-2. Press **Sign in**, open `https://auth.openai.com/codex/device`, enter the displayed one-time
-   code and finish in the browser. The dialog polls until tokens land, then registers the native
-   ChatGPT provider automatically with the verified email (or stable OAuth subject), closes, and
-   announces that ChatGPT was added. No second save click is needed.
-3. To add another subscription, press **Add account** on the native card and complete the same
-   OAuth device sign-in. Each account stores its own bundle (`CHATGPT_OAUTH`,
-   `CHATGPT_OAUTH_2`, …), has its own quota rows, probe, re-authentication and sign-out controls.
-   The account switcher makes the selected account first, which routes the native adapter to its
-   ref. **OpenAI (API key)** remains available separately.
-4. Pick a model from the **ChatGPT** provider group in the model selector.
-
-**Add account** on this OAuth-only card always opens the OAuth dialog with a label field and no
-API-key field. Blank labels use the verified email (or stable OAuth subject). **Sign in again**
-targets that account row's existing credential ref; **Sign out** clears only that ref; **Delete**
-removes the account row and can also clear its stored bundle. The ChatGPT Codex backend is a
-subscription channel rather than the public OpenAI API, so model availability follows the
-entitlement list returned for the active account.
-
-## 自动压缩阈值（原生压缩引擎）
-
-「模型提供商与账号」页底部提供自动压缩阈值卡片，配置存于本插件自己的
-`provider-accounts.compaction`，整块通过同一 settings revision 写入，无需重启。
-
-- `mode: 'percent'`（默认）沿用 `thresholdPercent`（1–100，默认 80），触发点为原生
-  `thresholdRatio = percent / 100`，并按上游规则同步缩小保留尾部。
-- `mode: 'tokens'` 使用全局 `thresholdTokens`（正整数，默认 200000），输入估算达到预算时触发。
-- `modelOverrides` 最多 64 条，以 `provider + model` 精确匹配，为指定模型设置独立
-  `thresholdTokens`；覆盖在两种全局模式下都优先于全局规则。设置页不要求手填标识：
-  「添加模型覆盖」后的模型下拉框通过 `ctx.remote.models.catalog()` 读取当前可路由模型，
-  按提供商分组展示，选中后直接写入该模型的 `provider` 与 `model`。目录读取失败时显示错误，
-  已保存但当前目录未列出的覆盖保留为一个标记为“当前配置”的选项，可继续改预算或删除。
-- 卡片直接使用 DSH 客户端基线组件 `@deepseek-ai/dsh-client-ui-primitives` 的 `SegmentedControl`
-  （模式切换）、`Button`（保存、恢复默认、添加、删除）、`Input`（预算输入）、
-  `Menu`（模型选择浮层）和 `IconChevronDownOutlineRegular`（下拉箭头），不再手写这些
-  控件的外观。模型选择使用与 DSH「子智能体」默认模型设置相同的交互：34px 触发器沿用
-  `SubagentDefaultModelField` 的圆角、`.5px` 描边、`--dsw-alias-bg-layer-3` 底色、13px
-  标签和 12px 箭头；点击后由 `Menu` 以 portal 呈现 DSH 菜单材质，按提供商分组标题列出
-  模型显示名，当前值带选中勾，支持键盘走位、外点与 Escape 关闭。可路由模型超过 4 个时
-  菜单顶部显示搜索框，按模型名称、标识或提供商即时过滤，并显示无匹配结果提示。百分比
-  滑块保留原生 `<input type="range">`，使用 DSH 的品牌强调色。
-- 绝对预算换算为原生 `thresholdRatio: 1` 与 `headroomTokens = safeCapacity - budget`，
-  其中 `safeCapacity = contextWindow - reservedOutputTokens`。请求预算大于容量时自动截到容量。
-  如果原生保留尾部不小于绝对预算，则改用 `retainTokens = floor(budget / 5)`，满足原生校验。
-- 为模型覆盖选择或恢复模型后，设置页在同一次编辑中通过认证路由
-  `POST /api/provider-accounts-model-limits` 调用原生 `ctx.llm.resolveModelInfo(provider, model)`，
-  显示检测到的上下文窗口、默认输出预留和可用输入上限，不等待保存或切换会话。输入预算高于可用
-  输入上限时，行内提前提示实际触发值会截到该上限，仍允许把更大的数保存为上限；元数据缺失、
-  超时或响应异常只显示原因，不阻止编辑或保存。同一 `provider/model` 在卡片挂载期间只查询一次。
-- 插件只读包覆 `BasicCompactionEngine` 的 `config` 与单次 `compactPressure`，不替换测量、
-  工具结果裁剪、摘要、锁、重试、失败路径或手动 `/compact`。所有新引擎实例与已挂载的隔离
-  preset 实例都会接入，停用插件后回退原生路径。
-- `dsh-context@0.97.0` 的侧栏“自动压缩触发线”原本在客户端硬编码
-  `Math.min(floor(contextWindow × 0.8), contextWindow - output - 65536)`，不读取原生引擎或
-  任何压缩设置，所以实际阈值已是 40% 时它仍显示 80%。本插件在自己的设置快照就绪后，经
-  `Symbol.for('dsh-context.compaction-policy')` 发布只读 `resolve(request)` 估算器（上游
-  dsh-context 的兼容接口，并保留旧键 `dsh-provider-hub.compaction.display` 给本地补丁）；
-  已配置本插件策略时，
-  百分比模式返回与原生一致的 `min(floor(window × percent / 100), window - reservedOutput - 65536)`，
-  `tokens` 模式和精确 `provider/model` 覆盖返回截到 `window - reservedOutput` 的输入预算，
-  并让该插件在预算恰等于保留区边界时也显示触发线。未配置时估算器返回 `undefined`，保留
-  `dsh-context` 原计算；插件卸载时移除该共享对象。`dsh-context` 的客户端另做了可逆的本地
-  三处替换来消费估算器，未改其 Host、配置或会话数据；原文件备份在同目录
-  `client.js.provider-hub-orig-0.97.0`，可用仓库
-  `scripts/patch-dsh-context-display.mjs status|apply|restore` 检查、重施或还原。若更新或重装
-  `dsh-context` 覆盖了该文件，需要重新应用补丁；上游若改为读取实际策略即可移除本地补丁。
-- 升级自第三方 `dsh-compact-control` 时，本插件卡片尚未保存（`configured: false`）会沿用其
-  当前百分比，不静默改阈值；第一次在卡片保存后由本插件接管。手动在 profile patch 配置时：
-
-```yaml
-compaction:
-  configured: true
-  mode: tokens
-  thresholdPercent: 80
-  thresholdTokens: 200000
-  modelOverrides:
-    - provider: chatgpt
-      model: gpt-6.3-astra
-      thresholdTokens: 190000
+```sh
+dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/releases/latest/download/dsh-provider-hub.tgz
 ```
 
-该集成需要 DSH `@deepseek-ai/dsh-compaction-basic >= 0.2.2-rc.1`。缺少该引擎包时其余提供商
-与用量功能正常工作，阈值编辑仍可保存，但不会在旧 Host 上生效。
+在 DSH 桌面应用里完成安装或更新后，请**完整退出并重新打开 DSH**。Host 侧代码只会在应用启动时加载，仅刷新页面或热重载界面不足以启用新版本的后台改动。
 
-## Renaming the package
+安装后在 DSH 设置中可以找到两个页面：
 
-The settings namespace is the **Loader entry id** (`provider-accounts` in `cordis.patch.yml`), not
-the package name, so package renames do not touch stored configuration. Two places do hold the
-package name and both must move together, or the Host half stops resolving and the page reads an
-empty provider list:
+- **设置 → 模型提供商与账号**：添加、编辑、切换账号；
+- **设置 → 用量与余额**：集中查看各提供商和账号的用量。
 
-1. `<profile>/package.json` — the `link:` dependency and the `dsh.profile.bundles` entry.
-2. `<profile>/cordis.patch.yml` — the row that carries the stored `providers`/`accounts` config,
-   whose `name:` must match `package.json#name`.
+## 开始使用
 
-Keep the row `id` unchanged; changing it orphans every saved provider.
+### 第一步：添加一个 API Key 提供商
 
-## Where things live
+1. 打开 **设置 → 模型提供商与账号**。
+2. 点击 **添加提供商**。
+3. 选择 **目录提供商**：在列表中选中你使用的服务商，例如 OpenCode Go、OpenAI 或 Anthropic；给它在页面上起一个容易识别的名称并保存。它的模型由 DSH 内置目录提供，不需要手工抄模型 ID。
+4. 在保存后的提供商卡片上点击 **添加账号**，填写账号标签和该账号的 API Key，再点 **保存账号**。账号标签只用于你自己区分，例如「主账号」「备用账号」。
+5. 同一提供商还有其他 Key 时重复添加账号。需要切换时，点击对应账号行上的切换按钮；卡片上会标出当前账号。
+6. 默认已经启用账号自动切换。页面下方的 **账号自动切换** 可以调整触发错误码，以及每个请求最多切换几次。
 
-| Thing | Location |
-|---|---|
-| Provider / account list | settings namespace `provider-accounts` → a row in `profiles/<name>/cordis.patch.yml` |
-| Provider routes | the existing `llm-pi-ai` entry → `providers.<route>` |
-| API keys | `~/.dsh/.credentials.yaml`, under each account's `ref` name |
-| Usage ledger | `~/.dsh/storages/provider-accounts/usage.json` |
+API Key 由 DSH 的凭据存储保存。插件配置里只记录引用名，例如 `OPENCODE_GO_API_KEY_0`，不把密钥明文写进页面配置。
 
-```yaml
-- id: provider-accounts
-  name: dsh-provider-hub
-  config:
-    providers:
-      - id: opencode-go          # pi-ai route id; also the route written to llm-pi-ai
-        name: OpenCode Go
-        catalog: true            # installed catalog provider: only apiKeyEnv is written
-        balanceKind: opencode-zen # '' or a known probe; inferred from the route id when omitted
-        accounts:
-          - { id: opencode-go-a1, label: 主账号, ref: OPENCODE_GO_API_KEY }
-          - { id: opencode-go-a2, label: 工作账号, ref: OPENCODE_GO_2_API_KEY }
-    failover:
-      enabled: true
-      codes: [QUOTA, AUTH, INVALID_CREDENTIAL, MISSING_CREDENTIAL]
-      maxHops: 2
-```
+### 第二步：或者改用自定义端点
 
-`catalog: false` entries also carry `api`, `baseURL` and `models`, and their route is created with
-those fields. Everything above is editable from the pages; the YAML is what they write.
+如果你使用的是自建网关或目录里没有列出的服务：
 
-The installed DSH app bundles a static pi-ai catalog, so its model display names can lag the
-provider's live listing. For `opencode-go`, the Host writes DSH's official `modelOverrides` entry for
-`deepseek-v4.1-flash`: the bundled `DeepSeek V4.1 Flash 1017` label becomes the provider's current
-`DeepSeek V4.1 Flash 1214`. Existing routes are repaired once at startup without changing their
-credential, account, protocol or other model metadata; a different name already chosen in
-`modelOverrides` is left intact. The override corrects the display name of a model already shipped
-by the installed catalog. Adding model IDs that the installed catalog does not contain still
-requires an updated app catalog or a custom route.
+1. 点击 **添加提供商 → 自定义端点**。
+2. 填写以小写字母开头的提供商 ID、显示名称、API 协议和端点地址。
+3. 按页面提示探测模型，至少发现一个可用模型后保存。
+4. 之后和目录提供商一样添加账号、保存 API Key 并切换使用。
 
-## How a request picks an account
+已经手工写过 `llm-pi-ai` 路由的用户，也可以使用页面上的 **导入现有提供商**。导入只把已有路由登记到插件中，不会改动原路由和密钥。
 
-1. The page writes `providers.<route>.apiKeyEnv = <account ref>` in the `llm-pi-ai` namespace.
-2. pi-ai resolves that reference through the credential seam once per stream operation, so no key
-   ever enters configuration.
-3. On a fatal account failure before any content chunk, the Host rewrites the same field to the
-   next account and retries once per remaining account (bounded by `failover.maxHops`).
-4. The inner accounting listener records the attempt against the reference that attempt resolved,
-   so a failed-and-retried call is attributed correctly to both accounts.
+### 第三步：添加 ChatGPT 订阅或 Grok Build 账号
 
-Every listener is a pass-through for routes this bundle does not manage, and nothing internal is
-allowed to throw into the model pipeline.
+这两类账号走 OAuth，不需要填写 API Key。
 
-## Limits (by design)
+**ChatGPT 订阅**
 
-- **One active account per provider at a time.** pi-ai takes one credential reference per route and
-  the credential seam receives no session context, so two sessions cannot use two accounts of the
-  same provider simultaneously. Route-per-account (supported by the Models page) is the workaround,
-  at the cost of losing catalog model metadata, reasoning levels and pricing.
-- **Local usage starts when the plugin does.** Requests made before installation are not
-  reconstructed from history.
-- **Balance probes are best-effort.** Provider consoles change without notice; a failed probe shows
-  the localized `Balance unavailable` HoverCard status plus the last good meters when cached, never raw
-  exception text or an error page. The OpenCode usage request allows `15 s` before timing out.
-  Deleted providers keep their historical ledger rows.
-- **No spend estimates.** The harness records tokens, not money; provider-reported dollar figures
-  are shown only when the provider supplies them.
+1. 先在 ChatGPT 的设置 → 安全 中启用「Codex 的设备码认证」。
+2. 回到 DSH 的提供商页面，找到内置的 ChatGPT 订阅提供商，点击 **添加账号**。
+3. 按页面提示打开 OpenAI 官方授权页，输入一次性设备码并确认授权。
+4. 授权成功后保存，账号会显示登录状态和订阅配额窗口。再登录一个账号时重复同一流程，各账号令牌独立保存。
 
-## Verification
+**Grok Build**
 
-- `node --check index.js` / `client.js`.
-- Host harness (`scratch/usage-test.mjs`): 8 scenarios over the real `apply()` — accounting,
-  failure codes, unmanaged-route isolation, persistence + reload, both Fetch routes, the OpenCode
-  adapter against a stubbed console (including the structured gauges: percent per window, USD
-  used/limit, reset times, `rate-limited` status), a failed refresh retaining its cached meters
-  across a persisted reload, and a refused probe recorded locally without raw text in the page.
-- Host failover harness (`scratch/failover-test.mjs`): 18 scenarios (pass-through identity, quota
-  switch A→B, no retry after content, hop budget, exhausted accounts, disabled toggle, unlisted
-  codes, abort, edit failure, live toggle).
-- Host route-repair harness (`scratch/reconcile-test.mjs`): 8 scenarios over the real `apply()` —
-  missing route recreated with the healthy account, keyless route pointed, unresolved reference
-  repointed, healthy route untouched, nameless route labelled once, account-less provider skipped,
-  custom route materialized with api/endpoint/models, and a route deleted later repaired on the
-  `llm/adapters-updated` signal.
-- Browser harnesses: SSR render; jsdom mount + real button clicks for the providers page;
-  the compaction editor's percent/token modes, model override validation, revision conflict
-  and restore-defaults flow; pure threshold policy tests cover capacity truncation and legacy
-  compact-control preservation/takeover;
-  reference-uniqueness; full flow set (import, catalog add, custom endpoint + discovery, account
-  add/edit/delete, route recreation, delete provider, conflict, read-only); and the usage-section
-  harness (registration shape — `conversation.session.panel.section` with `order: 50`, not a
-  Settings section and not a separate header utility; direct section rendering without its own
-  dialog, portal or pill; one labelled filled card per provider with inline official vector logos;
-  account rows; three `role="progressbar"` meters with `aria-valuenow`/tone and one grouped full-row official rich card per account
-  and no painted percentages; bounded left meter group with right-side nearest-reset countdown
-  or rate-limited status; right-aligned failures;
-  two usage icon lines carrying total/input/output tokens, requests and failures with localized
-  accessible labels, exact counts inside that row card and a receded zero state; the
-  14-bar sparkline; balance-only labelled fields; a single right-aligned availability icon with
-  green/amber/red states, status inside that same row card and hidden verbose copy, with no active-label dot;
-  icon-only refresh and clock toolbar controls; short unsupported/load-error states;
-  balance POST status icon; independent provider/account folding with `aria-expanded`/`aria-controls`,
-  native chevrons, preserved nested state, localStorage remount persistence and expand-on-click
-  round trips; polling, visibility and unmount cleanup; and a Chinese render pass). A
-  cross-check harness feeds the real Host snapshot into the section.
-- Live install: the Host row activates, `provider-accounts` appears as a settings namespace, the
-  providers page registers in `settings.section`, usage registers in
-  `conversation.session.panel.section` below Environment, and settings writes land in the profile
-  patch.
+1. 在提供商页面找到 **Grok Build**。
+2. 点击 **登录**，按提示在浏览器完成 xAI 账号的设备码授权。
+3. 登录成功后保存。需要多个账号时，每个账号分别登录，插件会为它们分配独立的凭据引用。
 
-## Layout
+一次性设备码只用于当次登录，不要发给其他人，也不要把令牌粘贴到配置文件或问题反馈里。
 
-```
-package.json         bundle manifest (dsh.bundle.patch + dsh.client)
-cordis.patch.yml     inserts the single Host row
-index.js             Host half: Config schema, page policy opt-out, failover, usage ledger,
-                     balance adapters, two exact Fetch routes
-compaction.js        live compaction policy adapter: percent/tokens + model overrides
-client.js            browser half: Settings page + Session-panel usage section
-locale/en.json       display metadata (title/description) for Plugin Manager and Settings
-locale/zh.json
-icon.svg             original artwork, distributed under the same license as this bundle
-```
+### 第四步：查看每个账号的用量和配额
 
-## License
+![动图：鼠标移到账号行后，左侧展开用量卡片，显示 5 小时与每周额度、重置时间和今日 Token、请求统计](assets/guide/usage-hover.gif)
 
-MIT. `icon.svg` is original artwork created for this bundle.
+*动图是用虚构账号和虚构数字重新绘制的界面示意，不包含任何真实账号截图、邮箱、密钥、余额或用量；实际界面以安装的版本为准。*
+
+**在会话侧栏查看**
+
+1. 打开任意会话，在右侧的会话面板找到 **用量与余额**。
+2. 每个提供商是一块独立分组，每个账号占一行。进度条表示当前配额窗口的使用比例，右侧显示状态，例如可用、已限流、已用尽或重置倒计时。
+3. 把鼠标移到某个账号行，卡片会在分组左侧打开，显示：
+   - 账号和提供商；
+   - 当前账号状态；
+   - 5 小时、每周或每月等配额窗口的已用百分比；
+   - 距离重置的倒计时，以及按本地时区显示的绝对重置时间；
+   - 今日总 Token、输入 Token、输出 Token、请求数和失败数。
+4. 鼠标移开后卡片收起，不会切换当前账号，也不会改动任何配置。
+
+**在设置页集中查看**
+
+打开 **设置 → 用量与余额**，可以看到同样的分账号数据。页面上的 **刷新余额** 会向服务商的上游接口重新查询余额和配额，因此会使用网络并可能受上游限流影响；本地账本里的 Token 和请求数由插件自动记录，不需要靠刷新余额更新。
+
+## 常见问题
+
+### 安装后用量一直是 0？
+
+确认请求使用的是插件管理的提供商，并且请求发生在安装之后。插件不会回填安装前的历史，也不会统计未纳管路由的调用。第一次真实发起模型请求后，对应账号行才会出现数据。
+
+### 明明有备用账号，为什么这次没有自动切换？
+
+先看三个条件：
+
+1. **账号自动切换** 是否启用，当前错误码是否在勾选范围内。
+2. 失败是否发生在模型还没有输出任何内容之前；已经开始输出后的失败不重试。
+3. 备用账号是否已配置有效密钥或完成登录，错误是否在允许切换的次数内。
+
+切换成功后，提供商的当前账号会指向新账号。它不是每次请求都换一个账号的轮询机制。
+
+### 为什么显示「余额不可用」或「用量不可用」？
+
+余额和窗口配额需要服务商提供相应接口。接口不公开、当前 Key 无权查询、网络失败或上游临时异常时，页面会明确显示不可用，而不是用估计值代替。本地记录的 Token、请求数和失败数仍会继续统计。
+
+### 账号状态为什么是红色？
+
+红色通常表示上游报告的限流、配额耗尽或其他不可用状态，不是插件自行扣除的额度。可以等倒计时结束后再试，或切换到其他正常账号。不同服务商的状态字段并不相同，应以对应卡片和上游控制台为准。
+
+### 怎样安全移除账号或提供商？
+
+- 移除账号时，该账号会从提供商卡片中消失；页面会询问是否同时删除已保存在 DSH 凭据存储中的密钥。不勾选时密钥仍保留，方便以后重新关联。
+- 移除提供商时，插件会删除对应条目及其 `llm-pi-ai` 路由，之后 DSH 不再提供该提供商的模型。同样可以选择是否删除已保存的密钥。
+
+### 模型名称看起来是旧的，或者官方列表里的新模型没出现？
+
+普通目录提供商的模型 ID、名称、上下文长度和协议来自 DSH 安装包自带的静态模型目录。插件只负责路由和账号管理，不会自行增加模型定义。当前版本为 OpenCode Go 的已有模型 `deepseek-v4.1-flash` 修正了显示名称，使其显示服务商当前的 `DeepSeek V4.1 Flash 1214`，但不改变协议和能力。新的模型 ID 需要等 DSH 更新内置目录；如果服务商提供兼容端点，也可以先通过自定义端点手动接入。
+
+### 页面上显示的版本和 Release 不一致？
+
+插件市场的索引更新有延迟，可能仍列出旧版本。请在 Discover 中查看条目版本，或直接安装上面的 Release 包来更新。完整重启 DSH 后，设置页会加载当前安装版本的 Host 与界面。
+
+## 隐私与数据安全
+
+| 数据 | 存放位置 | 说明 |
+|---|---|---|
+| API Key 明文 | DSH 的 credential store | 由 DSH 自己保存；插件配置只写凭据引用名，界面不回显完整 Key。 |
+| ChatGPT、Grok Build 的 OAuth 令牌 | DSH 的 credential store，每个账号独立的令牌包 | 包含访问令牌、刷新令牌和过期时间；到期前由插件刷新，不写进用量账本。 |
+| 用量账本 | `$DSH_HOME/storages/provider-accounts/usage.json` | 只保存在本机，按 90 天滚动保留；记录请求、失败、Token、费用或配额快照，不保存 API Key。 |
+| 提供商和账号配置 | 当前 DSH profile 的配置补丁中 `provider-accounts` 条目 | 保存名称、标签、凭据引用和自动换号设置，不保存 API Key 明文。 |
+| 余额和配额查询 | 由插件直接请求对应服务商接口 | 手动刷新或按界面显示需要时发起；插件没有把账号数据发送给作者服务器的遥测逻辑。 |
+
+公开提问或提交截图前，请自行打码：邮箱、账号名、组织名、余额、Token 数、请求数、密钥、令牌、一次性设备码、本地用户名和仓库路径都可能暴露隐私。本文的动图由渲染脚本从零生成，使用的是 `example.com` 保留域名和虚构数字，不是从真实账号截取后再模糊处理。
+
+## 更多文档
+
+- 开发者、协议细节、数据结构与测试说明见 [开发与技术参考](https://github.com/sirnple/dsh-provider-hub/blob/main/plugin/DEVELOPMENT.md)。
+- 更新日志与安装包见 [GitHub Releases](https://github.com/sirnple/dsh-provider-hub/releases)。
+- 问题反馈请使用 [GitHub Issues](https://github.com/sirnple/dsh-provider-hub/issues)，并先移除日志和截图里的凭据与个人信息。
+
+MIT License。
