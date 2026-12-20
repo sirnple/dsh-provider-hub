@@ -11,6 +11,7 @@ import {
   listChatGptModels,
   pollChatGptDevice,
   probeChatGpt,
+  queryChatGptUsage,
   readChatGptTokens,
   startChatGptDevice,
 } from '../plugin/chatgpt.js'
@@ -258,12 +259,57 @@ try {
     console.log('ok 8 signed-in model and inference probe')
   }
 
-  // 9. Host registers the native adapter and authenticated OAuth routes without a pi-ai route.
+  // 9. Subscription usage maps windows by duration and status without exposing account identity.
+  {
+    let captured
+    const expires = 1798368773
+    globalThis.fetch = async (url, init) => {
+      captured = { url: String(url), headers: init.headers, signal: init.signal }
+      return new Response(JSON.stringify({
+        user_id: 'private-user', account_id: 'private-account', email: 'private@example.test', plan_type: 'plus',
+        rate_limit: { allowed: true, limit_reached: false,
+          primary_window: { used_percent: 22, limit_window_seconds: 18000, reset_after_seconds: 17627, reset_at: 1797781973 },
+          secondary_window: { used_percent: 41, limit_window_seconds: 604800, reset_after_seconds: 604427, reset_at: expires } },
+      }), { status: 200 })
+    }
+    const usage = await queryChatGptUsage(JSON.stringify(stored))
+    assert.equal(captured.url, 'https://chatgpt.com/backend-api/wham/usage')
+    assert.equal(captured.headers.authorization, `Bearer ${ACCESS}`)
+    assert.equal(captured.headers['chatgpt-account-id'], 'acct-abc')
+    assert.equal(captured.headers.originator, 'codex_cli_rs')
+    assert.ok(captured.signal instanceof AbortSignal)
+    assert.deepEqual(usage, { plan: 'plus', meters: [
+      { id: 'fiveHour', percent: 22, resetsAt: new Date(1797781973 * 1000).toISOString(), status: 'ok' },
+      { id: 'weekly', percent: 41, resetsAt: new Date(expires * 1000).toISOString(), status: 'ok' },
+    ] })
+    assert.equal(JSON.stringify(usage).includes('private'), false)
+    globalThis.fetch = async () => new Response(JSON.stringify({ plan_type: 'pro', rate_limit: { allowed: false, limit_reached: true, primary_window: { used_percent: 100, limit_window_seconds: 604800, reset_after_seconds: 30 }, secondary_window: null } }), { status: 200 })
+    const pro = await queryChatGptUsage(JSON.stringify(stored))
+    assert.equal(pro.meters[0].id, 'weekly', 'a weekly primary window is not mislabeled as 5-hour')
+    assert.equal(pro.meters[0].status, 'rate-limited')
+    assert.ok(Date.parse(pro.meters[0].resetsAt) >= Date.now())
+    globalThis.fetch = async () => new Response('private upstream detail', { status: 401 })
+    await assert.rejects(() => queryChatGptUsage(JSON.stringify(stored)), /answered 401/)
+    console.log('ok 9 live usage mapping, window durations, reset time and rate-limit status')
+  }
+
+  // 10. Host registers the native adapter and authenticated OAuth routes without a pi-ai route.
   {
     const home = 'C:/Users/Administrator/repos/dsh-provider-hub/scratch/tmp-home-chatgpt'
     rmSync(home, { recursive: true, force: true })
     process.env.DSH_HOME = home
     const { apply, Config } = await import(`./index.testable.mjs?chatgpt=${Date.now()}`)
+    const { readFileSync } = await import('node:fs')
+    let usageGets = 0
+    globalThis.fetch = async (url) => {
+      if (String(url) === 'https://chatgpt.com/backend-api/wham/usage') {
+        usageGets += 1
+        return new Response(JSON.stringify({ plan_type: 'plus', rate_limit: { allowed: true, limit_reached: false,
+          primary_window: { used_percent: 7, limit_window_seconds: 18000, reset_at: 1797781973 },
+          secondary_window: { used_percent: 19, limit_window_seconds: 604800, reset_at: 1798368773 } } }), { status: 200 })
+      }
+      return new Response('unexpected', { status: 500 })
+    }
     const routes = new Map()
     const adapters = new Map()
     const disposers = []
@@ -292,6 +338,13 @@ try {
     assert.ok(adapters.has('chatgpt'), 'native ChatGPT adapter is registered')
     assert.equal(adapters.has('grok-build'), true, 'native Grok adapter remains registered')
     assert.equal(edits, 0, 'native ChatGPT never receives a pi-ai route')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(usageGets, 1, 'cold start queries the ChatGPT usage endpoint once')
+    const ledger = JSON.parse(readFileSync(`${home}/storages/provider-accounts/usage.json`, 'utf8'))
+    const recorded = ledger.balances['chatgpt::CHATGPT_OAUTH']
+    assert.equal(recorded.ok, true)
+    assert.deepEqual(recorded.fields, [{ key: 'plan', value: 'plus' }])
+    assert.deepEqual(recorded.meters.map((meter) => [meter.id, meter.percent, meter.status]), [['fiveHour', 7, 'ok'], ['weekly', 19, 'ok']])
     for (const suffix of ['/start', '/poll', '/status', '/probe', '/logout']) assert.ok(routes.has(`/api/provider-accounts-chatgpt${suffix}`), `route ${suffix}`)
     const statusResponse = await routes.get('/api/provider-accounts-chatgpt/status').fetch(new Request('http://127.0.0.1/api/provider-accounts-chatgpt/status'))
     const status = await statusResponse.json()
@@ -320,7 +373,7 @@ try {
     assert.equal(await readChatGptTokens({ get: () => credentials }), undefined)
     for (const dispose of disposers) dispose()
     rmSync(home, { recursive: true, force: true })
-    console.log('ok 9 Host adapter registration, status, probe and logout routes')
+    console.log('ok 10 Host adapter registration, live usage storage, status, probe and logout routes')
   }
   console.log('\nALL CHATGPT CHECKS PASSED')
 } finally {

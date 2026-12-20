@@ -17,6 +17,7 @@ const VERIFICATION_URL = `${ISSUER}/codex/device`
 const REDIRECT_URI = `${ISSUER}/deviceauth/callback`
 const SCOPE = 'openid profile email offline_access'
 const BASE_URL = 'https://chatgpt.com/backend-api/codex'
+const USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 const CLIENT_VERSION = '0.179.0'
 const ORIGINATOR = 'codex_cli_rs'
 
@@ -235,13 +236,83 @@ export function chatgptAccountIdentity(tokens) {
   return compact.length >= 8 ? `ChatGPT · ${compact.slice(0, 8)}` : undefined
 }
 
-export function chatgptBillingFromBundle(raw) {
+function storedBundle(raw) {
   let tokens
   try { tokens = JSON.parse(raw) } catch { throw new Error('the stored ChatGPT credential is not a token bundle') }
   if (tokens === null || typeof tokens !== 'object' || typeof tokens.accessToken !== 'string') {
     throw new Error('the stored ChatGPT credential has no access token')
   }
+  return tokens
+}
+
+export function chatgptBillingFromBundle(raw) {
+  const tokens = storedBundle(raw)
   return { plan: typeof tokens.plan === 'string' && tokens.plan.length > 0 ? tokens.plan : undefined }
+}
+
+/** Name a quota window by its actual duration, never by its primary/secondary position. */
+function usageMeterId(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return undefined
+  if (seconds >= 4 * 3600 && seconds <= 6 * 3600) return 'fiveHour'
+  if (seconds >= 6 * 86400 && seconds <= 8 * 86400) return 'weekly'
+  if (seconds >= 27 * 86400 && seconds <= 32 * 86400) return 'monthly'
+  return undefined
+}
+
+/**
+ * Read the Codex subscription quota (the same source as Codex `/status`).
+ * Only quota fields are returned; account ids, email and tokens stay private.
+ */
+export async function queryChatGptUsage(raw, ctx) {
+  let tokens = storedBundle(raw)
+  if (ctx !== undefined) {
+    try { tokens = (await ensureChatGptTokens(ctx)) ?? tokens } catch { /* the stored token may still be usable briefly */ }
+  }
+  const headers = {
+    authorization: `Bearer ${tokens.accessToken}`,
+    accept: 'application/json',
+    originator: ORIGINATOR,
+    'user-agent': `codex_cli_rs/${CLIENT_VERSION} (Windows; x86_64)`,
+  }
+  if (typeof tokens.accountId === 'string' && tokens.accountId.length > 0) headers['chatgpt-account-id'] = tokens.accountId
+  let response
+  try {
+    response = await fetch(USAGE_URL, { headers, signal: AbortSignal.timeout(15_000) })
+  } catch (error) {
+    throw new Error(`ChatGPT usage request failed: ${String(error?.message ?? error).slice(0, 160)}`)
+  }
+  if (!response.ok) throw new Error(`ChatGPT usage endpoint answered ${response.status}`)
+  let body
+  try { body = await response.json() } catch { throw new Error('ChatGPT usage endpoint returned invalid JSON') }
+  if (body === null || typeof body !== 'object') throw new Error('ChatGPT usage endpoint returned no usage object')
+  const plan = typeof body.plan_type === 'string' && body.plan_type.length > 0 ? body.plan_type : tokens.plan
+  const limit = body.rate_limit
+  const meters = []
+  if (limit !== null && typeof limit === 'object') {
+    const rateLimited = limit.limit_reached === true || limit.allowed === false
+    const now = Date.now()
+    for (const key of ['primary_window', 'secondary_window']) {
+      const window = limit[key]
+      if (window === null || typeof window !== 'object') continue
+      const seconds = Number(window.limit_window_seconds)
+      const id = usageMeterId(seconds)
+      if (id === undefined || meters.some((meter) => meter.id === id)) continue
+      const used = Number(window.used_percent)
+      const percent = Number.isFinite(used) ? Math.min(100, Math.max(0, used)) : 0
+      const resetAt = Number(window.reset_at)
+      const resetAfter = Number(window.reset_after_seconds)
+      const resetsAt = Number.isFinite(resetAt) && resetAt > 0
+        ? new Date(resetAt * 1000).toISOString()
+        : Number.isFinite(resetAfter) && resetAfter >= 0 ? new Date(now + resetAfter * 1000).toISOString() : undefined
+      meters.push({
+        id,
+        percent,
+        ...(resetsAt === undefined ? {} : { resetsAt }),
+        status: rateLimited || percent >= 100 ? 'rate-limited' : 'ok',
+      })
+    }
+  }
+  return { plan, meters }
 }
 
 function codexHeaders(tokens, sessionId, stream) {

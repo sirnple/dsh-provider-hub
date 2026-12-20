@@ -152,7 +152,7 @@ cd scratch
 node smoke.mjs           # 模块装载、路由注册、命名空间
 node usage-test.mjs      # 账本、配额适配、账单形状版本
 node grok-test.mjs       # 设备码 OAuth、token 轮替、Responses 流式映射、计费、余额修复
-node chatgpt-test.mjs    # ChatGPT 设备码、PKCE 换 token、刷新、Codex 流式映射、Host 路由集成
+node chatgpt-test.mjs    # ChatGPT 设备码、PKCE 换 token、刷新、Codex 流式映射、订阅用量窗口、Host 路由集成
 node xai-test.mjs        # xAI key 探测、失败记录
 node reconcile-test.mjs  # 路由自愈与回填
 node failover-test.mjs   # 换号决策

@@ -54,14 +54,17 @@ globalThis.fetch = async (url, init) => {
       providers: [
         { id: 'opencode-go', name: 'OpenCode Go' },
         { id: 'grok-build', name: 'Grok Build' },
+        { id: 'chatgpt', name: 'ChatGPT' },
       ],
       accounts: [
         { providerId: 'opencode-go', ref: 'OPENCODE_GO_MAIN_API_KEY', label: 'Main account', requests: 12, failures: 1, days: { [today]: { requests: 12, input: 900, output: 300, failures: 1 } } },
         { providerId: 'grok-build', ref: 'GROK_BUILD_OAUTH', label: 'Grok Build account', requests: 2, failures: 0, days: { [today]: { requests: 2, input: 120, output: 40, failures: 0 } } },
+        { providerId: 'chatgpt', ref: 'CHATGPT_OAUTH', label: 'ChatGPT account', requests: 0, failures: 0, days: {} },
       ],
       balances: {
         'opencode-go::OPENCODE_GO_MAIN_API_KEY': { ok: true, meters: [ { id: 'fiveHour', percent: 4 }, { id: 'weekly', percent: 22 }, { id: 'monthly', percent: 34 } ] },
         'grok-build::GROK_BUILD_OAUTH': { ok: true, meters: [ { id: 'weekly', percent: 5 } ] },
+        'chatgpt::CHATGPT_OAUTH': { kind: 'chatgpt', ok: true, fields: [{ key: 'plan', value: 'plus' }], meters: [ { id: 'fiveHour', percent: 0, resetsAt: '2026-12-20T15:52:53.000Z', status: 'ok' }, { id: 'weekly', percent: 0, resetsAt: '2026-12-27T10:52:53.000Z', status: 'ok' } ] },
       },
     })
   }
@@ -341,6 +344,10 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
   check(cardText.includes('ChatGPT subscription OAuth') && cardText.includes('No API key'), 'the ChatGPT card explains subscription OAuth without an API key', cardText.slice(0, 240))
   check(cardText.includes('Not signed in') && !cardText.includes('API credits are used'), 'the ChatGPT card uses its own signed-out explanation', cardText.slice(0, 240))
   check(card?.querySelector('.pa-switcher') === null, 'single-account ChatGPT hides the account switcher')
+  const gptMeters = [...(card?.querySelectorAll('[role="progressbar"]') ?? [])]
+  check(gptMeters.length === 2 && gptMeters.every((meter) => meter.getAttribute('aria-valuenow') === '0'), 'ChatGPT shows its 5-hour and weekly zero-percent meters rather than an empty quota area', gptMeters.map((meter) => meter.getAttribute('aria-label') + '=' + meter.getAttribute('aria-valuenow')).join(','))
+  const gptMeterTitles = gptMeters.map((meter) => meter.parentElement?.getAttribute('title') ?? '')
+  check(gptMeterTitles[0].includes('2026-12-20T15:52:53.000Z') && gptMeterTitles[1].includes('2026-12-27T10:52:53.000Z'), 'each ChatGPT window carries its own reset time', gptMeterTitles.join(' | '))
   probeCalls.length = 0
   await click([...card.querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Sign in'), 'ChatGPT sign in')
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })

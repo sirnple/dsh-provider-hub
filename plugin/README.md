@@ -290,10 +290,18 @@ authorization as the official Codex CLI; it never asks for an API key or API cre
   static Codex list keeps the selector usable; the account probe requires live discovery and runs
   one tiny streamed completion. The plugin registers the native `chatgpt` adapter, writes no
   `llm-pi-ai` route, and skips reconciliation for it.
-- **Plan and usage**: the balance card shows the OAuth plan label (`plus`, `pro`, `team`, …).
-  The ChatGPT backend provides no dollar balance or subscription quota windows here, so the
-  plugin shows no fabricated meter; request, token and failure counts still come from the local
-  ledger and follow the same successful-finish recovery rule as other providers.
+- **Plan and usage**: `GET https://chatgpt.com/backend-api/wham/usage` returns the same Codex
+  subscription quota that the official client displays. The balance refresh stores the plan and
+  draws the 5-hour and weekly windows as percentage meters with reset times. Windows are named
+  by `limit_window_seconds` (18,000 → 5-hour, 604,800 → weekly), never by primary/secondary
+  position, so plans whose primary window is weekly still get the right label. A zero usage
+  percentage stays visible with a `0%` meter. `limit_reached` or `allowed: false` marks both
+  windows rate-limited; `reset_at` or `reset_after_seconds` supplies the reset time. Only
+  `plan_type` and the two quota windows leave this parser: account ids, email, raw backend
+  objects and tokens are not stored in balance data. Request, token and failure counts still
+  come from the local ledger and follow the same successful-finish recovery rule as other
+  providers. Subscription quota is not an API-platform dollar balance; the endpoint's optional
+  credits or additional metered limits do not produce dollar meters in this version.
 
 ### Steps
 

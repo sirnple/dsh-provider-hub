@@ -50,6 +50,7 @@ import {
   ensureChatGptTokens,
   pollChatGptDevice,
   probeChatGpt,
+  queryChatGptUsage,
   readChatGptTokens,
   startChatGptDevice,
 } from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/chatgpt.js'
@@ -913,10 +914,11 @@ BALANCE_ADAPTERS.set(GROK_PROVIDER, async ({ key }) => {
   return { fields, meters }
 })
 
-/** ChatGPT subscription identity: the OAuth bundle supplies the plan label; the backend exposes no dollar balance. */
-BALANCE_ADAPTERS.set(CHATGPT_PROVIDER, async ({ key }) => {
-  const billing = chatgptBillingFromBundle(key)
-  return { fields: billing.plan === undefined ? [] : [{ key: 'plan', value: billing.plan }], meters: [] }
+/** ChatGPT subscription quota: the Codex usage endpoint supplies the rolling and weekly windows. */
+BALANCE_ADAPTERS.set(CHATGPT_PROVIDER, async ({ key, ctx }) => {
+  const billing = await queryChatGptUsage(key, ctx)
+  const fields = billing.plan === undefined ? [] : [{ key: 'plan', value: billing.plan }]
+  return { fields, meters: billing.meters }
 })
 
 /**
@@ -1058,7 +1060,7 @@ async function testAccountKey(ctx, config, providerId, ref) {
     return { supported: true, ok: false, ref: account.ref, error }
   }
   try {
-    const result = await probeProviderBalance({ key: value, provider, account })
+    const result = await probeProviderBalance({ key: value, provider, account, ctx })
     record(true, result.fields ?? [], result.meters ?? [], undefined)
     return { supported: true, ok: true, ref: account.ref }
   } catch (error) {
@@ -1138,7 +1140,7 @@ async function refreshBalances(ctx, config) {
           : undefined
         const value = typeof resolved?.value === 'string' ? resolved.value : ''
         if (value.length === 0) throw new Error(`credential "${account.ref}" is not configured`)
-        const result = await probeProviderBalance({ key: value, provider, account })
+        const result = await probeProviderBalance({ key: value, provider, account, ctx })
         outcome = { kind, ok: true, version: BALANCE_SHAPE_VERSION, fetchedAt: Date.now(), fields: result.fields ?? [], meters: result.meters ?? [], error: undefined }
       } catch (error) {
         lastBalanceProbeFailed = true
