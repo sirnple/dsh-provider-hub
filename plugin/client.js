@@ -84,6 +84,51 @@ window.__ModuleLoader__.load({
 			{ id: 'huggingface', name: 'Hugging Face', env: 'HF_TOKEN' },
 		]
 
+		/** Case-insensitive display-name order shared by every provider list. */
+		const PROVIDER_NAME_COLLATOR = new Intl.Collator('zh-CN', { sensitivity: 'base', numeric: true })
+		const LATIN_NAME_COLLATOR = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
+		/** Pinyin initial anchors let Chinese names join the same A–Z groups as Latin names. */
+		const PINYIN_INITIAL_ANCHORS = [
+			['a', '阿'], ['b', '八'], ['c', '擦'], ['d', '搭'], ['e', '蛾'], ['f', '发'],
+			['g', '噶'], ['h', '哈'], ['j', '击'], ['k', '喀'], ['l', '垃'], ['m', '妈'],
+			['n', '拿'], ['o', '哦'], ['p', '趴'], ['q', '七'], ['r', '然'], ['s', '撒'],
+			['t', '他'], ['w', '挖'], ['x', '夕'], ['y', '压'], ['z', '匝'],
+		]
+		const PINYIN_INITIAL_CACHE = new Map()
+		function providerSortName(provider) {
+			const name = typeof provider?.name === 'string' ? provider.name.trim() : ''
+			const id = typeof provider?.id === 'string' ? provider.id : ''
+			return name.length > 0 ? name : id
+		}
+		function pinyinInitial(character) {
+			if (PINYIN_INITIAL_CACHE.has(character)) return PINYIN_INITIAL_CACHE.get(character)
+			let initial = '{'
+			for (const [letter, anchor] of PINYIN_INITIAL_ANCHORS) {
+				if (PROVIDER_NAME_COLLATOR.compare(anchor, character) > 0) break
+				initial = letter
+			}
+			PINYIN_INITIAL_CACHE.set(character, initial)
+			return initial
+		}
+		function providerSortKey(provider) {
+			const text = providerSortName(provider)
+			for (const character of text) {
+				if (/[A-Za-z]/.test(character)) return { initial: character.toLowerCase(), chinese: false, text }
+				if (/[0-9]/.test(character)) return { initial: '0', chinese: false, text }
+				if (/\p{Script=Han}/u.test(character)) return { initial: pinyinInitial(character), chinese: true, text }
+			}
+			return { initial: '{', chinese: false, text }
+		}
+		function compareProviderNames(a, b) {
+			const left = providerSortKey(a)
+			const right = providerSortKey(b)
+			if (left.initial !== right.initial) return left.initial < right.initial ? -1 : 1
+			if (left.chinese !== right.chinese) return left.chinese ? 1 : -1
+			const collator = left.chinese ? PROVIDER_NAME_COLLATOR : LATIN_NAME_COLLATOR
+			return collator.compare(left.text, right.text)
+				|| LATIN_NAME_COLLATOR.compare(String(a?.id ?? ''), String(b?.id ?? ''))
+		}
+
 		/** The three API protocols pi-ai accepts for a hand-declared route. */
 		const PROTOCOLS = [
 			{ value: 'openai-completions', key: 'protocolOpenAiCompletions' },
@@ -1914,9 +1959,9 @@ function usageSlice(data, providerId, account) {
 		}
 
 		/**
-		 * Group providers with their accounts, keeping Host order. An account whose
-		 * provider row is missing (an older Host, or a route added mid-request) gets
-		 * a group of its own instead of disappearing from the page.
+		 * Group providers with their accounts, then sort groups by display name.
+		 * An account whose provider row is missing (an older Host, or a route added
+		 * mid-request) gets a group of its own instead of disappearing from the page.
 		 * @param data - a normalized snapshot.
 		 * @returns {Array<object>} one entry per provider, each carrying `accounts`.
 		 */
@@ -1940,7 +1985,7 @@ function usageSlice(data, providerId, account) {
 				// A provider row that never named itself takes the account's own name.
 				if (group.name === group.id && account.providerName !== account.providerId) group.name = account.providerName
 			}
-			return groups
+			return groups.sort(compareProviderNames)
 		}
 
 		/**
@@ -2748,7 +2793,8 @@ function usageSlice(data, providerId, account) {
 			const [discovering, setDiscovering] = React.useState(false)
 			const preset = PRESETS.find((candidate) => candidate.id === presetId)
 			const query = search.trim().toLowerCase()
-			const visible = query.length === 0 ? PRESETS : PRESETS.filter((candidate) => `${candidate.id} ${candidate.name} ${candidate.env}`.toLowerCase().includes(query))
+			const matchingPresets = query.length === 0 ? PRESETS : PRESETS.filter((candidate) => `${candidate.id} ${candidate.name} ${candidate.env}`.toLowerCase().includes(query))
+			const visible = [...matchingPresets].sort(compareProviderNames)
 			const choose = (candidate) => {
 				setPresetId(candidate.id)
 				setName(candidate.name)
@@ -3857,7 +3903,10 @@ function usageSlice(data, providerId, account) {
 					state.providers.length === 0
 						? h(EmptyState, { t, state, disabled, importing, importError, onAdd: () => openDialog({ kind: 'provider-add' }), onImport: importDetected })
 						: h('ul', { className: 'pa-list' },
-							state.providers.map((provider, providerIndex) => h(ProviderCard, {
+							state.providers
+								.map((provider, providerIndex) => ({ provider, providerIndex }))
+								.sort((a, b) => compareProviderNames(a.provider, b.provider))
+								.map(({ provider, providerIndex }) => h(ProviderCard, {
 								key: `${provider.id}:${providerIndex}`,
 								t,
 								state,

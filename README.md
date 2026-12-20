@@ -37,6 +37,7 @@ key 今天用了多少、哪个账号还有额度。这个插件把「提供商 
 |---|---|
 | 接入提供商 | pi-ai 目录内的提供商（API Key）；或自定义端点，支持 `openai-completions` / `anthropic-messages` / `openai-responses` 三种协议 |
 | 多账号 | 同一提供商保存任意多个凭据引用（`<ROUTE>_API_KEY_0`、`_1`…），各自独立命名与备注 |
+| 提供商列表排序 | 设置页卡片、添加提供商目录与用量分组按显示名称首字母排列；中文名称按拼音首字母分组，只调整显示顺序，不改配置与账号顺序 |
 | 切换账号 | 改写 `llm-pi-ai.providers.<route>.apiKeyEnv`，走 `configEditor.edit` 持久化，volatile 变更即时生效，无需重启 |
 | 自动换号 | 请求在产出内容前失败于 `QUOTA` / `AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` 时切换下一个账号，单请求最多 2 跳，可整体关闭 |
 | 用量账本 | 按 `<route>::<ref>` 记请求数、失败数、输入/输出/缓存 token，保留 90 天，10 秒防抖落盘 |

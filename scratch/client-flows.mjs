@@ -234,9 +234,10 @@ check(customEntry?.catalog === false && customEntry?.models?.[0]?.input?.join(',
 // ---------------------------------------------------------------- account edit / delete
 const rowByLabel = (label) => [...window.document.querySelectorAll('li.pa-account')].find((element) => (element.textContent ?? '').includes(label))
 const rowButton = (label, text) => [...rowByLabel(label).querySelectorAll('button')].find((element) => (element.textContent ?? '').trim() === text)
+const cardByProviderId = (id) => [...window.document.querySelectorAll('.pa-card')].find((card) => card.querySelector(`.pa-chip[title="${id}"]`) !== null)
 
 calls.length = 0
-await click(byText('Add account'), 'Add account (existing provider)')
+await click([...cardByProviderId('legacy-x').querySelectorAll('button')].find((element) => (element.textContent ?? '').trim() === 'Add account'), 'Add account (legacy-x provider)')
 const addLabel = fields((element) => element.type === 'text')[0]
 const addKey = fields((element) => element.type === 'password')[0]
 await act(async () => { setValue(addLabel, 'Backup X') })
@@ -286,7 +287,7 @@ check(!calls.some((call) => call.kind === 'credentials.unset'), 'keys are kept u
 // ---------------------------------------------------------------- delete provider with keys
 calls.length = 0
 const deleteButtons = [...window.document.querySelectorAll('button')].filter((element) => (element.textContent ?? '').trim() === 'Delete provider')
-await click(deleteButtons[0], 'Delete provider (first card)')
+await click([...cardByProviderId('legacy-x').querySelectorAll('button')].find((element) => (element.textContent ?? '').trim() === 'Delete provider'), 'Delete provider (legacy-x card)')
 check(text().includes('Also delete the saved keys'), 'delete confirmation offers key deletion')
 const checkbox = window.document.querySelector('[role="dialog"] input[type="checkbox"]')
 check(checkbox !== undefined, 'delete confirmation has a checkbox')

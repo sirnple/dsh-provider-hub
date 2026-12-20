@@ -252,21 +252,21 @@ async function mount(locale = 'en', options = {}) {
   const blocks = [...page.container.querySelectorAll('.pu-block')]
   check(blocks.length === 2, 'one block per provider', String(blocks.length))
   check(page.container.querySelector('.pu-list')?.children.length === 2, 'provider cards live in one gapped list')
-  check(blocks.every((node) => node.tagName === 'SECTION') && blocks[0]?.getAttribute('data-provider') === 'opencode-go' && blocks[0]?.getAttribute('aria-label') === 'OpenCode Go', 'each provider is a labelled card carrying its id')
+  check(blocks.every((node) => node.tagName === 'SECTION') && blocks[0]?.getAttribute('data-provider') === 'deepseek' && blocks[0]?.getAttribute('aria-label') === 'DeepSeek' && blocks[1]?.getAttribute('data-provider') === 'opencode-go' && blocks[1]?.getAttribute('aria-label') === 'OpenCode Go', 'provider groups render in alphabetical display-name order', blocks.map((node) => node.getAttribute('data-provider')).join(','))
   const markNodes = blocks.map((node) => node.querySelector('.pu-providerMark'))
   const markHtml = markNodes.map((node) => node?.innerHTML ?? '')
   check(markNodes.every((node) => node?.getAttribute('data-logo') !== null && node?.querySelector('svg') !== null && (node?.textContent ?? '') === ''), 'known providers carry inline official vector logos, not monogram letters', markNodes.map((node) => node?.textContent).join(','))
-  check(markHtml[0] !== markHtml[1] && markHtml[0]?.includes('#1F1F1F') && markHtml[1]?.includes('#4d6bfe'), 'each provider logo keeps its own official artwork and fill', markHtml.map((html) => html.slice(0, 60)).join(' / '))
+  check(markHtml[0] !== markHtml[1] && markHtml[0]?.includes('#4d6bfe') && markHtml[1]?.includes('#1F1F1F'), 'each provider logo keeps its own official artwork and fill', markHtml.map((html) => html.slice(0, 60)).join(' / '))
   check(markNodes.every((node) => node?.getAttribute('style') === null), 'official logo tiles do not reuse fallback monogram tint variables')
   const providerCss = SOURCE.match(/\.pu-providerMark\{[^}]+\}/)?.[0] ?? ''
   check(providerCss.includes('width:16px') && providerCss.includes('height:16px') && SOURCE.includes('.pu-providerMark[data-logo]{padding:1px;'), 'provider logo tiles match the native 16px icon box while keeping a 14px official mark', providerCss.slice(0, 180))
-  check(blocks[0]?.querySelector('.pu-blockName')?.textContent === 'OpenCode Go' && blocks[0]?.querySelector('.pu-blockId') === null && blocks[0]?.querySelector('.pu-blockHead')?.textContent === 'OpenCode Go', 'the provider header prints its name once and keeps the id out of view', blocks[0]?.querySelector('.pu-blockHead')?.textContent)
+  check(blocks[1]?.querySelector('.pu-blockName')?.textContent === 'OpenCode Go' && blocks[1]?.querySelector('.pu-blockId') === null && blocks[1]?.querySelector('.pu-blockHead')?.textContent === 'OpenCode Go', 'the provider header prints its name once and keeps the id out of view', blocks[1]?.querySelector('.pu-blockHead')?.textContent)
   const rows = [...page.container.querySelectorAll('.pu-row')]
   check(rows.length === 3, 'one row per account', String(rows.length))
   check(page.container.querySelectorAll('.pu-current').length === 0 && page.container.querySelectorAll('.pu-rowHead > .pu-statusIcon').length === 0, 'account labels have no trailing active dots or inline status glyphs', String(page.container.querySelectorAll('.pu-rowHead > .pu-statusIcon').length))
-  check([...page.container.querySelectorAll('.pu-rowLabel')].map((node) => node.textContent).join(',') === '主账号,工作账号,DeepSeek', 'account labels render in order', [...page.container.querySelectorAll('.pu-rowLabel')].map((node) => node.textContent).join(','))
+  check([...page.container.querySelectorAll('.pu-rowLabel')].map((node) => node.textContent).join(',') === 'DeepSeek,主账号,工作账号', 'alphabetical provider groups keep each provider account order', [...page.container.querySelectorAll('.pu-rowLabel')].map((node) => node.textContent).join(','))
 
-  const metered = rows[0]
+  const metered = rows[1]
   const rowsCss = SOURCE.match(/\.pu-rows\{[^}]+\}/)?.[0] ?? ''
   const metricIconCss = SOURCE.match(/\.pu-metricIcon\{[^}]+\}/)?.[0] ?? ''
   const usageLinesCss = SOURCE.match(/\.pu-usageLines\{[^}]+\}/)?.[0] ?? ''
@@ -284,8 +284,8 @@ async function mount(locale = 'en', options = {}) {
   check(accountIcons.length === 3 && accountIcons.every((node) => node === node.parentElement?.firstElementChild && node.querySelector('svg')?.getAttribute('viewBox') === '0 0 16 16' && node.querySelector('svg')?.getAttribute('width') === '16' && node.querySelector('svg')?.getAttribute('aria-hidden') === 'true' && (node.textContent ?? '') === ''), 'every account row starts with the hidden decorative 16px user glyph', accountIcons.map((node) => node.outerHTML.slice(0, 110)).join(' / '))
   const userGlyph = accountIcons[0]?.querySelector('svg')
   check(userGlyph?.querySelector('circle')?.getAttribute('r') === '2.75' && userGlyph?.querySelector('path')?.getAttribute('d') === 'M1.5 14C1.5 10.75 4.75 9.5 8 9.5C11.25 9.5 14.5 10.75 14.5 14', 'the account glyph uses the native user-outline head and shoulder artwork', userGlyph?.innerHTML.slice(0, 220))
-  const availableIcons = [rows[1], rows[2]].map((row) => row?.querySelector('.pu-rowStatus > .pu-statusIcon'))
-  check(availableIcons.every((icon) => icon?.getAttribute('data-tone') === 'ok' && icon?.getAttribute('aria-label') === 'Available' && (icon?.textContent ?? '') === '' && icon?.querySelector('svg circle')?.getAttribute('r') === '6.25' && icon?.querySelector('svg path')?.getAttribute('d') === 'm5.2 8.2 1.9 1.9 3.7-4.1') && [rows[1], rows[2]].every((row) => row?.querySelector('.pu-rowStatus')?.lastElementChild === row?.querySelector('.pu-rowStatus > .pu-statusIcon')), 'each usable account ends with the green circled-check status icon and localized Available tooltip', availableIcons.map((icon) => icon?.outerHTML.slice(0, 150)).join(' / '))
+  const availableIcons = [rows[0], rows[2]].map((row) => row?.querySelector('.pu-rowStatus > .pu-statusIcon'))
+  check(availableIcons.every((icon) => icon?.getAttribute('data-tone') === 'ok' && icon?.getAttribute('aria-label') === 'Available' && (icon?.textContent ?? '') === '' && icon?.querySelector('svg circle')?.getAttribute('r') === '6.25' && icon?.querySelector('svg path')?.getAttribute('d') === 'm5.2 8.2 1.9 1.9 3.7-4.1') && [rows[0], rows[2]].every((row) => row?.querySelector('.pu-rowStatus')?.lastElementChild === row?.querySelector('.pu-rowStatus > .pu-statusIcon')), 'each usable account ends with the green circled-check status icon and localized Available tooltip', availableIcons.map((icon) => icon?.outerHTML.slice(0, 150)).join(' / '))
   const meters = [...metered.querySelectorAll('[role="progressbar"]')]
   check(meters.length === 3, 'the metered row carries three progress bars', String(meters.length))
   check(meters.map((node) => node.getAttribute('aria-valuenow')).join(',') === '4,21,100', 'each bar reports its window', meters.map((node) => node.getAttribute('aria-valuenow')).join(','))
@@ -327,7 +327,7 @@ async function mount(locale = 'en', options = {}) {
   check((usage?.textContent ?? '') === '1.5万1.2万3,000121' && !(usage?.textContent ?? '').includes('Tokens today') && !(usage?.textContent ?? '').includes('Requests') && metered.querySelector('.pu-statLabel') === null, 'the two-line block shows only icons and values, with no visible prose captions', usage?.textContent)
   check(metrics.map((node) => node.getAttribute('aria-label')).join('|') === 'Total tokens today: 1.5万|Input tokens today: 1.2万|Output tokens today: 3,000|Requests today: 12|Failures today: 1' && metrics.every((node) => node.getAttribute('title') === node.getAttribute('aria-label')), 'every icon metric keeps a full accessible label and title', metrics.map((node) => node.getAttribute('aria-label')).join(' | '))
   check((usage?.getAttribute('title') ?? '').includes('Today 1.5万 · 12 req · 1 fail'), 'the usage group title keeps the localized summary', usage?.getAttribute('title'))
-  check(rows[1]?.querySelectorAll('.pu-metric[data-zero]').length === 5, 'an idle account recedes all five zero-valued metrics')
+  check(rows[2]?.querySelectorAll('.pu-metric[data-zero]').length === 5, 'an idle account recedes all five zero-valued metrics')
   const spark = metered.querySelector('.pu-spark')
   check(spark?.querySelectorAll('rect').length === 14, 'the sparkline draws 14 bars', String(spark?.querySelectorAll('rect').length))
   check(usageLines[0]?.lastElementChild === spark && usageLines[1]?.querySelector('.pu-spark') === null, 'the token sparkline shares the token-usage row instead of floating between the two rows', usageLines.map((line) => line.lastElementChild?.getAttribute('class')).join(' / '))
@@ -346,10 +346,10 @@ async function mount(locale = 'en', options = {}) {
   check(page.container.querySelector('.pu-tooltip')?.textContent === FRIENDLY_QUOTA, 'keyboard focus shows the same sanitized error tooltip')
   await act(async () => { errorIcon.blur() })
   check(page.container.querySelector('.pu-tooltip') === null, 'blurring the error icon hides the tooltip')
-  check(rows[1]?.querySelector('.pu-spark') === null, 'an account without day buckets draws no sparkline')
-  check(rows[1]?.querySelector('[role="progressbar"]') === null, 'an account without a probe draws no meters')
+  check(rows[2]?.querySelector('.pu-spark') === null, 'an account without day buckets draws no sparkline')
+  check(rows[2]?.querySelector('[role="progressbar"]') === null, 'an account without a probe draws no meters')
 
-  const fallback = rows[2]?.querySelector('.pu-fields')
+  const fallback = rows[0]?.querySelector('.pu-fields')
   check(fallback !== null && fallback.querySelectorAll('[role="progressbar"]').length === 0, 'a balance-only account draws labelled fields, not bars')
   check((fallback?.textContent ?? '').includes(`${DOLLAR}5.00 CNY`) && (fallback?.textContent ?? '').includes(`${DOLLAR}1.00 CNY`), 'the fields carry the balances', fallback?.textContent)
   await page.unmount()
@@ -364,14 +364,14 @@ async function mount(locale = 'en', options = {}) {
   healthy.balances['opencode-go::OPENCODE_GO_API_KEY'].meters = healthyMeters
   usageResponder = () => jsonResponse(200, healthy)
   const page = await mount('en')
-  const row = page.container.querySelectorAll('.pu-row')[0]
+  const row = page.container.querySelectorAll('.pu-row')[1]
   const summary = row?.querySelector('.pu-quotaSummary')
   check(summary?.getAttribute('data-tone') === 'neutral' && (summary?.textContent ?? '') === 'resets in 2 h', 'a healthy quota row uses its right side for the nearest reset countdown', summary?.textContent)
   check(summary?.querySelector('.pu-quotaSummaryIcon svg path')?.getAttribute('d') === 'M8 4V8.5L11 10' && (summary?.getAttribute('title') ?? '').includes('5-hour · resets in 2 h') && (summary?.getAttribute('title') ?? '').includes(localStamp(METERS[0].resetsAt)) && !(summary?.getAttribute('title') ?? '').includes(METERS[0].resetsAt), 'the reset summary carries the native clock glyph and full window/local-time title', summary?.getAttribute('title'))
   check(row?.querySelectorAll('.pu-pct').length === 0 && row?.querySelectorAll('[role="progressbar"]').length === 3, 'healthy bars keep their accessible progress values without visible percentages', row?.querySelector('.pu-quota')?.textContent)
   await page.unmount()
   const zh = await mount('zh')
-  const zhHealthyRow = zh.container.querySelectorAll('.pu-row')[0]
+  const zhHealthyRow = zh.container.querySelectorAll('.pu-row')[1]
   const zhHealthySummary = zhHealthyRow?.querySelector('.pu-quotaSummary')
   check([...zhHealthyRow.querySelectorAll('.pu-meterTag')].every((node) => (node.textContent ?? '') === '') && [...zhHealthyRow.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(',') === '5 小时,每周,每月' && zhHealthySummary?.textContent === '2 小时后重置' && (zhHealthySummary?.getAttribute('title') ?? '').includes('5 小时 · 2 小时后重置'), 'the healthy quota row keeps icon-only tags while window names and countdown are localized through the Chinese dictionary', zhHealthyRow?.querySelector('.pu-quota')?.textContent)
   await zh.unmount()
@@ -385,7 +385,7 @@ async function mount(locale = 'en', options = {}) {
   warned.balances['opencode-go::OPENCODE_GO_API_KEY'].error = 'HTTP 503'
   usageResponder = () => jsonResponse(200, warned)
   const page = await mount('en')
-  const row = page.container.querySelectorAll('.pu-row')[0]
+  const row = page.container.querySelectorAll('.pu-row')[1]
   const status = row?.querySelector('.pu-rowStatus')
   const icon = status?.querySelector(':scope > .pu-statusIcon')
   const warnedLabel = icon?.getAttribute('aria-label') ?? ''
@@ -404,7 +404,7 @@ async function mount(locale = 'en', options = {}) {
   reading.error = 'TypeError: upstream socket reset at /srv/provider/stream.js:42'
   usageResponder = () => jsonResponse(200, stale)
   const page = await mount('en')
-  const row = page.container.querySelectorAll('.pu-row')[0]
+  const row = page.container.querySelectorAll('.pu-row')[1]
   const meters = [...row.querySelectorAll('.pu-quotaMeters [role="progressbar"]')]
   const status = row.querySelector('.pu-rowStatus > .pu-statusIcon')
   check(meters.length === 3 && meters.map((node) => node.getAttribute('aria-valuenow')).join(',') === '4,21,100' && row.querySelectorAll('.pu-meterTag svg').length === 3, 'a failed refresh marked stale keeps the cached three quota meters instead of blanking the row', meters.map((node) => node.getAttribute('aria-valuenow')).join(','))
@@ -425,7 +425,7 @@ async function mount(locale = 'en', options = {}) {
     broken.accounts[0].lastError = { code, message: RAW_REQUEST_ERROR, at: NOW }
     usageResponder = () => jsonResponse(200, broken)
     const page = await mount('en')
-    const label = page.container.querySelector('.pu-row .pu-rowStatus > .pu-statusIcon')?.getAttribute('aria-label') ?? ''
+    const label = page.container.querySelectorAll('.pu-row')[1]?.querySelector('.pu-rowStatus > .pu-statusIcon')?.getAttribute('aria-label') ?? ''
     check(label === expected && !label.includes('TypeError') && !label.includes('/srv/') && !label.includes('sk-secret') && !label.includes(code), `request failure ${code} becomes its localized friendly message without code or exception`, label)
     await page.unmount()
   }
@@ -512,13 +512,13 @@ async function mount(locale = 'en', options = {}) {
   const page = await mount('zh')
   const text = page.text()
   check(page.registration.declaration.label() === '用量与余额', 'the section title is translated', page.registration.declaration.label())
-  const zhRow = page.container.querySelectorAll('.pu-row')[0]
+  const zhRow = page.container.querySelectorAll('.pu-row')[1]
   check([...zhRow.querySelectorAll('.pu-meterTag')].length === 3 && [...zhRow.querySelectorAll('.pu-meterTag')].every((node) => (node.textContent ?? '') === '') && [...zhRow.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(',') === '5 小时,每周,每月', 'the Chinese quota tags are icon-only and progressbars carry localized window names', [...zhRow.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(','))
   check(zhRow.querySelector('.pu-quotaSummary')?.textContent === '已限流' && zhRow.querySelectorAll('.pu-pct').length === 0, 'the Chinese quota row shows the right-side status without percentages', zhRow.querySelector('.pu-quota')?.textContent)
   const zhStats = [...zhRow.querySelectorAll('.pu-metric')]
   check(zhStats.map((node) => node.getAttribute('aria-label')).join('|') === '今日 tokens 总量：1.5万|今日输入 tokens：1.2万|今日输出 tokens：3,000|今日请求：12|今日失败：1', 'the Chinese metric labels compose', zhStats.map((node) => node.getAttribute('aria-label')).join('|'))
   check(zhStats.length === 5 && zhRow.querySelectorAll('.pu-usageLines > .pu-line').length === 2 && zhRow.querySelectorAll('.pu-metricIcon svg').length === 5, 'the Chinese usage row keeps the same two-line five-metric icon structure')
-  const zhAvailable = page.container.querySelectorAll('.pu-row')[1]?.querySelector('.pu-rowStatus > .pu-statusIcon')
+  const zhAvailable = page.container.querySelectorAll('.pu-row')[2]?.querySelector('.pu-rowStatus > .pu-statusIcon')
   check(zhAvailable?.getAttribute('data-tone') === 'ok' && zhAvailable?.getAttribute('aria-label') === '可用' && page.container.querySelector('.pu-current') === null, 'the Chinese available-state tooltip is localized and replaces the removed active dot', zhAvailable?.getAttribute('aria-label'))
   const zhErrorLabel = zhRow.querySelector('.pu-rowStatus > .pu-statusIcon')?.getAttribute('aria-label') ?? ''
   check(zhErrorLabel === '额度已用尽，请等待重置或切换账号。' && !text.includes('TypeError') && !text.includes('sk-secret'), 'the Chinese request-error tooltip uses the localized friendly quota phrase without raw exception text', zhErrorLabel)
@@ -561,9 +561,9 @@ async function mount(locale = 'en', options = {}) {
   check(providerButtons().every((button) => { const body = window.document.getElementById(button.getAttribute('aria-controls')); return body?.classList.contains('pu-providerBody') && body.hidden === false }), 'provider aria-controls points to the visible account group')
   check(accountButtons().every((button) => { const body = window.document.getElementById(button.getAttribute('aria-controls')); return body?.classList.contains('pu-rowBody') && body.hidden === false && body.querySelector('.pu-usage') !== null }), 'account aria-controls points to the visible quota and usage details')
 
-  await press(providerButtons()[0])
   const opencode = () => page.container.querySelector('.pu-block[data-provider="opencode-go"]')
   const deepseek = () => page.container.querySelector('.pu-block[data-provider="deepseek"]')
+  await press(opencode().querySelector('.pu-blockToggle'))
   check(opencode()?.querySelector('.pu-blockToggle')?.getAttribute('aria-expanded') === 'false' && opencode()?.querySelector('.pu-providerBody')?.hidden === true && deepseek()?.querySelector('.pu-providerBody')?.hidden === false, 'collapsing OpenCode Go hides only that provider group while DeepSeek stays open', String(stored().providers))
   check(stored().providers?.join(',') === 'opencode-go' && stored().accounts?.length === 0, 'provider fold state is persisted independently', JSON.stringify(stored()))
   check(opencode()?.querySelectorAll('.pu-row').length === 2 && opencode()?.querySelector('.pu-rowToggle')?.getAttribute('aria-expanded') === 'true', 'a provider fold keeps the accounts’ own expanded state intact')
@@ -571,7 +571,7 @@ async function mount(locale = 'en', options = {}) {
   await press(opencode().querySelector('.pu-blockToggle'))
   check(opencode()?.querySelector('.pu-blockToggle')?.getAttribute('aria-expanded') === 'true' && opencode()?.querySelector('.pu-providerBody')?.hidden === false, 'expanding the provider restores its account rows')
 
-  await press(accountButtons()[0])
+  await press(opencode().querySelector('.pu-rowToggle'))
   const firstRow = () => opencode()?.querySelectorAll('.pu-row')[0]
   const firstBody = () => firstRow()?.querySelector('.pu-rowBody')
   check(firstRow()?.querySelector('.pu-rowToggle')?.getAttribute('aria-expanded') === 'false' && firstBody()?.hidden === true && firstRow()?.getAttribute('data-collapsed') === '', 'collapsing an account hides its details through the row toggle', firstRow()?.outerHTML.slice(0, 180))
@@ -595,7 +595,7 @@ async function mount(locale = 'en', options = {}) {
     providerExpanded: block.querySelector('.pu-blockToggle')?.getAttribute('aria-expanded'),
     accounts: [...block.querySelectorAll('.pu-rowToggle')].map((button) => button.getAttribute('aria-expanded')),
   }))
-  check(againStates[0]?.provider === 'opencode-go' && againStates[0]?.providerExpanded === 'true' && againStates[0]?.accounts.join(',') === 'false,true' && againStates[1]?.provider === 'deepseek' && againStates[1]?.providerExpanded === 'false' && againStates[1]?.accounts.join(',') === 'true', 'stored provider and account folds survive an unmount/remount cycle', JSON.stringify(againStates))
+  check(againStates[0]?.provider === 'deepseek' && againStates[0]?.providerExpanded === 'false' && againStates[0]?.accounts.join(',') === 'true' && againStates[1]?.provider === 'opencode-go' && againStates[1]?.providerExpanded === 'true' && againStates[1]?.accounts.join(',') === 'false,true', 'stored provider and account folds survive an unmount/remount cycle in alphabetical order', JSON.stringify(againStates))
 
   // Both directions work again and clearing one does not clear the other.
   await press(again.container.querySelector('.pu-block[data-provider="deepseek"] .pu-blockToggle'))

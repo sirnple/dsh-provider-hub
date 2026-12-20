@@ -206,6 +206,7 @@ await flush(14)
 
 const text = () => container.textContent ?? ''
 const byText = (label, selector = 'button') => [...container.querySelectorAll(selector)].find((element) => (element.textContent ?? '').trim() === label)
+const cardById = (id) => [...container.querySelectorAll('.pa-card')].find((card) => card.querySelector(`.pa-chip[title="${id}"]`) !== null)
 const click = async (element, label) => {
   check(element !== undefined, `found control ${label}`)
   if (element === undefined) return
@@ -222,6 +223,7 @@ const input = (element, value) => {
 check(text().includes('OpenCode Go'), 'provider card renders')
 check(text().includes('Main account'), 'account rows render')
 check(text().includes('Work account'), 'second account renders')
+check([...container.querySelectorAll('.pa-card .pa-chip[title]')].map((chip) => chip.getAttribute('title')).join(',') === 'chatgpt,grok-build,opencode-go', 'provider cards are sorted alphabetically by display name', [...container.querySelectorAll('.pa-card .pa-chip[title]')].map((chip) => chip.getAttribute('title')).join(','))
 check(container.querySelectorAll('button').length > 4, 'page has interactive controls', String(container.querySelectorAll('button').length))
 
 // 1. activate the second account -> llm-pi-ai apiKeyEnv rewrite
@@ -238,7 +240,7 @@ check(state.pi.providers['opencode-go'].apiKeyEnv === 'OPENCODE_GO_WORK_API_KEY'
 
 // 2. add an account through the dialog
 calls.length = 0
-await click(byText('Add account'), 'Add account')
+await click([...cardById('opencode-go').querySelectorAll('button')].find((node) => (node.textContent ?? '').trim() === 'Add account'), 'OpenCode Go Add account')
 check(text().includes('Account name'), 'account dialog opened')
 const dialog = container.querySelector('[role="dialog"]')
 check(dialog !== undefined, 'account dialog is a role=dialog modal')
@@ -268,7 +270,7 @@ check(JSON.stringify(toggle?.ops ?? '').includes('failover'), 'failover op targe
 check(state.own.failover.enabled === false, 'fixture failover disabled', JSON.stringify(state.own.failover))
 
 // 3b. per-provider account switcher
-const switcher = container.querySelector('.pa-switcher')
+const switcher = cardById('opencode-go').querySelector('.pa-switcher')
 check(switcher !== null, 'the account switcher renders on the provider card')
 const switchButtons = [...(switcher?.querySelectorAll('button') ?? [])]
 check(switchButtons.length === 3, 'account switcher exposes one button per account', String(switchButtons.length))
@@ -288,7 +290,7 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
 
 // 3c. a Test click verifies the key through the Host probe
 {
-  const firstRow = container.querySelector('li.pa-account')
+  const firstRow = cardById('opencode-go').querySelector('li.pa-account')
   const testButton = [...(firstRow?.querySelectorAll('button') ?? [])].find((node) => (node.textContent ?? '').trim() === 'Test')
   check(testButton !== undefined, 'the account row offers a Test button')
   probeCalls.length = 0
@@ -396,6 +398,9 @@ check(container.querySelector('[role="dialog"]') === null, 'a switch needs no di
 await click(byText('Add provider'), 'Add provider')
 const presetsShown = text().includes('OpenCode Go') && container.querySelectorAll('button').length > 6
 check(text().includes('华为云 MaaS') && text().includes('WorkBuddy（网关）'), 'the catalog list carries the vendor presets')
+const candidateNames = [...container.querySelectorAll('[role="dialog"] .pa-candidateName')].map((node) => node.textContent)
+const candidateInitials = candidateNames.map((name) => name.startsWith('华为') ? 'h' : name[0].toLowerCase())
+check(candidateNames.length > 20 && candidateInitials.join('') === [...candidateInitials].sort().join('') && candidateNames[0] === 'Anthropic' && candidateNames.indexOf('Hugging Face') < candidateNames.indexOf('华为云 MaaS') && candidateNames.indexOf('华为云 MaaS') < candidateNames.indexOf('Kimi For Coding') && candidateNames.indexOf('ChatGPT (OAuth)') < candidateNames.indexOf('Grok Build (OAuth)'), 'catalog providers are sorted by first letter, with Chinese names in their pinyin group', candidateNames.slice(0, 18).join(', '))
 const chatgptCandidate = [...container.querySelectorAll('button')].find((node) => (node.textContent ?? '').includes('ChatGPT (OAuth)'))
 check(chatgptCandidate !== undefined, 'the catalog offers ChatGPT subscription OAuth separately from the OpenAI API-key preset')
 await click(chatgptCandidate, 'ChatGPT OAuth preset')

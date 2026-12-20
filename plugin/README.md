@@ -18,6 +18,10 @@ A DeepSeek Harness bundle that adds two pages to Settings:
   credential reference, so its key lives in the harness credential store rather than in
   `cordis.patch.yml`. Extra accounts get unique references (`OPENCODE_GO_2_API_KEY`, …) so two
   accounts can never read the same stored key.
+- **列表排序** — the configured provider cards, add-provider catalog and usage-panel provider
+  groups sort by the first letter of the display name (case-insensitive; Chinese names use their
+  pinyin initial). Sorting is display-only: stored provider order, account order and provider
+  indexes stay unchanged.
 - **真实密钥校验** — **测试** verifies the account's stored key against the provider with a real
   request, because catalogue-backed discovery answers from installed metadata without any network
   call and therefore cannot tell a good key from a rejected one. A provider with no probe (for
