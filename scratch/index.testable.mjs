@@ -39,6 +39,7 @@ import {
   readGrokTokens,
   startGrokDevice,
 } from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/grok.js'
+import { installCompaction } from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/compaction.js'
 import {
   CHATGPT_PROVIDER,
   CHATGPT_REF,
@@ -94,6 +95,7 @@ const BALANCE_ROUTE = '/api/provider-accounts-balance'
 const TEST_ROUTE = '/api/provider-accounts-test'
 const GROK_ROUTE = '/api/provider-accounts-grok'
 const CHATGPT_ROUTE = '/api/provider-accounts-chatgpt'
+const MODEL_LIMITS_ROUTE = '/api/provider-accounts-model-limits'
 
 /** How often a dirty ledger is flushed to disk. */
 const USAGE_FLUSH_MS = 10_000
@@ -149,6 +151,24 @@ export const Config = z.object({
     /** Maximum account switches per model call. */
     maxHops: z.natural().default(2),
   }).default({}).volatile(),
+  /**
+   * Native automatic compaction thresholds. Percentage mode is the historical
+   * default; token mode and exact provider/model overrides use absolute input
+   * budgets clamped by each model's safe input capacity. Read live per pressure
+   * check so page edits take effect without a restart.
+   */
+  compaction: z.object({
+    /** Set by the hub's own editor on first save; until then an installed compact-control keeps its threshold. */
+    configured: z.boolean().default(false),
+    mode: z.union([z.const('percent'), z.const('tokens')]).default('percent'),
+    thresholdPercent: z.number().min(1).max(100).step(1).default(80),
+    thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).default(200000),
+    modelOverrides: z.array(z.object({
+      provider: z.string().min(1).max(256).required(),
+      model: z.string().min(1).max(256).required(),
+      thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).required(),
+    })).max(64).default([]),
+  }).volatile(),
 })
 
 /**
@@ -1169,6 +1189,44 @@ async function refreshBalances(ctx, config) {
 }
 
 /**
+ * Display-name corrections for models already described by the installed
+ * pi-ai catalog. The app bundles a static catalog, so a provider listing can
+ * rename a model before the next app release refreshes its display name.
+ * `from` is the bundled name our earlier profiles inherited; a different
+ * existing override is a user customization and is kept.
+ */
+const CATALOG_MODEL_NAME_UPDATES = Object.freeze({
+  'opencode-go': Object.freeze({
+    'deepseek-v4.1-flash': Object.freeze({ from: 'DeepSeek V4.1 Flash 1017', name: 'DeepSeek V4.1 Flash 1214' }),
+  }),
+})
+
+/**
+ * The `modelOverrides` fields a catalog route still needs for current names.
+ * Custom model lists replace the installed catalog, so they receive none.
+ * @param {object} provider - one providers[] entry.
+ * @param {object|undefined} profile - the route's existing profile, if any.
+ * @returns {object} model id to display-name override.
+ */
+function catalogNameOverridesFor(provider, profile) {
+  if (provider?.catalog === false || Array.isArray(profile?.models) && profile.models.length > 0) return {}
+  const updates = CATALOG_MODEL_NAME_UPDATES[provider?.id]
+  if (updates === undefined) return {}
+  const current = profile?.modelOverrides !== null && typeof profile?.modelOverrides === 'object'
+    ? profile.modelOverrides
+    : {}
+  const needed = {}
+  for (const [id, update] of Object.entries(updates)) {
+    const existing = current[id]
+    if (existing !== null && typeof existing === 'object' && 'name' in existing
+      && existing.name !== update.from && existing.name !== update.name) continue
+    if (existing?.name === update.name) continue
+    needed[id] = { ...(existing !== null && typeof existing === 'object' ? existing : {}), name: update.name }
+  }
+  return needed
+}
+
+/**
  * The pi-ai profile a page-managed provider materializes as.
  *
  * A catalog route needs only its credential reference - pi-ai fills endpoint,
@@ -1182,6 +1240,8 @@ async function refreshBalances(ctx, config) {
 function routeProfileForProvider(provider, ref) {
   const profile = { apiKeyEnv: ref }
   if (typeof provider?.name === 'string' && provider.name.length > 0) profile.displayName = provider.name
+  const catalogNames = catalogNameOverridesFor(provider, undefined)
+  if (Object.keys(catalogNames).length > 0) profile.modelOverrides = catalogNames
   if (provider?.catalog === false) {
     if (typeof provider.api === 'string' && provider.api.length > 0) profile.api = provider.api
     if (typeof provider.baseURL === 'string' && provider.baseURL.length > 0) profile.baseURL = provider.baseURL
@@ -1264,14 +1324,18 @@ async function ensureManagedRoutes(ctx, config) {
     }
     if (await refResolves(ctx, ref)) {
       lastRefByProvider.set(provider.id, ref)
-      if (typeof provider.name === 'string' && provider.name.length > 0
-        && (typeof route.displayName !== 'string' || route.displayName.length === 0)) {
-        repairs.push({ provider, action: 'label', ref })
+      const unlabelled = typeof provider.name === 'string' && provider.name.length > 0
+        && (typeof route.displayName !== 'string' || route.displayName.length === 0)
+      const catalogNames = catalogNameOverridesFor(provider, route)
+      if (unlabelled || Object.keys(catalogNames).length > 0) {
+        repairs.push({ provider, action: unlabelled ? 'label' : 'catalog-names', ref, catalogNames })
       }
       continue
     }
     const account = restoreAccount(provider) ?? accounts[0]
-    if (account.ref !== ref) repairs.push({ provider, action: 'repoint', ref: account.ref })
+    if (account.ref !== ref) {
+      repairs.push({ provider, action: 'repoint', ref: account.ref, catalogNames: catalogNameOverridesFor(provider, route) })
+    }
   }
   if (repairs.length === 0) return 0
 
@@ -1281,7 +1345,7 @@ async function ensureManagedRoutes(ctx, config) {
       ? current.providers
       : {}
     const next = { ...providers }
-    for (const { provider, action, ref } of repairs) {
+    for (const { provider, action, ref, catalogNames } of repairs) {
       if (action === 'create') {
         next[provider.id] = routeProfileForProvider(provider, ref)
         continue
@@ -1293,9 +1357,12 @@ async function ensureManagedRoutes(ctx, config) {
         && (typeof profile.displayName !== 'string' || profile.displayName.length === 0)
         ? { displayName: provider.name }
         : {}
+      const names = catalogNames !== undefined && Object.keys(catalogNames).length > 0
+        ? { modelOverrides: { ...(profile.modelOverrides !== null && typeof profile.modelOverrides === 'object' ? profile.modelOverrides : {}), ...catalogNames } }
+        : {}
       next[provider.id] = action === 'label'
-        ? { ...profile, ...labeled }
-        : { ...profile, ...labeled, apiKeyEnv: ref }
+        ? { ...profile, ...labeled, ...names }
+        : { ...profile, ...labeled, ...names, apiKeyEnv: ref }
     }
     return { ...current, providers: next }
   })
@@ -1490,6 +1557,21 @@ function jsonResponse(value) {
   })
 }
 
+/** Resolved native model limits used by the settings-time compaction budget check. */
+export function modelLimitsFromInfo(provider, model, info) {
+  const contextWindow = info?.context?.contextWindow
+  if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) return undefined
+  const reportedOutput = info?.defaultMaxTokens
+  const reservedOutputTokens = Number.isSafeInteger(reportedOutput) && reportedOutput > 0 ? Math.min(reportedOutput, contextWindow) : 0
+  return {
+    provider,
+    model,
+    contextWindow,
+    reservedOutputTokens,
+    inputCapacityTokens: Math.max(0, contextWindow - reservedOutputTokens),
+  }
+}
+
 /**
  * Plugin entry point.
  *
@@ -1512,6 +1594,10 @@ export function apply(ctx, config) {
     `provider-accounts: ${providers.length} provider(s), ${accountCount} account(s); `
     + `automatic failover ${failoverPolicy(config).enabled ? 'enabled' : 'disabled'}`,
   )
+
+  ctx.effect(() => installCompaction(ctx, config, (message, error) => {
+    warn(ctx, `automatic compaction thresholds: ${message}`, error)
+  }), 'provider-accounts: automatic compaction thresholds')
 
   loadUsage()
   ctx.effect(() => {
@@ -1596,6 +1682,23 @@ export function apply(ctx, config) {
         return {}
       }
     }
+    route(MODEL_LIMITS_ROUTE, ['POST'], async (request) => {
+      const input = await body(request)
+      const provider = typeof input.provider === 'string' ? input.provider.trim() : ''
+      const model = typeof input.model === 'string' ? input.model.trim() : ''
+      if (provider.length === 0 || provider.length > 256 || model.length === 0 || model.length > 256) {
+        return { ok: false, error: 'provider and model identifiers are required' }
+      }
+      try {
+        if (typeof ctx.llm?.resolveModelInfo !== 'function') return { ok: true, resolved: false, error: 'model metadata is unavailable' }
+        const info = await ctx.llm.resolveModelInfo(provider, model, AbortSignal.timeout(8_000))
+        const limits = modelLimitsFromInfo(provider, model, info)
+        if (limits === undefined) return { ok: true, resolved: false, error: 'the provider returned no context window for this model' }
+        return { ok: true, resolved: true, ...limits }
+      } catch (error) {
+        return { ok: true, resolved: false, error: messageOf(error).slice(0, 300) }
+      }
+    })
     const grokRefPattern = /^GROK_BUILD_OAUTH(?:_\d+)?$/
     const chatgptRefPattern = /^CHATGPT_OAUTH(?:_\d+)?$/
     const oauthRef = (value, pattern, fallback) => {

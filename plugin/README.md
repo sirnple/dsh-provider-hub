@@ -450,6 +450,15 @@ Keep the row `id` unchanged; changing it orphans every saved provider.
 `catalog: false` entries also carry `api`, `baseURL` and `models`, and their route is created with
 those fields. Everything above is editable from the pages; the YAML is what they write.
 
+The installed DSH app bundles a static pi-ai catalog, so its model display names can lag the
+provider's live listing. For `opencode-go`, the Host writes DSH's official `modelOverrides` entry for
+`deepseek-v4.1-flash`: the bundled `DeepSeek V4.1 Flash 1017` label becomes the provider's current
+`DeepSeek V4.1 Flash 1214`. Existing routes are repaired once at startup without changing their
+credential, account, protocol or other model metadata; a different name already chosen in
+`modelOverrides` is left intact. The override corrects the display name of a model already shipped
+by the installed catalog. Adding model IDs that the installed catalog does not contain still
+requires an updated app catalog or a custom route.
+
 ## How a request picks an account
 
 1. The page writes `providers.<route>.apiKeyEnv = <account ref>` in the `llm-pi-ai` namespace.

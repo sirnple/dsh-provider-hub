@@ -39,6 +39,7 @@ key 今天用了多少、哪个账号还有额度。这个插件把「提供商 
 | 多账号 | 同一提供商保存任意多个凭据引用（`<ROUTE>_API_KEY_0`、`_1`…），各自独立命名与备注 |
 | 提供商列表排序 | 设置页卡片、添加提供商目录与用量分组按显示名称首字母排列；中文名称按拼音首字母分组，只调整显示顺序，不改配置与账号顺序 |
 | 切换账号 | 改写 `llm-pi-ai.providers.<route>.apiKeyEnv`，走 `configEditor.edit` 持久化，volatile 变更即时生效，无需重启 |
+| 目录模型名修正 | 为 `opencode-go` 的现有目录模型 `deepseek-v4.1-flash` 写入官方 `modelOverrides`，把应用内置目录的 `DeepSeek V4.1 Flash 1017` 显示名更新为提供商当前的 `DeepSeek V4.1 Flash 1214`；保留账号、协议、其他模型元数据与用户自定义名称 |
 | 自动换号 | 请求在产出内容前失败于 `QUOTA` / `AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` 时切换下一个账号，单请求最多 2 跳，可整体关闭 |
 | 自动压缩阈值 | 设置页可按模型窗口百分比（1–100%，默认 80%）或固定输入 token 预算（默认 200000）触发 DSH 原生自动压缩，并支持按 `provider/model` 精确覆盖预算；实际阈值受模型输入容量与输出预留约束 |
 | 用量账本 | 按 `<route>::<ref>` 记请求数、失败数、输入/输出/缓存 token，保留 90 天，10 秒防抖落盘 |

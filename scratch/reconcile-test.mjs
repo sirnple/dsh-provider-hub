@@ -87,6 +87,7 @@ const ACCOUNTS = [
   { id: 'a2', label: '工作账号', ref: 'OPENCODE_GO_API_KEY_1' },
 ]
 const PROVIDERS = [{ id: 'opencode-go', name: 'OpenCode Go', catalog: true, balanceKind: 'none', accounts: ACCOUNTS }]
+const GO_NAMES = { 'deepseek-v4.1-flash': { name: 'DeepSeek V4.1 Flash 1214' } }
 
 // 1. A missing route is recreated at activation, preferring the account whose
 //    last balance probe succeeded.
@@ -100,7 +101,9 @@ const PROVIDERS = [{ id: 'opencode-go', name: 'OpenCode Go', catalog: true, bala
   const host = await activate({ home, route: undefined, credentials: {}, providers: PROVIDERS })
   await settle()
   assert.equal(host.edits.length, 1, 'one repair edit')
-  assert.deepEqual(host.edits[0].providers['opencode-go'], { apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go' }, 'route created with the healthy account and its display name')
+  assert.deepEqual(host.edits[0].providers['opencode-go'], {
+    apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go', modelOverrides: GO_NAMES,
+  }, 'route created with the healthy account, display name and current OpenCode Go model name')
   assert.ok(host.listeners.some((row) => row.event === 'llm/adapters-updated'), 'adapter updates are observed')
   assert.ok(host.listeners.some((row) => row.event === 'loader/volatile-update'), 'volatile updates are observed')
   dispose(host)
@@ -150,7 +153,7 @@ const PROVIDERS = [{ id: 'opencode-go', name: 'OpenCode Go', catalog: true, bala
   rmSync(home, { recursive: true, force: true })
   const host = await activate({
     home,
-    route: { 'opencode-go': { apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go' } },
+    route: { 'opencode-go': { apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go', modelOverrides: GO_NAMES } },
     credentials: {},
     providers: PROVIDERS,
   })
@@ -172,9 +175,51 @@ const PROVIDERS = [{ id: 'opencode-go', name: 'OpenCode Go', catalog: true, bala
   })
   await settle()
   assert.equal(host.edits.length, 1, 'one label edit')
-  assert.deepEqual(host.edits[0].providers['opencode-go'], { apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go' }, 'only the label was added')
+  assert.deepEqual(host.edits[0].providers['opencode-go'], {
+    apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go', modelOverrides: GO_NAMES,
+  }, 'only the missing label and model name were added')
   dispose(host)
   console.log('ok 4b nameless healthy route labelled once')
+}
+
+// 4c. A healthy existing route with the bundled stale model name receives the
+//     current official name once, preserving unrelated route fields.
+{
+  const home = `${ROOT}/tmp-reconcile-4c`
+  rmSync(home, { recursive: true, force: true })
+  const host = await activate({
+    home,
+    route: { 'opencode-go': { apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go', headers: { 'x-test': 'keep' } } },
+    credentials: {},
+    providers: PROVIDERS,
+  })
+  await settle()
+  assert.equal(host.edits.length, 1, 'one catalog-name edit')
+  assert.deepEqual(host.edits[0].providers['opencode-go'], {
+    apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go', headers: { 'x-test': 'keep' }, modelOverrides: GO_NAMES,
+  }, 'only the missing model display name was added')
+  host.listeners.find((row) => row.event === 'llm/adapters-updated').listener()
+  await settle()
+  assert.equal(host.edits.length, 1, 'the installed model name settles after one repair')
+  dispose(host)
+  console.log('ok 4c bundled stale catalog name refreshed once')
+}
+
+// 4d. A user-selected display name for that model survives reconciliation.
+{
+  const home = `${ROOT}/tmp-reconcile-4d`
+  rmSync(home, { recursive: true, force: true })
+  const custom = { 'deepseek-v4.1-flash': { name: 'My DeepSeek', reasoningEfforts: false } }
+  const host = await activate({
+    home,
+    route: { 'opencode-go': { apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go', modelOverrides: custom } },
+    credentials: {},
+    providers: PROVIDERS,
+  })
+  await settle()
+  assert.equal(host.edits.length, 0, 'manual model customization is left alone')
+  dispose(host)
+  console.log('ok 4d manual model override preserved')
 }
 
 // 5. A provider with no accounts is never materialized.
@@ -226,7 +271,7 @@ const PROVIDERS = [{ id: 'opencode-go', name: 'OpenCode Go', catalog: true, bala
   rmSync(home, { recursive: true, force: true })
   const host = await activate({
     home,
-    route: { 'opencode-go': { apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go' } },
+    route: { 'opencode-go': { apiKeyEnv: 'OPENCODE_GO_API_KEY_1', displayName: 'OpenCode Go', modelOverrides: GO_NAMES } },
     credentials: {},
     providers: PROVIDERS,
   })
@@ -239,6 +284,7 @@ const PROVIDERS = [{ id: 'opencode-go', name: 'OpenCode Go', catalog: true, bala
   assert.equal(host.edits.length, 1, 'the removal triggers one repair')
   assert.ok(host.entry.options.config.providers['opencode-go'], 'route is back')
   assert.equal(host.entry.options.config.providers['opencode-go'].apiKeyEnv, 'OPENCODE_GO_API_KEY_1')
+  assert.deepEqual(host.entry.options.config.providers['opencode-go'].modelOverrides, GO_NAMES, 'recreated route keeps the current model name')
   dispose(host)
   console.log('ok 7 a later removal is repaired on the adapter update')
 }

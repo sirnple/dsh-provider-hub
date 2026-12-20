@@ -1189,6 +1189,44 @@ async function refreshBalances(ctx, config) {
 }
 
 /**
+ * Display-name corrections for models already described by the installed
+ * pi-ai catalog. The app bundles a static catalog, so a provider listing can
+ * rename a model before the next app release refreshes its display name.
+ * `from` is the bundled name our earlier profiles inherited; a different
+ * existing override is a user customization and is kept.
+ */
+const CATALOG_MODEL_NAME_UPDATES = Object.freeze({
+  'opencode-go': Object.freeze({
+    'deepseek-v4.1-flash': Object.freeze({ from: 'DeepSeek V4.1 Flash 1017', name: 'DeepSeek V4.1 Flash 1214' }),
+  }),
+})
+
+/**
+ * The `modelOverrides` fields a catalog route still needs for current names.
+ * Custom model lists replace the installed catalog, so they receive none.
+ * @param {object} provider - one providers[] entry.
+ * @param {object|undefined} profile - the route's existing profile, if any.
+ * @returns {object} model id to display-name override.
+ */
+function catalogNameOverridesFor(provider, profile) {
+  if (provider?.catalog === false || Array.isArray(profile?.models) && profile.models.length > 0) return {}
+  const updates = CATALOG_MODEL_NAME_UPDATES[provider?.id]
+  if (updates === undefined) return {}
+  const current = profile?.modelOverrides !== null && typeof profile?.modelOverrides === 'object'
+    ? profile.modelOverrides
+    : {}
+  const needed = {}
+  for (const [id, update] of Object.entries(updates)) {
+    const existing = current[id]
+    if (existing !== null && typeof existing === 'object' && 'name' in existing
+      && existing.name !== update.from && existing.name !== update.name) continue
+    if (existing?.name === update.name) continue
+    needed[id] = { ...(existing !== null && typeof existing === 'object' ? existing : {}), name: update.name }
+  }
+  return needed
+}
+
+/**
  * The pi-ai profile a page-managed provider materializes as.
  *
  * A catalog route needs only its credential reference - pi-ai fills endpoint,
@@ -1202,6 +1240,8 @@ async function refreshBalances(ctx, config) {
 function routeProfileForProvider(provider, ref) {
   const profile = { apiKeyEnv: ref }
   if (typeof provider?.name === 'string' && provider.name.length > 0) profile.displayName = provider.name
+  const catalogNames = catalogNameOverridesFor(provider, undefined)
+  if (Object.keys(catalogNames).length > 0) profile.modelOverrides = catalogNames
   if (provider?.catalog === false) {
     if (typeof provider.api === 'string' && provider.api.length > 0) profile.api = provider.api
     if (typeof provider.baseURL === 'string' && provider.baseURL.length > 0) profile.baseURL = provider.baseURL
@@ -1284,14 +1324,18 @@ async function ensureManagedRoutes(ctx, config) {
     }
     if (await refResolves(ctx, ref)) {
       lastRefByProvider.set(provider.id, ref)
-      if (typeof provider.name === 'string' && provider.name.length > 0
-        && (typeof route.displayName !== 'string' || route.displayName.length === 0)) {
-        repairs.push({ provider, action: 'label', ref })
+      const unlabelled = typeof provider.name === 'string' && provider.name.length > 0
+        && (typeof route.displayName !== 'string' || route.displayName.length === 0)
+      const catalogNames = catalogNameOverridesFor(provider, route)
+      if (unlabelled || Object.keys(catalogNames).length > 0) {
+        repairs.push({ provider, action: unlabelled ? 'label' : 'catalog-names', ref, catalogNames })
       }
       continue
     }
     const account = restoreAccount(provider) ?? accounts[0]
-    if (account.ref !== ref) repairs.push({ provider, action: 'repoint', ref: account.ref })
+    if (account.ref !== ref) {
+      repairs.push({ provider, action: 'repoint', ref: account.ref, catalogNames: catalogNameOverridesFor(provider, route) })
+    }
   }
   if (repairs.length === 0) return 0
 
@@ -1301,7 +1345,7 @@ async function ensureManagedRoutes(ctx, config) {
       ? current.providers
       : {}
     const next = { ...providers }
-    for (const { provider, action, ref } of repairs) {
+    for (const { provider, action, ref, catalogNames } of repairs) {
       if (action === 'create') {
         next[provider.id] = routeProfileForProvider(provider, ref)
         continue
@@ -1313,9 +1357,12 @@ async function ensureManagedRoutes(ctx, config) {
         && (typeof profile.displayName !== 'string' || profile.displayName.length === 0)
         ? { displayName: provider.name }
         : {}
+      const names = catalogNames !== undefined && Object.keys(catalogNames).length > 0
+        ? { modelOverrides: { ...(profile.modelOverrides !== null && typeof profile.modelOverrides === 'object' ? profile.modelOverrides : {}), ...catalogNames } }
+        : {}
       next[provider.id] = action === 'label'
-        ? { ...profile, ...labeled }
-        : { ...profile, ...labeled, apiKeyEnv: ref }
+        ? { ...profile, ...labeled, ...names }
+        : { ...profile, ...labeled, ...names, apiKeyEnv: ref }
     }
     return { ...current, providers: next }
   })
