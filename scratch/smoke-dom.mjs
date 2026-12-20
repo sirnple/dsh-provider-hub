@@ -25,6 +25,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 // The key test posts to the Host probe route; answer it from a switchable stub.
 const probeCalls = []
 let probeAnswer = { supported: true, ok: true }
+let gptStarts = 0
+let gptDialogPollAnswer = { ok: true, status: 'pending' }
 globalThis.fetch = async (url, init) => {
   const target = String(url)
   probeCalls.push({ url: target, body: init?.body })
@@ -37,9 +39,13 @@ globalThis.fetch = async (url, init) => {
   if (target.endsWith('/provider-accounts-grok/probe')) return answer({ ok: true, probe: { ok: true, stage: 'ok', model: 'grok-4.7', models: 2, sample: 'pong' } })
   if (target.endsWith('/provider-accounts-chatgpt/status')) return answer({ ok: true, signedIn: false })
   if (target.endsWith('/provider-accounts-chatgpt/start')) {
-    return answer({ ok: true, device: { deviceCode: 'opaque-chatgpt-device', userCode: 'WXYZ-1234', verificationUri: 'https://auth.openai.com/codex/device', intervalMs: 2000, expiresInMs: 900000 } })
+    gptStarts += 1
+    return answer({ ok: true, device: { deviceCode: `opaque-chatgpt-device-${gptStarts}`, userCode: 'WXYZ-1234', verificationUri: 'https://auth.openai.com/codex/device', intervalMs: 2000, expiresInMs: 900000 } })
   }
-  if (target.endsWith('/provider-accounts-chatgpt/poll')) return answer({ ok: true, status: 'pending' })
+  if (target.endsWith('/provider-accounts-chatgpt/poll')) {
+    const deviceCode = JSON.parse(init?.body ?? '{}').deviceCode
+    return answer(deviceCode === 'opaque-chatgpt-device-2' ? gptDialogPollAnswer : { ok: true, status: 'pending' })
+  }
   if (target.endsWith('/provider-accounts-chatgpt/probe')) return answer({ ok: true, probe: { ok: true, stage: 'ok', model: 'gpt-5.3-codex', models: 1, sample: 'pong' } })
   if (target.endsWith('/provider-accounts-usage')) {
     const today = (() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}` })()
@@ -365,6 +371,16 @@ await click([...chatgptDialog.querySelectorAll('button')].find((node) => (node.t
 await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
 check(probeCalls.some((call) => call.url.endsWith('/provider-accounts-chatgpt/start')), 'the ChatGPT template starts the ChatGPT OAuth route, not Grok')
 check((chatgptDialog.textContent ?? '').includes('WXYZ-1234'), 'the ChatGPT template shows the device code')
+calls.length = 0
+gptDialogPollAnswer = { ok: true, status: 'ok', tokens: { email: 'subscription@example.test', userId: 'user-subscription' } }
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2150)) })
+const autoSaved = calls.find((call) => call.kind === 'mutate' && call.ns === NS && call.ops?.some((op) => op.path?.join('.') === 'providers.3' && op.value?.id === 'chatgpt'))
+check(autoSaved !== undefined, 'a successful ChatGPT login automatically saves the native provider', JSON.stringify(calls.map((call) => [call.kind, call.ns])))
+const autoSavedOps = JSON.stringify(autoSaved?.ops ?? [])
+check(autoSavedOps.includes('CHATGPT_OAUTH') && autoSavedOps.includes('subscription@example.test'), 'the auto-saved account uses the OAuth reference and verified email', autoSavedOps)
+check(container.querySelector('[role="dialog"]') === null, 'the dialog closes once the subscription is registered')
+check((container.textContent ?? '').includes('ChatGPT added.'), 'the settings page announces the added ChatGPT subscription')
+await click(byText('Add provider'), 'reopen Add provider after auto-save')
 const huaweiCandidate = [...container.querySelectorAll('button')].find((node) => (node.textContent ?? '').includes('华为云 MaaS'))
 await click(huaweiCandidate, 'Huawei MaaS preset')
 const declaredText = container.textContent ?? ''

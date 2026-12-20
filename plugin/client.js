@@ -2627,6 +2627,23 @@ function usageSlice(data, providerId, account) {
 									? chatgptIdentityLabel(result.tokens?.email, result.tokens?.userId)
 									: grokIdentityLabel(result.tokens?.email, result.tokens?.userId))
 								if (typeof result.tokens?.email === 'string' && result.tokens.email.length > 0) setLabel(result.tokens.email)
+								if (isChatGpt) {
+									// The verified subscription is ready to use: register its native
+									// provider immediately instead of waiting for another save click.
+									try {
+										const added = await operations.ensureChatGptProvider({
+											index: state.providers?.length ?? 0,
+											label: chatgptIdentityLabel(result.tokens?.email, result.tokens?.userId) ?? t('chatgptAccount'),
+										})
+										if (added.kind === 'ok') {
+											onSaved(copy(t('providerAdded'), { provider: 'ChatGPT' }))
+										} else {
+											setOauthError(added.key === undefined ? (added.message ?? '') : t(added.key))
+										}
+									} catch (error) {
+										setOauthError(messageOf(error))
+									}
+								}
 								return
 							}
 							if (result?.status === 'denied' || result?.status === 'failed') {

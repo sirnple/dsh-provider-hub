@@ -299,7 +299,9 @@ authorization as the official Codex CLI; it never asks for an API key or API cre
 
 1. **Model providers and accounts → Add provider → From the catalog → ChatGPT (OAuth)**.
 2. Press **Sign in**, open `https://auth.openai.com/codex/device`, enter the displayed one-time
-   code and finish in the browser. The dialog polls until tokens land; then save with **Add provider**.
+   code and finish in the browser. The dialog polls until tokens land, then registers the native
+   ChatGPT provider automatically with the verified email (or stable OAuth subject), closes, and
+   announces that ChatGPT was added. No second save click is needed.
 3. On the account row use **Test** to check the live entitlement roster and one small completion, or
    **Sign out** to remove the stored bundle. **OpenAI (API key)** remains available separately.
 4. Pick a model from the **ChatGPT** provider group in the model selector.
