@@ -373,7 +373,7 @@ async function mount(locale = 'en', options = {}) {
   check(summary?.getAttribute('data-tone') === 'neutral' && (summary?.textContent ?? '') === 'resets in 2 h', 'a healthy quota row uses its right side for the nearest reset countdown', summary?.textContent)
   const healthyCard = globalThis.__dshHoverCards.findLast((card) => card.title === '主账号' && card.caption === 'OpenCode Go')
   const healthyFiveHour = healthyCard?.rows.find(([label]) => label === '5-hour')?.[1] ?? ''
-  check(summary?.querySelector('.pu-quotaSummaryIcon svg path')?.getAttribute('d') === 'M8 4V8.5L11 10' && summary?.getAttribute('title') === null && healthyCard?.tone === 'error' && healthyCard?.status === FRIENDLY_QUOTA && healthyFiveHour.includes('4%') && healthyFiveHour.includes('resets in 2 h') && healthyFiveHour.includes(localStamp(METERS[0].resetsAt)) && !healthyFiveHour.includes(METERS[0].resetsAt), 'the reset summary keeps its clock glyph while the full-row official HoverCard keeps the sticky account error, healthy window usage and local reset time', JSON.stringify(healthyCard))
+  check(summary?.querySelector('.pu-quotaSummaryIcon svg path')?.getAttribute('d') === 'M8 4V8.5L11 10' && summary?.getAttribute('title') === null && healthyCard?.tone === 'ok' && healthyCard?.status === 'Available' && row?.querySelector('.pu-rowStatus > .pu-statusIcon')?.getAttribute('data-tone') === 'ok' && healthyFiveHour.includes('4%') && healthyFiveHour.includes('resets in 2 h') && healthyFiveHour.includes(localStamp(METERS[0].resetsAt)) && !healthyFiveHour.includes(METERS[0].resetsAt), 'a newer healthy probe clears the older quota error while keeping the reset clock, healthy window usage and local reset time', JSON.stringify(healthyCard))
   check(row?.querySelectorAll('.pu-pct').length === 0 && row?.querySelectorAll('[role="progressbar"]').length === 3, 'healthy bars keep their accessible progress values without visible percentages', row?.querySelector('.pu-quota')?.textContent)
   await page.unmount()
   const zh = await mount('zh')
@@ -381,8 +381,56 @@ async function mount(locale = 'en', options = {}) {
   const zhHealthySummary = zhHealthyRow?.querySelector('.pu-quotaSummary')
   const zhCard = globalThis.__dshHoverCards.findLast((card) => card.title === '主账号' && card.caption === 'OpenCode Go')
   const zhFiveHour = zhCard?.rows.find(([label]) => label === '5 小时')?.[1] ?? ''
-  check([...zhHealthyRow.querySelectorAll('.pu-meterTag')].every((node) => (node.textContent ?? '') === '') && [...zhHealthyRow.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(',') === '5 小时,每周,每月' && zhHealthySummary?.textContent === '2 小时后重置' && zhHealthySummary?.getAttribute('title') === null && zhCard?.tone === 'error' && zhCard?.status?.includes('额度已用尽') && zhFiveHour.includes('4%') && zhFiveHour.includes('2 小时后重置'), 'the healthy quota row keeps icon-only tags while the full-row official rich card localizes the sticky status, window names and countdown through the Chinese dictionary', JSON.stringify(zhCard))
+  check([...zhHealthyRow.querySelectorAll('.pu-meterTag')].every((node) => (node.textContent ?? '') === '') && [...zhHealthyRow.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(',') === '5 小时,每周,每月' && zhHealthySummary?.textContent === '2 小时后重置' && zhHealthySummary?.getAttribute('title') === null && zhCard?.tone === 'ok' && zhCard?.status === '可用' && zhFiveHour.includes('4%') && zhFiveHour.includes('2 小时后重置'), 'recovered quota rows keep icon-only tags and localize the available status, window names and countdown through the Chinese dictionary', JSON.stringify(zhCard))
   await zh.unmount()
+}
+
+// ------------------------------------------- 2b2. recovery requires newer, complete evidence
+{
+  const older = snapshot()
+  const olderMeters = structuredClone(METERS)
+  olderMeters[2].percent = 62
+  olderMeters[2].status = 'ok'
+  older.balances['opencode-go::OPENCODE_GO_API_KEY'].meters = olderMeters
+  older.balances['opencode-go::OPENCODE_GO_API_KEY'].fetchedAt = NOW - 600_000
+  usageResponder = () => jsonResponse(200, older)
+  const page = await mount('en')
+  const label = page.container.querySelectorAll('.pu-row')[1]?.querySelector('.pu-rowStatus > .pu-statusIcon')?.getAttribute('aria-label')
+  check(label === FRIENDLY_QUOTA, 'a healthy cached probe older than the quota failure does not clear that failure', label)
+  await page.unmount()
+}
+{
+  const newerFailure = snapshot()
+  const healthyMeters = structuredClone(METERS)
+  healthyMeters[2].percent = 62
+  healthyMeters[2].status = 'ok'
+  newerFailure.balances['opencode-go::OPENCODE_GO_API_KEY'].meters = healthyMeters
+  newerFailure.accounts[0].lastError.at = NOW - 60_000
+  usageResponder = () => jsonResponse(200, newerFailure)
+  const page = await mount('en')
+  const label = page.container.querySelectorAll('.pu-row')[1]?.querySelector('.pu-rowStatus > .pu-statusIcon')?.getAttribute('aria-label')
+  check(label === FRIENDLY_QUOTA, 'a quota failure newer than the cached healthy reading stays visible', label)
+  await page.unmount()
+}
+{
+  const reset = snapshot()
+  const windowMeters = structuredClone(METERS)
+  windowMeters[0] = { ...windowMeters[0], percent: 100, status: 'rate-limited', resetsAt: new Date(NOW - 1_000).toISOString() }
+  windowMeters[2].percent = 62
+  windowMeters[2].status = 'ok'
+  const reading = reset.balances['opencode-go::OPENCODE_GO_API_KEY']
+  reading.meters = windowMeters
+  reading.fetchedAt = NOW - 7_200_000
+  reset.accounts[0].lastError = { code: 'RATE_LIMITED', message: RAW_REQUEST_ERROR, at: NOW - 3_600_000 }
+  usageResponder = () => jsonResponse(200, reset)
+  const page = await mount('en')
+  const row = page.container.querySelectorAll('.pu-row')[1]
+  const first = row?.querySelector('[role="progressbar"]')
+  const summary = row?.querySelector('.pu-quotaSummary')
+  const card = globalThis.__dshHoverCards.findLast((entry) => entry.title === '主账号' && entry.caption === 'OpenCode Go')
+  const fiveHour = card?.rows.find(([label]) => label === '5-hour')?.[1] ?? ''
+  check(row?.querySelector('.pu-rowStatus > .pu-statusIcon')?.getAttribute('data-tone') === 'ok' && card?.tone === 'ok' && card?.status === 'Available' && first?.getAttribute('aria-valuenow') === '0' && first?.getAttribute('aria-valuetext') === '0%' && summary?.textContent === 'resets in 3 d' && fiveHour === '0%' && !JSON.stringify(card).includes('Rate limited'), 'a cached throttled window past its scheduled reset renders empty and recovers the stale rate-limit marker before the next probe', JSON.stringify(card))
+  await page.unmount()
 }
 
 // ------------------------------------------- 2c. amber availability when balance is unknown

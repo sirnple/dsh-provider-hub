@@ -1046,6 +1046,68 @@ let lastBalanceProbeFailed = false
 const BALANCE_RETRY_MS = 30_000
 /** Whether a background probe round is already running. */
 let balanceProbeRunning = false
+/** Request failures that a quota probe can independently disprove. */
+const QUOTA_FAILURE_CODES = new Set(['QUOTA', 'RATE_LIMIT', 'RATE_LIMITED'])
+
+/**
+ * Whether one successful probe carries positive evidence that no quota window
+ * is throttled. Missing windows or an unrecognized status are not evidence.
+ * @param {object} outcome - freshly stored or freshly produced probe outcome.
+ * @returns {boolean} true only for complete, healthy quota evidence.
+ */
+function probeShowsQuotaRecovery(outcome) {
+  if (outcome?.ok !== true || outcome.stale === true) return false
+  const meters = Array.isArray(outcome.meters) ? outcome.meters : []
+  if (meters.length > 0) {
+    for (const meter of meters) {
+      if (meter === null || typeof meter !== 'object') return false
+      const status = typeof meter.status === 'string' ? meter.status.trim().toLowerCase() : ''
+      if (status.length > 0 && status !== 'ok') return false
+      const percent = typeof meter.percent === 'number' && Number.isFinite(meter.percent) ? meter.percent : undefined
+      if (percent !== undefined) {
+        if (percent < 0 || percent >= 100) return false
+      } else if (status !== 'ok') {
+        return false
+      }
+    }
+    return true
+  }
+  // These adapters have no window meters, but a successful answer from their
+  // availability/balance endpoint is still positive proof of service.
+  const fields = Array.isArray(outcome.fields) ? outcome.fields : []
+  const field = (key) => fields.find((entry) => entry?.key === key)?.value
+  if (outcome.kind === 'xai') return field('status') === 'active'
+  if (outcome.kind === 'deepseek') {
+    const balance = Number.parseFloat(String(field('balance') ?? ''))
+    return field('status') !== 'unavailable' && Number.isFinite(balance) && balance > 0
+  }
+  return false
+}
+
+/**
+ * Clear a quota/rate-limit marker only when a probe started after that failure
+ * and now proves the service recovered. A newer concurrent failure, a failed
+ * probe, missing quota data, or a credential error keeps its marker.
+ * @param {string} providerId - managed route id.
+ * @param {string} ref - account credential reference.
+ * @param {number} startedAt - epoch ms when this probe began.
+ * @param {object} outcome - successful balance probe outcome.
+ * @returns {boolean} whether a marker was cleared.
+ */
+function clearRecoveredQuotaError(providerId, ref, startedAt, outcome) {
+  if (!probeShowsQuotaRecovery(outcome)) return false
+  const row = usage.accounts[usageKey(providerId, ref)]
+  const error = row?.lastError
+  if (row === undefined || error === null || typeof error !== 'object') return false
+  const code = typeof error.code === 'string' ? error.code.trim().toUpperCase() : ''
+  if (!QUOTA_FAILURE_CODES.has(code)) return false
+  // Equal timestamps are ambiguous: the request may have failed after this
+  // probe began within the same clock tick. Keep it for a later probe.
+  if (Number(error.at) >= startedAt) return false
+  row.lastError = null
+  usageDirty = true
+  return true
+}
 
 /**
  * Validate one account's stored key by running its provider probe.
@@ -1072,10 +1134,13 @@ async function testAccountKey(ctx, config, providerId, ref) {
   if (!BALANCE_ADAPTERS.has(kind)) return { supported: false, reason: 'no-probe', kind }
 
   const key = usageKey(provider.id, account.ref)
+  const startedAt = Date.now()
   const record = (ok, fields, meters, error) => {
-    usage.balances[key] = ok
+    const outcome = ok
       ? { kind, ok: true, version: BALANCE_SHAPE_VERSION, fetchedAt: Date.now(), fields, meters, error }
       : failedBalanceRecord(kind, usage.balances[key], error)
+    usage.balances[key] = outcome
+    if (ok) clearRecoveredQuotaError(provider.id, account.ref, startedAt, outcome)
     usageDirty = true
     saveUsage()
   }
@@ -1166,6 +1231,7 @@ async function refreshBalances(ctx, config) {
     for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
       if (typeof account?.ref !== 'string' || account.ref.length === 0) continue
       const key = usageKey(provider.id, account.ref)
+      const startedAt = Date.now()
       let outcome
       try {
         const resolved = credentials !== undefined && typeof credentials.resolve === 'function'
@@ -1180,6 +1246,7 @@ async function refreshBalances(ctx, config) {
         outcome = failedBalanceRecord(kind, usage.balances[key], messageOf(error))
       }
       usage.balances[key] = outcome
+      if (outcome.ok) clearRecoveredQuotaError(provider.id, account.ref, startedAt, outcome)
       probed += 1
     }
   }

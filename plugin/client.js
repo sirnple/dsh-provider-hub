@@ -2061,6 +2061,73 @@ select.pa-input{cursor:pointer;max-width:240px}
 			return copy(t('gaugeResetsIn'), { when: copy(t('untilDays'), { n: Math.round(delta / 86_400_000) }) })
 		}
 
+		const QUOTA_FAILURE_CODES = new Set(['QUOTA', 'RATE_LIMIT', 'RATE_LIMITED'])
+
+		/**
+		 * A window whose reset instant has passed no longer describes current
+		 * usage. Until the next probe lands, render that cached window as an empty
+		 * healthy bucket rather than carrying its pre-reset percentage or throttle
+		 * marker into the new period.
+		 */
+		function effectiveUsageMeter(meter, at) {
+			const reset = Date.parse(meter.resetsAt)
+			if (!Number.isFinite(reset) || reset > at) return meter
+			return { ...meter, percent: 0, usedUSD: undefined, status: 'ok', resetsAt: '' }
+		}
+
+		/** Whether normalized meters contain positive evidence that no window is exhausted. */
+		function metersShowHealthyQuota(meters) {
+			if (!Array.isArray(meters) || meters.length === 0) return false
+			let known = 0
+			for (const meter of meters) {
+				if (meter === null || typeof meter !== 'object') return false
+				const status = typeof meter.status === 'string' ? meter.status.trim().toLowerCase() : ''
+				if (status.length > 0 && status !== 'ok') return false
+				if (typeof meter.percent === 'number' && Number.isFinite(meter.percent)) {
+					if (meter.percent >= 100) return false
+					known += 1
+				} else if (status !== 'ok') {
+					return false
+				}
+			}
+			return known > 0
+		}
+
+		/** Positive availability evidence from adapters that expose fields instead of meters. */
+		function fieldsShowQuotaRecovery(balance) {
+			if (balance?.ok !== true) return false
+			const field = (key) => balance.fields.find((entry) => entry.key === key)?.value
+			if (balance.kind === 'xai') return field('status') === 'active'
+			if (balance.kind === 'deepseek') {
+				const value = Number.parseFloat(String(field('balance') ?? ''))
+				return field('status') !== 'unavailable' && Number.isFinite(value) && value > 0
+			}
+			return false
+		}
+
+		/**
+		 * A quota/rate-limit failure is historical once a newer successful probe
+		 * shows every window below its cap, or once every still-exhausted cached
+		 * window has crossed its scheduled reset. Credential failures and newer
+		 * request failures are never hidden by a balance reading.
+		 */
+		function currentAccountError(account, balance, rawMeters, meters, at) {
+			const error = account.lastError
+			if (error === undefined) return undefined
+			const code = error.code.trim().toUpperCase()
+			if (!QUOTA_FAILURE_CODES.has(code)) return error
+			if (metersShowHealthyQuota(meters)) {
+				const fresh = balance !== undefined && balance.ok === true && balance.fetchedAt > error.at
+				const resetCrossed = rawMeters.some((meter) => {
+					const reset = Date.parse(meter.resetsAt)
+					return Number.isFinite(reset) && reset > error.at && reset <= at
+				})
+				if (fresh || resetCrossed) return undefined
+			}
+			if (balance !== undefined && balance.fetchedAt > error.at && fieldsShowQuotaRecovery(balance)) return undefined
+			return error
+		}
+
 		/** A dollar amount with two decimals (`$12.30`); undefined when there is no number. */
 		function dollarText(value) {
 			return typeof value === 'number' && Number.isFinite(value) ? `$${value.toFixed(2)}` : undefined
@@ -5044,13 +5111,13 @@ function providerIdentity(id, name) {
 		}
 
 		/** Compose one account's inline tooltip from balance and sanitized request failures. */
-		function accountErrorText(t, account, balance) {
+		function accountErrorText(t, account, balance, error) {
 			const lines = []
 			if (balance !== undefined && balance.ok !== true) {
 				lines.push(t('balanceUnavailable'))
 			}
-			if (account.lastError !== undefined) {
-				lines.push(requestErrorText(t, account.lastError))
+			if (error !== undefined) {
+				lines.push(requestErrorText(t, error))
 			}
 			return lines.join('\n')
 		}
@@ -5065,15 +5132,17 @@ function providerIdentity(id, name) {
 			const inputToday = today === undefined ? 0 : today.input
 			const outputToday = today === undefined ? 0 : today.output
 			const tokensToday = inputToday + outputToday
-			const meters = balance === undefined ? [] : balance.meters
+			const rawMeters = balance === undefined ? [] : balance.meters
+			const meters = rawMeters.map((meter) => effectiveUsageMeter(meter, at))
 			const quota = meters.length === 0 ? undefined : quotaSummary(t, meters)
 			const prepaid = balance === undefined ? undefined : balance.fields.find((field) => field.key === 'balance' && field.value.length > 0)
 			const fields = balance === undefined || meters.length > 0 ? [] : balance.fields.slice(0, 3)
-			const problem = accountErrorText(t, account, balance)
+			const error = currentAccountError(account, balance, rawMeters, meters, at)
+			const problem = accountErrorText(t, account, balance, error)
 			// The trailing icon is always present and states whether this account
 			// is usable: green check, amber when balance is unknown, red on the
 			// last request error. The row-level rich card carries the details.
-			const problemTone = account.lastError !== undefined ? 'error' : problem.length > 0 ? 'warn' : 'ok'
+			const problemTone = error !== undefined ? 'error' : problem.length > 0 ? 'warn' : 'ok'
 			const availabilityLabel = problem.length > 0 ? problem : t('accountAvailable')
 			const tokensText = formatTokens(tokensToday)
 			const inputText = formatTokens(inputToday)
