@@ -61,6 +61,7 @@ import {
   listGoogleUsageAccounts,
   projectGoogleAcp,
   queryGoogleUsage,
+  refreshGoogleSystemIdentity,
 } from './google-agent.js'
 import { installUsageHooks, normalizedTokenUsage } from './usage-hooks.js'
 import { drainUsageEvents } from './usage-spool.js'
@@ -851,6 +852,7 @@ function usageSnapshot(ctx, config, chatgptIdentity, geminiIdentity) {
 
 /** Read-model snapshot with the verified OAuth email applied to placeholder labels. */
 async function usageSnapshotLive(ctx, config) {
+  await refreshGoogleSystemIdentity()
   const chatgptIdentities = new Map()
   const geminiIdentities = new Map()
   for (const provider of configuredProviders(config)) {

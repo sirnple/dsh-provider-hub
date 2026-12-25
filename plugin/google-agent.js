@@ -19,6 +19,24 @@ const ROOT = () => join(homedir(), '.dsh-provider-google-accounts')
 const STATE = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'provider-google-accounts.json')
 const load = () => { try { const v = JSON.parse(readFileSync(STATE(), 'utf8')); return v?.version === 1 && Array.isArray(v.accounts) ? v : { version: 1, accounts: [], active: 'system' } } catch { return { version: 1, accounts: [], active: 'system' } } }
 const save = (s) => { mkdirSync(dirname(STATE()), { recursive: true }); const t = `${STATE()}.${process.pid}.tmp`; writeFileSync(t, JSON.stringify(s, null, 2)); renameSync(t, STATE()) }
+let systemIdentity = { email: '', checkedAt: 0 }
+let systemIdentityPending
+const SYSTEM_IDENTITY_TTL_MS = 60_000
+
+function rememberSystemIdentity(email) {
+  systemIdentity = { email: email || systemIdentity.email, checkedAt: Date.now() }
+}
+
+export async function refreshGoogleSystemIdentity(command = resolveAgy()) {
+  if (systemIdentity.email && Date.now() - systemIdentity.checkedAt < SYSTEM_IDENTITY_TTL_MS) return systemIdentity.email
+  if (systemIdentityPending) return systemIdentityPending
+  systemIdentityPending = status(command, null).then(result => {
+    if (result.email) rememberSystemIdentity(result.email)
+    return systemIdentity.email
+  }).catch(() => systemIdentity.email).finally(() => { systemIdentityPending = undefined })
+  return systemIdentityPending
+}
+
 export function resolveAgy(configured = '', env = process.env) {
   const candidates = [configured, process.platform === 'win32' ? join(env.LOCALAPPDATA || '', 'agy', 'bin', 'agy.exe') : '', process.platform === 'win32' ? join(homedir(), '.local', 'bin', 'agy.exe') : join(homedir(), '.local', 'bin', 'agy')]
   return candidates.find(p => p && existsSync(p)) || 'agy'
@@ -50,7 +68,7 @@ function publicAccounts(store) {
 }
 export async function listGoogleAccounts(command) {
   const store = load(); const accounts = publicAccounts(store)
-  await Promise.all(accounts.map(async a => { const s = await status(command, a.system ? null : store.accounts.find(x => x.id === a.id)); a.ready = s.ready; if (s.email) { a.email = s.email; if (a.system) a.label = s.email; else if (!a.label || a.label === a.id) a.label = s.email } }))
+  await Promise.all(accounts.map(async a => { const s = await status(command, a.system ? null : store.accounts.find(x => x.id === a.id)); a.ready = s.ready; if (s.email) { a.email = s.email; if (a.system) { a.label = s.email; rememberSystemIdentity(s.email) } else if (!a.label || a.label === a.id) a.label = s.email } }))
   return { accounts, active: store.active || 'system' }
 }
 
@@ -63,7 +81,7 @@ export function googleUsageRef(id) {
 export function listGoogleUsageAccounts() {
   const store = load(); const active = store.active || 'system'
   return [
-    { id: 'system', ref: GOOGLE_SYSTEM_USAGE_REF, label: '系统登录', active: active === 'system', system: true },
+    { id: 'system', ref: GOOGLE_SYSTEM_USAGE_REF, label: systemIdentity.email || '系统登录', active: active === 'system', system: true },
     ...store.accounts.map(a => ({
       id: a.id, ref: googleUsageRef(a.id), label: a.alias || a.email || a.label || a.id, active: active === a.id, system: false,
     })),
