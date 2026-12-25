@@ -30,8 +30,8 @@ export function normalizedTokenUsage(raw) {
   return {
     inputTokens: num('inputTokens', 'input_tokens'),
     outputTokens: num('outputTokens', 'output_tokens'),
-    cacheReadTokens: num('cacheReadTokens', 'cache_read_input_tokens', 'cache_read_tokens'),
-    cacheWriteTokens: num('cacheWriteTokens', 'cache_creation_input_tokens', 'cache_write_tokens'),
-    reasoningTokens: num('reasoningTokens', 'reasoning_tokens', 'thinking_tokens', 'thought_tokens'),
+    cacheReadTokens: num('cacheReadTokens', 'cachedReadTokens', 'cache_read_input_tokens', 'cache_read_tokens'),
+    cacheWriteTokens: num('cacheWriteTokens', 'cachedWriteTokens', 'cache_creation_input_tokens', 'cache_write_tokens'),
+    reasoningTokens: num('reasoningTokens', 'reasoning_tokens', 'thinkingTokens', 'thinking_tokens', 'thoughtTokens', 'thought_tokens'),
   }
 }

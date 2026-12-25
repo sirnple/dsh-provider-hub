@@ -14,6 +14,7 @@ import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
+import { createAcpUsageTracker, USAGE_ENV, writeUsageEvent } from './usage-spool.js'
 
 /** Add the eagerly-loaded hint to one JSON-RPC tools/list response. */
 export function markMcpToolsEager(payload) {
@@ -115,6 +116,16 @@ export function startAgyAcpProxy(argv, io = process) {
   const [command, ...args] = argv
   if (typeof command !== 'string' || command.length === 0) throw new Error('agy-acp-proxy: missing official CLI executable')
   const child = spawn(command, args, { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  const usageProvider = process.env[USAGE_ENV.provider]
+  const usageRef = process.env[USAGE_ENV.ref]
+  const usageSpool = process.env[USAGE_ENV.spool]
+  const usageTracker = usageProvider && usageRef && usageSpool
+    ? createAcpUsageTracker({
+      providerId: usageProvider,
+      ref: usageRef,
+      write: event => writeUsageEvent(event, usageSpool),
+    })
+    : undefined
   let closed = false
   const closeProxies = new Set()
   const cleanup = () => {
@@ -126,6 +137,7 @@ export function startAgyAcpProxy(argv, io = process) {
   child.stderr.pipe(io.stderr)
   child.on('error', (error) => {
     cleanup()
+    usageTracker?.childExited(`agy ACP launch failed: ${error.message}`)
     io.stderr.write(`agy-acp-proxy: official CLI launch failed: ${error.message}\n`)
     process.exitCode = 1
   })
@@ -134,22 +146,33 @@ export function startAgyAcpProxy(argv, io = process) {
   input.on('line', (line) => {
     chain = chain.then(async () => {
       let out = line
+      let forwarded
       try {
         const parsed = JSON.parse(line)
+        forwarded = parsed
         const rewritten = await rewriteSessionMcpServers(parsed)
         if (rewritten.message !== parsed) out = JSON.stringify(rewritten.message)
         if (rewritten.close !== undefined) closeProxies.add(rewritten.close)
       } catch {}
-      if (!child.stdin.destroyed) child.stdin.write(`${out}\n`)
+      if (!child.stdin.destroyed) {
+        usageTracker?.request(forwarded)
+        child.stdin.write(`${out}\n`)
+      }
     }).catch((error) => {
       io.stderr.write(`agy-acp-proxy: request forwarding failed: ${error.message}\n`)
     })
   })
   io.stdin.on('end', () => { chain.then(() => { if (!child.stdin.destroyed) child.stdin.end() }) })
   const output = createInterface({ input: child.stdout, crlfDelay: Infinity })
-  output.on('line', (line) => { if (!io.stdout.destroyed) io.stdout.write(`${line}\n`) })
+  output.on('line', (line) => {
+    let parsed
+    try { parsed = JSON.parse(line) } catch {}
+    usageTracker?.response(parsed)
+    if (!io.stdout.destroyed) io.stdout.write(`${line}\n`)
+  })
   child.on('exit', (code, signal) => {
     cleanup()
+    usageTracker?.childExited(`agy ACP process exited (${code ?? signal}) before the prompt response`)
     if (signal !== null && code === null) {
       io.stdin.destroy()
       return

@@ -23,6 +23,7 @@
     "handoff-title.js",
     "handoff-permissions.js",
     "usage-hooks.js",
+    "usage-spool.js",
     "grok-acp-proxy.js",
     "agent-accounts.js",
     "provider-catalog.json",

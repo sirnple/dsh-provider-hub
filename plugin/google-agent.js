@@ -9,6 +9,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizedTokenUsage, usageAttempt, usageOutcome } from './usage-hooks.js'
+import { USAGE_ENV, usageSpoolDir } from './usage-spool.js'
 
 export const GOOGLE_AGENT_PROVIDER = 'google-ai-plan'
 const GOOGLE_SYSTEM_USAGE_REF = 'GOOGLE_AI_PLAN_SYSTEM'
@@ -127,6 +128,9 @@ export async function projectGoogleAcp(ctx, command = resolveAgy()) {
   const env = {
     AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
     AGY_CLI_AUTO_COMPACT_OVERRIDE: '100%',
+    [USAGE_ENV.provider]: GOOGLE_AGENT_PROVIDER,
+    [USAGE_ENV.ref]: googleUsageRef(activeId),
+    [USAGE_ENV.spool]: usageSpoolDir(),
     ...(account ? {
       HOME: account.dir, USERPROFILE: account.dir,
       ANTIGRAVITY_GEMINI_DIR: join(account.dir, '.gemini'),

@@ -62,7 +62,8 @@ import {
   projectGoogleAcp,
   queryGoogleUsage,
 } from './google-agent.js'
-import { installUsageHooks } from './usage-hooks.js'
+import { installUsageHooks, normalizedTokenUsage } from './usage-hooks.js'
+import { drainUsageEvents } from './usage-spool.js'
 import { installHandoffTitles } from './handoff-title.js'
 import { installHandoffPermissions } from './handoff-permissions.js'
 /** Cordis plugin name used by Loader diagnostics. */
@@ -724,6 +725,33 @@ function recordSwitch(providerId, fromRef, toRef, failure) {
   usageDirty = true
 }
 
+function drainAcpUsageEvents() {
+  let drained = 0
+  for (const event of drainUsageEvents()) {
+    if (event?.providerId !== GOOGLE_AGENT_PROVIDER || typeof event.ref !== 'string' || event.ref.length === 0) continue
+    if (event.kind === 'attempt') {
+      recordAttempt(event.providerId, event.ref)
+      drained += 1
+    } else if (event.kind === 'outcome') {
+      const failure = event.failure !== null && typeof event.failure === 'object'
+        ? {
+          code: typeof event.failure.code === 'string' ? event.failure.code.slice(0, 80) : '',
+          message: String(event.failure.message ?? '').slice(0, 300),
+        }
+        : null
+      recordOutcome(
+        event.providerId,
+        event.ref,
+        event.usage !== null && typeof event.usage === 'object' ? normalizedTokenUsage(event.usage) : null,
+        failure,
+        event.completed === true,
+      )
+      drained += 1
+    }
+  }
+  return drained
+}
+
 /**
  * The OAuth sign-in label is only a placeholder until the token's own email is
  * known. Keep a deliberately chosen custom label, but let the real identity
@@ -796,6 +824,7 @@ function accountSnapshot(provider, account, entry, active, chatgptIdentities, ge
  * @returns {object} JSON-safe snapshot of providers, per-account usage and balances.
  */
 function usageSnapshot(ctx, config, chatgptIdentity, geminiIdentity) {
+  drainAcpUsageEvents()
   const providers = []
   const accounts = []
   for (const provider of usageProviders(config)) {
@@ -1862,6 +1891,17 @@ export function apply(ctx, config) {
   }), 'provider-accounts: automatic compaction thresholds')
 
   loadUsage()
+  drainAcpUsageEvents()
+  ctx.effect(() => {
+    const timer = setInterval(() => {
+      if (drainAcpUsageEvents() > 0) saveUsage()
+    }, 500)
+    timer.unref?.()
+    return () => {
+      clearInterval(timer)
+      saveUsage()
+    }
+  }, 'provider-accounts: ACP usage inbox')
   ctx.effect(() => {
     const timer = setInterval(saveUsage, USAGE_FLUSH_MS)
     return () => {
