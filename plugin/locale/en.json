@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Providers & Accounts",
-    "description": "Manage model providers and multiple accounts in one place: catalog and custom endpoints, API keys, native Grok Build and ChatGPT subscription OAuth, automatic account failover, per-account quotas and daily usage, plus configurable automatic compaction thresholds."
+    "description": "Manage model providers and multiple accounts in one place: catalog and custom endpoints, API keys, native Grok Build, ChatGPT, and Google Gemini account OAuth, automatic account failover, per-account quotas and daily usage, plus configurable automatic compaction thresholds."
   }
 }

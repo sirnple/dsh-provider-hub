@@ -23,7 +23,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import z from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/asar/dsh/node_modules/@deepseek-ai/schemastery/lib/index.mjs'
+import z from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/node_modules/@deepseek-ai/schemastery/lib/index.mjs'
 import {
   GROK_REF,
   GROK_PROVIDER,
@@ -38,8 +38,8 @@ import {
   probeGrok,
   readGrokTokens,
   startGrokDevice,
-} from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/grok.js'
-import { installCompaction } from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/compaction.js'
+} from '../plugin/grok.js'
+import { installCompaction } from '../plugin/compaction.js'
 import {
   CHATGPT_PROVIDER,
   CHATGPT_REF,
@@ -54,7 +54,27 @@ import {
   queryChatGptUsage,
   readChatGptTokens,
   startChatGptDevice,
-} from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/chatgpt.js'
+} from '../plugin/chatgpt.js'
+import {
+  GEMINI_PROVIDER,
+  GEMINI_REF,
+  bindGeminiAdapter,
+  clearGeminiTokens,
+  completeGeminiLogin,
+  createGeminiAdapter,
+  enrichGeminiIdentity,
+  ensureGeminiTokens,
+  geminiAccountIdentity,
+  probeGemini,
+  queryGeminiQuota,
+  readGeminiTokens,
+  startGeminiLogin,
+} from '../plugin/gemini.js'
+import {
+  ANTIGRAVITY_PROVIDER,
+  createAntigravityRuntime,
+  probeAntigravity,
+} from '../plugin/antigravity.js'
 
 /** Cordis plugin name used by Loader diagnostics. */
 export const name = 'providerAccounts'
@@ -95,6 +115,8 @@ const BALANCE_ROUTE = '/api/provider-accounts-balance'
 const TEST_ROUTE = '/api/provider-accounts-test'
 const GROK_ROUTE = '/api/provider-accounts-grok'
 const CHATGPT_ROUTE = '/api/provider-accounts-chatgpt'
+const GEMINI_ROUTE = '/api/provider-accounts-gemini'
+const ANTIGRAVITY_ROUTE = '/api/provider-accounts-antigravity'
 const MODEL_LIMITS_ROUTE = '/api/provider-accounts-model-limits'
 
 /** How often a dirty ledger is flushed to disk. */
@@ -169,6 +191,18 @@ export const Config = z.object({
       thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).required(),
     })).max(64).default([]),
   }).volatile(),
+  antigravity: z.object({
+    enabled: z.boolean().default(false),
+    /** Optional explicit `agy` executable; empty discovers the official installer path and PATH. */
+    agyPath: z.string().default(''),
+    workingDirectory: z.string().default(''),
+    idleMinutes: z.natural().min(0).max(1440).default(60),
+    batchWindowMs: z.natural().min(0).max(500).default(25),
+    startupTimeoutMs: z.natural().min(3000).max(120000).default(30000),
+    maxToolOutputBytes: z.natural().min(4096).max(1048576).default(180000),
+    resumeSessions: z.boolean().default(true),
+    forwardContextUpdates: z.boolean().default(true),
+  }).default({}).volatile(),
 })
 
 /**
@@ -430,8 +464,9 @@ function pruneUsage() {
         : [],
       meters: Array.isArray(raw.meters)
         ? raw.meters.filter((meter) => meter !== null && typeof meter === 'object').slice(0, 8).map((meter) => ({
-            id: String(meter.id ?? ''),
-            percent: typeof meter.percent === 'number' && Number.isFinite(meter.percent) ? Math.min(100, Math.max(0, meter.percent)) : undefined,
+          id: String(meter.id ?? ''),
+          label: typeof meter.label === 'string' && meter.label.trim().length > 0 ? meter.label.trim().slice(0, 120) : undefined,
+          percent: typeof meter.percent === 'number' && Number.isFinite(meter.percent) ? Math.min(100, Math.max(0, meter.percent)) : undefined,
             usedUSD: typeof meter.usedUSD === 'number' && Number.isFinite(meter.usedUSD) ? meter.usedUSD : undefined,
             limitUSD: typeof meter.limitUSD === 'number' && Number.isFinite(meter.limitUSD) ? meter.limitUSD : undefined,
             resetsAt: typeof meter.resetsAt === 'string' ? meter.resetsAt : undefined,
@@ -588,10 +623,12 @@ function nativeAccountLabel(ref, rawLabel, identity) {
     || rawLabel === ref
     || rawLabel === 'Grok Build'
     || rawLabel === 'ChatGPT'
+    || rawLabel === 'Gemini'
     || /^Grok Build(?: 账号| account)$/i.test(rawLabel)
     || /^ChatGPT(?: 账号| account)$/i.test(rawLabel)
     || /^Grok Build · [0-9a-f]{8}$/i.test(rawLabel)
     || /^ChatGPT · [0-9a-f]{8}$/i.test(rawLabel)
+    || /^Gemini(?: · [0-9a-f]{8}|(?: 账号| account))$/i.test(rawLabel)
   return generic ? identity : rawLabel
 }
 
@@ -603,7 +640,7 @@ function balanceSnapshot(entry) {
 }
 
 /** Render one account row of the snapshot the page consumes. */
-function accountSnapshot(provider, account, entry, active, grokIdentities, chatgptIdentities) {
+function accountSnapshot(provider, account, entry, active, grokIdentities, chatgptIdentities, geminiIdentities) {
   const row = entry ?? {}
   const storedLabel = typeof account.label === 'string' && account.label.length > 0 ? account.label : account.ref
   // The ledger retains raw failure text for local diagnosis, but the page only
@@ -615,9 +652,15 @@ function accountSnapshot(provider, account, entry, active, grokIdentities, chatg
     providerId: provider.id,
     providerName: typeof provider.name === 'string' && provider.name.length > 0 ? provider.name : provider.id,
     ref: account.ref,
-    label: provider.id === GROK_PROVIDER
-      ? nativeAccountLabel(account.ref, storedLabel, grokIdentities.get(account.ref))
-      : provider.id === CHATGPT_PROVIDER ? nativeAccountLabel(account.ref, storedLabel, chatgptIdentities.get(account.ref)) : storedLabel,
+    label: nativeAccountLabel(
+      account.ref,
+      storedLabel,
+      provider.id === GROK_PROVIDER
+        ? grokIdentities.get(account.ref)
+        : provider.id === CHATGPT_PROVIDER
+          ? chatgptIdentities.get(account.ref)
+          : geminiIdentities.get(account.ref),
+    ),
     active: active === true,
     requests: count(row.requests),
     failures: count(row.failures),
@@ -640,7 +683,7 @@ function accountSnapshot(provider, account, entry, active, grokIdentities, chatg
  * @param {object} config - this plugin's configuration.
  * @returns {object} JSON-safe snapshot of providers, per-account usage and balances.
  */
-function usageSnapshot(ctx, config, grokIdentity, chatgptIdentity) {
+function usageSnapshot(ctx, config, grokIdentity, chatgptIdentity, geminiIdentity) {
   const providers = []
   const accounts = []
   for (const provider of configuredProviders(config)) {
@@ -654,7 +697,7 @@ function usageSnapshot(ctx, config, grokIdentity, chatgptIdentity) {
     })
     for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
       if (typeof account?.ref !== 'string' || account.ref.length === 0) continue
-      accounts.push(accountSnapshot(provider, account, usage.accounts[usageKey(provider.id, account.ref)], account.ref === activeRef, grokIdentity, chatgptIdentity))
+      accounts.push(accountSnapshot(provider, account, usage.accounts[usageKey(provider.id, account.ref)], account.ref === activeRef, grokIdentity, chatgptIdentity, geminiIdentity))
     }
   }
   return {
@@ -669,8 +712,9 @@ function usageSnapshot(ctx, config, grokIdentity, chatgptIdentity) {
 async function usageSnapshotLive(ctx, config) {
   const grokIdentities = new Map()
   const chatgptIdentities = new Map()
+  const geminiIdentities = new Map()
   for (const provider of configuredProviders(config)) {
-    if (provider.id !== GROK_PROVIDER && provider.id !== CHATGPT_PROVIDER) continue
+    if (provider.id !== GROK_PROVIDER && provider.id !== CHATGPT_PROVIDER && provider.id !== GEMINI_PROVIDER) continue
     for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
       const ref = account?.ref
       if (typeof ref !== 'string' || ref.length === 0) continue
@@ -679,15 +723,17 @@ async function usageSnapshotLive(ctx, config) {
           let tokens = await readGrokTokens(ctx, ref)
           if (tokens !== undefined) tokens = await enrichGrokIdentity(ctx, tokens, ref)
           grokIdentities.set(ref, grokAccountIdentity(tokens))
-        } else {
+        } else if (provider.id === CHATGPT_PROVIDER) {
           chatgptIdentities.set(ref, chatgptAccountIdentity(await readChatGptTokens(ctx, ref)))
+        } else {
+          geminiIdentities.set(ref, geminiAccountIdentity(await readGeminiTokens(ctx, ref)))
         }
       } catch {
         // An unreadable credential leaves its configured label in place.
       }
     }
   }
-  return usageSnapshot(ctx, config, grokIdentities, chatgptIdentities)
+  return usageSnapshot(ctx, config, grokIdentities, chatgptIdentities, geminiIdentities)
 }
 
 // ---------------------------------------------------------------------------
@@ -954,6 +1000,13 @@ BALANCE_ADAPTERS.set(CHATGPT_PROVIDER, async ({ key, ctx, account }) => {
   return { fields, meters: billing.meters }
 })
 
+/** Google account quota: Code Assist reports remaining fractions per Gemini model. */
+BALANCE_ADAPTERS.set(GEMINI_PROVIDER, async ({ key, ctx, account }) => {
+  const billing = await queryGeminiQuota(key, ctx, account?.ref)
+  const fields = billing.plan === undefined ? [] : [{ key: 'plan', value: billing.plan }]
+  return { fields, meters: billing.meters }
+})
+
 /**
  * Balance adapters inferred from a route id when the provider entry predates the
  * `balanceKind` field (or omits it). An explicit configured kind always wins.
@@ -966,6 +1019,7 @@ const BALANCE_KIND_BY_ROUTE = new Map([
   ['xai', 'xai'],
   ['grok-build', 'grok-build'],
   ['chatgpt', 'chatgpt'],
+  [GEMINI_PROVIDER, GEMINI_PROVIDER],
 ])
 
 /**
@@ -1373,7 +1427,7 @@ async function ensureManagedRoutes(ctx, config) {
   for (const provider of configuredProviders(config)) {
     // This provider is served by our own adapter, so it must not gain a
     // pi-ai route: registering both would be a DUPLICATE_ADAPTER conflict.
-    if (provider.id === GROK_PROVIDER || provider.id === CHATGPT_PROVIDER) continue
+    if (provider.id === GROK_PROVIDER || provider.id === CHATGPT_PROVIDER || provider.id === GEMINI_PROVIDER) continue
     const accounts = (Array.isArray(provider.accounts) ? provider.accounts : [])
       .filter((account) => typeof account?.ref === 'string' && account.ref.length > 0)
     if (accounts.length === 0) continue
@@ -1652,6 +1706,8 @@ export function modelLimitsFromInfo(provider, model, info) {
  * @param {object} config - validated {@link Config} value holding volatile references.
  */
 export function apply(ctx, config) {
+  /** @type {ReturnType<typeof createAntigravityRuntime>|undefined} */
+  let antigravityRuntime
   const providers = configuredProviders(config)
   const accountCount = providers.reduce(
     (total, provider) => total + (Array.isArray(provider.accounts) ? provider.accounts.length : 0),
@@ -1727,6 +1783,44 @@ export function apply(ctx, config) {
     }
   }, 'provider-accounts: chatgpt adapter')
 
+  // Native Google Gemini account: plugin-owned OAuth and Code Assist adapter.
+  ctx.effect(() => {
+    try {
+      return ctx.llm.registerAdapter([GEMINI_PROVIDER], bindGeminiAdapter(createGeminiAdapter(), ctx, () => activeOAuthRef(config, GEMINI_PROVIDER, GEMINI_REF)))
+    } catch (error) {
+      warn(ctx, 'gemini adapter registration failed', error)
+      return () => {}
+    }
+  }, 'provider-accounts: gemini adapter')
+
+  // Native Antigravity subscription: official `agy acp` owns sign-in and the
+  // upstream request; this adapter keeps DSH as the main agent/tool owner.
+  ctx.effect(() => {
+    try {
+      const enabled = liveValue(config?.antigravity, {})?.enabled !== false
+      if (!enabled) return () => {}
+      antigravityRuntime = createAntigravityRuntime(ctx, config, (message, error) => warn(ctx, message, error))
+      if (!antigravityRuntime.adapter) {
+        ctx.logger?.info?.('provider-accounts: Antigravity ACP route inactive until the official agy CLI is installed')
+        return () => { antigravityRuntime = undefined }
+      }
+      const runtime = antigravityRuntime
+      const registered = ctx.llm.registerAdapter([ANTIGRAVITY_PROVIDER], runtime.adapter)
+      return () => {
+        if (antigravityRuntime === runtime) antigravityRuntime = undefined
+        try {
+          if (typeof registered === 'function') registered()
+          else registered?.dispose?.()
+        } catch {}
+        void runtime.adapter.dispose().catch((error) => warn(ctx, 'Antigravity ACP shutdown failed', error))
+      }
+    } catch (error) {
+      antigravityRuntime = undefined
+      warn(ctx, 'Antigravity ACP adapter registration failed', error)
+      return () => {}
+    }
+  }, 'provider-accounts: antigravity acp adapter')
+
   ctx.inject(['connection'], (child) => {
     if (typeof child.connection?.fetch?.register !== 'function') return
     const route = (path, methods, handler) => child.effect(() => child.connection.fetch.register({
@@ -1768,6 +1862,7 @@ export function apply(ctx, config) {
     })
     const grokRefPattern = /^GROK_BUILD_OAUTH(?:_\d+)?$/
     const chatgptRefPattern = /^CHATGPT_OAUTH(?:_\d+)?$/
+    const geminiRefPattern = /^GEMINI_OAUTH(?:_\d+)?$/
     const oauthRef = (value, pattern, fallback) => {
       if (value === undefined || value === null || value === '') return fallback
       if (typeof value !== 'string' || !pattern.test(value)) throw new Error('invalid OAuth account reference')
@@ -1856,6 +1951,49 @@ export function apply(ctx, config) {
       await clearChatGptTokens(ctx, oauthRef(input.ref, chatgptRefPattern, CHATGPT_REF))
       return { ok: true }
     })
+    route(GEMINI_ROUTE + '/start', ['POST'], async () => ({ ok: true, login: startGeminiLogin() }))
+    route(GEMINI_ROUTE + '/complete', ['POST'], async (request) => {
+      const input = await body(request)
+      const ref = oauthRef(input.ref, geminiRefPattern, GEMINI_REF)
+      try {
+        const tokens = await completeGeminiLogin(ctx, input.flowId, input.code, ref)
+        return { ok: true, tokens: { email: tokens.email, userId: tokens.userId, expiresAt: tokens.expiresAt } }
+      } catch (error) {
+        return { ok: false, error: String(error?.message ?? error).slice(0, 300) }
+      }
+    })
+    route(GEMINI_ROUTE + '/status', ['GET'], async (request) => {
+      const ref = queryRef(request, geminiRefPattern, GEMINI_REF)
+      const tokens = await readGeminiTokens(ctx, ref)
+      if (tokens === undefined) return { ok: true, signedIn: false }
+      let active = tokens
+      try { active = (await ensureGeminiTokens(ctx, ref)) ?? tokens } catch {}
+      try { active = await enrichGeminiIdentity(ctx, active, ref) } catch {}
+      return {
+        ok: true,
+        signedIn: true,
+        email: active.email,
+        userId: active.userId,
+        displayLabel: geminiAccountIdentity(active),
+        expiresAt: active.expiresAt,
+        plan: active.plan,
+      }
+    })
+    route(GEMINI_ROUTE + '/probe', ['POST'], async (request) => {
+      const input = await body(request)
+      return { ok: true, probe: await probeGemini(ctx, oauthRef(input.ref, geminiRefPattern, GEMINI_REF)) }
+    })
+    route(GEMINI_ROUTE + '/logout', ['POST'], async (request) => {
+      const input = await body(request)
+      await clearGeminiTokens(ctx, oauthRef(input.ref, geminiRefPattern, GEMINI_REF))
+      return { ok: true }
+    })
+    route(ANTIGRAVITY_ROUTE + '/status', ['GET'], async () => ({
+      ok: true,
+      provider: ANTIGRAVITY_PROVIDER,
+      reference: 'AGY_CLI_LOGIN',
+      status: await probeAntigravity(antigravityRuntime, config),
+    }))
   })
 
   ctx.on('llm/adapters-updated', scheduleReconcile)

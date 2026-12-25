@@ -11,6 +11,8 @@ source = source.replace("from '@deepseek-ai/schemastery'", `from '${SCHEMASTERY}
 source = source.replace("from './grok.js'", "from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/grok.js'")
 if (!source.includes("from './chatgpt.js'")) throw new Error('chatgpt import not found')
 source = source.replace("from './chatgpt.js'", "from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/chatgpt.js'")
+if (!source.includes("from './gemini.js'")) throw new Error('gemini import not found')
+source = source.replace("from './gemini.js'", "from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/gemini.js'")
 source = source.replace("from './compaction.js'", "from 'file:///C:/Users/Administrator/repos/dsh-provider-hub/plugin/compaction.js'")
 fs.writeFileSync(COPY, source)
 console.log('rewrote', COPY)

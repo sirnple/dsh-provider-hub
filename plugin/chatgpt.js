@@ -7,6 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { classifyHttpFailure } from './failure-classification.js'
 
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann'
 const ISSUER = 'https://auth.openai.com'
@@ -477,7 +478,7 @@ async function* chatgptStream(ctx, options, ref = CHATGPT_REF) {
   }
   if (!response.ok || response.body === null) {
     const text = await response.text().catch(() => '')
-    const code = response.status === 401 || response.status === 403 ? 'AUTH' : response.status === 429 ? 'RATE_LIMIT' : 'SERVER'
+    const code = classifyHttpFailure(response.status, text)
     yield { type: 'finish', reason: { kind: 'error', failure: { message: text.slice(0, 400) || `ChatGPT responses endpoint answered ${response.status}`, code, status: response.status } } }
     return
   }
@@ -611,7 +612,7 @@ export async function probeChatGpt(ctx, ref = CHATGPT_REF) {
 }
 
 export function createChatGptAdapter(resolveRef = () => CHATGPT_REF) {
-  const providerInfo = (provider) => ({ id: provider, name: 'ChatGPT' })
+  const providerInfo = (provider) => ({ id: provider, name: 'ChatGPT Subscription' })
   const resolveModel = async (provider, model) => ({
     provider,
     id: model,

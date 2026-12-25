@@ -342,6 +342,131 @@ removes the account row and can also clear its stored bundle. The ChatGPT Codex 
 subscription channel rather than the public OpenAI API, so model availability follows the
 entitlement list returned for the active account.
 
+## Antigravity subscription through official ACP (main-model adapter)
+
+`plugin/antigravity.js` registers provider id `antigravity-acp` with a native
+`LlmAdapter` from the pinned MIT dependency `dsh-agy-native@0.2.0`. The hub does
+not implement Google OAuth, read `agy` tokens, or send requests to undocumented
+Gemini endpoints. Its only upstream path is the official local
+`agy acp --stdio` process. DSH remains the main Agent owner: the adapter splits
+the turn into ACP `session/prompt`, streams reasoning/text/tool-call chunks to
+DSH, and exposes DSH tools to the model through a loopback Streamable-HTTP MCP
+bridge with per-session random bearer tokens. Tool execution, approval, and
+subagents remain on the DSH side.
+
+- **Discovery**: `discoverAgyBinary` checks explicit `antigravity.agyPath`,
+  `AGY_BIN`, `%LOCALAPPDATA%\agy\bin\agy.exe` (current official Windows
+  installer), common `.local/bin` and desktop install directories, then PATH.
+  The pinned upstream release predates that Windows directory, so the hub
+  supplies the resolved absolute path to it.
+- **Registration**: `createAntigravityRuntime` publishes no route when the
+  binary is absent. When present, `ctx.llm.registerAdapter` owns it for the
+  plugin lifetime; cleanup disposes the worker pool and MCP bridge. The worker
+  environment removes ambient `GEMINI_API_KEY`, `GOOGLE_API_KEY`,
+  `AGY_ADC_AUTH`, and `DSH_AGY_LOCAL_KEY`.
+- **Configuration**: volatile `provider-accounts.antigravity` fields control
+  explicit path, working directory, idle worker expiry, MCP micro-batch window,
+  startup timeout, tool-output cap, session resume, and developer-context
+  updates. Cache and adapter state live under the plugin's own DSH storage.
+- **Status**: authenticated exact route
+  `GET /api/provider-accounts-antigravity/status` calls the dependency's
+  `runAgyDoctor`: official `agy --version`, ACP initialization, `session/new`,
+  then public subscription tier and model families only. It consumes zero model
+  tokens and never returns credentials. The settings card displays installed,
+  signed-out, signed-in, or diagnostic state.
+- **Live evidence (2026-12-21)**: official installer downloaded `agy.exe`
+  1.6.1 to `%LOCALAPPDATA%\agy\bin`; the hub's probe reported `installed: true`,
+  `version: 1.6.1`, `signedIn: false`, and the real ACP response
+  `ACP RPC error (-32000): Authentication required`. The installed GUI showed
+  this state on the new card. Authenticated model listing and a real tool round
+  trip still require the account owner to complete `agy acp --login`; mocked
+  transport tests do not establish that live inference works for the account.
+
+## Google Gemini account (native OAuth)
+
+> **Runtime status (2026-12-21): retired for individual accounts.** A live
+> personal Google sign-in completed OAuth and stored the verified email, but the
+> first `loadCodeAssist` request failed with: `This client is no longer supported
+> for Gemini Code Assist for individuals. To continue using Gemini, please
+> migrate to the Antigravity suite of products: https://antigravity.google`.
+> The account therefore showed `余额不可用`, zero requests and a probe failure at
+> stage `project`. The official Gemini CLI documentation still described
+> individual Google login when checked, but the live upstream response controls.
+> Keep **Google** + `GEMINI_API_KEY` as the supported personal path. The adapter
+> below remains experimental for organization Code Assist licenses; that tier
+> was not verified by this personal-account test. Do not substitute another
+> product's OAuth client or extracted credentials to evade the upstream refusal.
+
+The existing **Google** catalog preset still uses `GEMINI_API_KEY`. The separate
+**Gemini (Google OAuth)** preset and `gemini-oauth` route use `plugin/gemini.js`; it
+does not override pi-ai's Google provider or send an OAuth token to
+`generativelanguage.googleapis.com`.
+
+- **Authorization**: the installed-application OAuth client and three scopes come
+  from the official `google-gemini/gemini-cli` implementation: `cloud-platform`,
+  `userinfo.email`, `userinfo.profile`. `POST /api/provider-accounts-gemini/start`
+  creates an opaque state, a random code verifier and its S256 challenge; only the
+  state and challenge enter the Google authorization URL. The verifier remains in
+  the Host's pending map for ten minutes. Google redirects to
+  `https://codeassist.google.com/authcode`. That Google page may say to enter its
+  displayed verification code “in Gemini Code Assist or the Gemini CLI”; Google
+  addresses the installed-app client generically, while this plugin implements the
+  same public client, PKCE exchange and Code Assist backend. The user pastes the
+  displayed code into this plugin's DSH dialog, not into a separate CLI install.
+  `POST .../complete` exchanges that code at
+  `https://oauth2.googleapis.com/token` with the verifier and `redirect_uri`, then
+  reads the email from `https://www.googleapis.com/oauth2/v2/userinfo`. The route
+  returns only email, user id and expiry. `prompt=select_account consent` lets a
+  second Google identity be chosen.
+- **Storage and refresh**: each account has its own `GEMINI_OAUTH[_N]` bundle with
+  access token, refresh token, expiry, email, subject, optional Code Assist project
+  id and plan. A refresh replaces the stored refresh token when Google rotates it
+  and keeps the old one when the response omits it. Every bundle stays in the DSH
+  credential store; tokens never enter the usage ledger or route payloads. Sign-out
+  removes only the selected local bundle rather than revoking the shared Google
+  grant.
+- **Code Assist backend**: `https://cloudcode-pa.googleapis.com/v1internal` with
+  `loadCodeAssist`, `onboardUser`, `retrieveUserQuota` and
+  `streamGenerateContent?alt=sse`. The implementation handles free-tier
+  onboarding by omitting any project from the `onboardUser` request and storing a
+  managed project, although the live service now rejects individual accounts
+  before that step. Eligible organization tiers may take `GOOGLE_CLOUD_PROJECT` (or
+  `GOOGLE_CLOUD_PROJECT_ID`) from the Host environment. An asynchronous onboarding
+  operation is polled at Google's documented five-second interval. Project setup
+  runs on the first call, not during the token exchange.
+- **Stream translation**: the request envelope carries `model`, `project`,
+  `user_prompt_id` and the Gemini `request` (`contents`, `systemInstruction`,
+  `tools`, `toolConfig`, `generationConfig`, optional `session_id`). Text,
+  reasoning summaries and parallel/individual function calls map to DSH blocks.
+  Tool names are converted to Gemini's identifier alphabet and mapped back for DSH;
+  tool results use the original sanitized function name. `thoughtSignature` values
+  are retained in `replayState.blocks` per emitted block, which DSH's
+  `BlockAssembler` can prune together with discarded `MAX_TOKENS` tool calls.
+  `usageMetadata` maps prompt tokens, candidate + thought tokens, cached tokens and
+  total tokens to DSH usage. HTTP 401/403 becomes `AUTH`, 429 `RATE_LIMIT`, other
+  HTTP failures `SERVER`, and a rejected fetch `TRANSPORT`. There is no automatic
+  request replay after a streamed chunk.
+- **Models**: the initial catalog contains the current official CLI choices from
+  Gemini 2.5 through Gemini 3.8, with a 1,048,576-token context and 65,536-token
+  default output allowance. These are static candidates, not a promise that every
+  account tier can invoke every preview. The adapter declares text input only.
+- **Quota**: `retrieveUserQuota` returns buckets keyed by `modelId` with
+  `remainingFraction` and optional `resetTime`. The plugin converts remaining to
+  consumed (`100 × (1 - fraction)`), keeps the most consumed duplicate, and emits
+  meters such as `gemini:gemini-2.5-pro` with label `gemini-2.5-pro`. Snapshot
+  normalization retains that label; the existing compact gauges and detail rows
+  render these model-specific meters without relabeling them as a 5-hour, weekly
+  or monthly window. A query failure produces the existing redacted unavailable
+  balance; an empty bucket list does not invent a healthy quota figure.
+- **Probe and routes**: `POST .../probe` runs project setup and one tiny
+  `gemini-2.5-flash` streamed completion, returning stage, model, sample and finish
+  kind. `GET .../status?ref=...` returns public identity and plan. `POST .../logout`
+  with `{ ref }` clears only that bundle. The native card, catalog form, account
+  dialog and probe are tested with local fetch fixtures; a real Google account's
+  entitlement, organization project setup and quota response remain unverified
+  for supported tiers. The personal-account live probe on 2026-12-21 failed as
+  recorded above; mocked transport coverage does not imply upstream availability.
+
 ## 自动压缩阈值（原生压缩引擎）
 
 「模型提供商与账号」页底部提供自动压缩阈值卡片，配置存于本插件自己的
@@ -489,7 +614,19 @@ allowed to throw into the model pipeline.
 
 ## Verification
 
-- `node --check index.js` / `client.js`.
+- `node --check index.js` / `client.js` / `gemini.js`.
+- Gemini offline suites: `scratch/gemini-test.mjs` covers PKCE and state,
+  authorization-code exchange, refresh-token rotation/preservation, free-tier
+  onboarding, standard project discovery, adapter and Code Assist stream
+  translation, thinking and tool signatures, tool-result replay, finish reasons,
+  HTTP/transport classes and per-model quota conversion. `scratch/gemini-host-test.mjs`
+  covers registered routes and adapter, second-account isolation, project
+  onboarding and quota snapshots. `scratch/gemini-client-test.mjs` drives the real
+  settings page in jsdom through probe, Add account, authorization-code completion,
+  catalog preset creation, model-labeled gauges and token-free markup. It also
+  holds a pushed invalidation read with the pre-save snapshot in flight while the
+  save completes, then verifies that `ProviderAccountsStore` queues one trailing
+  read so the new account appears without reopening the settings page.
 - Host harness (`scratch/usage-test.mjs`): 8 scenarios over the real `apply()` — accounting,
   failure codes, unmanaged-route isolation, persistence + reload, both Fetch routes, the OpenCode
   adapter against a stubbed console (including the structured gauges: percent per window, USD

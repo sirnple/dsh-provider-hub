@@ -77,33 +77,43 @@ window.__ModuleLoader__.load({
 		/** pi-ai route ids offered by the add-provider catalog. Verified against pi-ai's provider modules. */
 		const PRESETS = [
 			{ id: 'opencode-go', name: 'OpenCode Go', env: 'OPENCODE_API_KEY', balanceKind: 'opencode-zen' },
-			{ id: 'openai', name: 'OpenAI', env: 'OPENAI_API_KEY' },
-			{ id: 'anthropic', name: 'Anthropic', env: 'ANTHROPIC_API_KEY' },
-			{ id: 'deepseek', name: 'DeepSeek', env: 'DEEPSEEK_API_KEY', balanceKind: 'deepseek' },
-			{ id: 'openrouter', name: 'OpenRouter', env: 'OPENROUTER_API_KEY', balanceKind: 'openrouter' },
-			{ id: 'google', name: 'Google', env: 'GEMINI_API_KEY' },
-			{ id: 'groq', name: 'Groq', env: 'GROQ_API_KEY' },
-			{ id: 'mistral', name: 'Mistral', env: 'MISTRAL_API_KEY' },
-			{ id: 'xai', name: 'xAI', env: 'XAI_API_KEY' },
-			{ id: 'grok-build', name: 'Grok Build (OAuth)', env: 'GROK_BUILD_OAUTH', oauth: true },
-			{ id: 'chatgpt', name: 'ChatGPT (OAuth)', env: 'CHATGPT_OAUTH', oauth: true },
-			{ id: 'huawei-maas', name: '华为云 MaaS', env: 'HUAWEI_MAAS_API_KEY', baseURL: 'https://api-ap-southeast-1.modelarts-maas.com/v1', api: 'openai-completions', hintKey: 'presetHuaweiMaasHint' },
+			{ id: 'openai', name: 'OpenAI API', env: 'OPENAI_API_KEY' },
+			{ id: 'anthropic', name: 'Claude Platform', env: 'ANTHROPIC_API_KEY' },
+			{ id: 'deepseek', name: 'DeepSeek API', env: 'DEEPSEEK_API_KEY', balanceKind: 'deepseek' },
+			{ id: 'openrouter', name: 'OpenRouter API', env: 'OPENROUTER_API_KEY', balanceKind: 'openrouter' },
+			{ id: 'google', name: 'Gemini API', env: 'GEMINI_API_KEY' },
+			{ id: 'groq', name: 'Groq API', env: 'GROQ_API_KEY' },
+			{ id: 'mistral', name: 'Mistral AI Studio', env: 'MISTRAL_API_KEY' },
+			{ id: 'xai', name: 'xAI API', env: 'XAI_API_KEY' },
+			{ id: 'chatgpt', name: 'ChatGPT Subscription', env: 'CHATGPT_OAUTH', oauth: true },
+			{ id: 'huawei-maas', name: '华为云 MaaS', env: 'HUAWEI_MAAS_API_KEY', baseURL: 'https://api.modelarts-maas.com/openai/v1', api: 'openai-completions', models: ['glm-5.3', 'deepseek-v4.1-flash-1017', 'DeepSeek-V4.1-Flash-1214'], hintKey: 'presetHuaweiMaasHint' },
 			{ id: 'workbuddy', name: 'WorkBuddy（网关）', env: 'WORKBUDDY_API_KEY', baseURL: 'http://127.0.0.1:8000/v1', api: 'openai-completions', hintKey: 'presetWorkbuddyHint' },
-			{ id: 'zai', name: 'Z.AI', env: 'ZAI_API_KEY' },
+			{ id: 'zai', name: 'Z.AI API', env: 'ZAI_API_KEY' },
 			{ id: 'zai-coding-cn', name: 'Z.AI Coding CN', env: 'ZAI_CODING_CN_API_KEY' },
-			{ id: 'moonshotai', name: 'Moonshot AI', env: 'MOONSHOT_API_KEY' },
+			{ id: 'moonshotai', name: 'Moonshot AI API', env: 'MOONSHOT_API_KEY' },
 			{ id: 'kimi-coding', name: 'Kimi For Coding', env: 'KIMI_API_KEY' },
 			{ id: 'qwen-token-plan', name: 'Qwen Token Plan', env: 'QWEN_TOKEN_PLAN_API_KEY' },
-			{ id: 'minimax', name: 'MiniMax', env: 'MINIMAX_API_KEY' },
-			{ id: 'cerebras', name: 'Cerebras', env: 'CEREBRAS_API_KEY' },
-			{ id: 'together', name: 'Together', env: 'TOGETHER_API_KEY' },
-			{ id: 'fireworks', name: 'Fireworks', env: 'FIREWORKS_API_KEY' },
-			{ id: 'nvidia', name: 'NVIDIA', env: 'NVIDIA_API_KEY' },
-			{ id: 'huggingface', name: 'Hugging Face', env: 'HF_TOKEN' },
+			{ id: 'minimax', name: 'MiniMax API', env: 'MINIMAX_API_KEY' },
+			{ id: 'cerebras', name: 'Cerebras Inference', env: 'CEREBRAS_API_KEY' },
+			{ id: 'together', name: 'Together AI', env: 'TOGETHER_API_KEY' },
+			{ id: 'fireworks', name: 'Fireworks AI', env: 'FIREWORKS_API_KEY' },
+			{ id: 'nvidia', name: 'NVIDIA API Catalog', env: 'NVIDIA_API_KEY' },
+			{ id: 'huggingface', name: 'Hugging Face Inference Providers', env: 'HF_TOKEN' },
 		]
 
 		/** Case-insensitive display-name order shared by every provider list. */
 		const PROVIDER_NAME_COLLATOR = new Intl.Collator('zh-CN', { sensitivity: 'base', numeric: true })
+		const PROVIDER_DISPLAY_NAMES = {
+			openai: 'OpenAI API', anthropic: 'Claude Platform', deepseek: 'DeepSeek API',
+			openrouter: 'OpenRouter API', google: 'Gemini API', groq: 'Groq API',
+			mistral: 'Mistral AI Studio', xai: 'xAI API', chatgpt: 'ChatGPT Subscription',
+			'google-ai-plan': 'Google AI Plan', zai: 'Z.AI API', moonshotai: 'Moonshot AI API',
+			minimax: 'MiniMax API', cerebras: 'Cerebras Inference', together: 'Together AI',
+			fireworks: 'Fireworks AI', nvidia: 'NVIDIA API Catalog', huggingface: 'Hugging Face Inference Providers',
+		}
+		function displayProviderName(provider) {
+			return PROVIDER_DISPLAY_NAMES[provider.id] ?? provider.name
+		}
 		const LATIN_NAME_COLLATOR = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
 		/** Pinyin initial anchors let Chinese names join the same A–Z groups as Latin names. */
 		const PINYIN_INITIAL_ANCHORS = [
@@ -165,6 +175,7 @@ window.__ModuleLoader__.load({
 		const TEST_URL = '/api/provider-accounts-test'
 		const GROK_URL = '/api/provider-accounts-grok'
 		const CHATGPT_URL = '/api/provider-accounts-chatgpt'
+		const GEMINI_URL = '/api/provider-accounts-gemini'
 		const MODEL_LIMITS_URL = '/api/provider-accounts-model-limits'
 		/** Provider id the plugin's own adapter serves. */
 		const GROK_PROVIDER = 'grok-build'
@@ -173,6 +184,23 @@ window.__ModuleLoader__.load({
 		/** Provider id and credential reference for the ChatGPT subscription adapter. */
 		const CHATGPT_PROVIDER = 'chatgpt'
 		const CHATGPT_REF = 'CHATGPT_OAUTH'
+		/** Provider id and credential reference for the native Google Gemini adapter. */
+		const GEMINI_PROVIDER = 'gemini-oauth'
+		const GEMINI_REF = 'GEMINI_OAUTH'
+		function geminiIdentityLabel(email, userId) {
+			if (typeof email === 'string' && email.trim().length > 0) return email.trim()
+			const compact = typeof userId === 'string' ? userId.replace(/[^0-9a-z]/gi, '') : ''
+			return compact.length >= 8 ? `Gemini · ${compact.slice(0, 8)}` : undefined
+		}
+		function isNativeProvider(id) {
+			return id === GROK_PROVIDER || id === CHATGPT_PROVIDER || id === GEMINI_PROVIDER
+		}
+		function nativeOAuthSpec(id) {
+			if (id === GROK_PROVIDER) return { pattern: /^GROK_BUILD_OAUTH(?:_\d+)?$/, name: 'Grok Build' }
+			if (id === CHATGPT_PROVIDER) return { pattern: /^CHATGPT_OAUTH(?:_\d+)?$/, name: 'ChatGPT Subscription' }
+			if (id === GEMINI_PROVIDER) return { pattern: /^GEMINI_OAUTH(?:_\d+)?$/, name: 'Gemini' }
+			return undefined
+		}
 		/** Email when known, otherwise a short stable OAuth subject for display. */
 		function grokIdentityLabel(email, userId) {
 			if (typeof email === 'string' && email.trim().length > 0) return email.trim()
@@ -361,10 +389,10 @@ select.pa-input{cursor:pointer;max-width:240px}
 		.ph-status[data-tone='error'] .ph-dot{background:var(--dsw-alias-state-error-primary)}
 		.ph-status[data-tone='error']{color:var(--dsw-alias-state-error-primary)}
 		.ph-description{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;overflow-wrap:anywhere;white-space:pre-line;text-wrap:pretty}
-		.ph-rows{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:4px 12px;margin:4px 0 0;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:18px}
-		.ph-rows dt{min-width:0;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
-		.ph-rows dd{min-width:0;margin:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
-		.ph-rowLine{display:block;white-space:nowrap}
+		.ph-rows{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:4px 12px;margin:4px 0 0;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:18px}
+		.ph-rows dt{min-width:0;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;white-space:normal}
+		.ph-rows dd{min-width:0;max-width:100%;margin:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere;white-space:normal}
+		.ph-rowLine{display:block;white-space:normal;overflow-wrap:anywhere}
 		.pa-compactionErrors{display:flex;flex-direction:column;gap:4px}
 		.pa-compactionFooter{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 		.pa-compactionMuted{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;margin:0}
@@ -503,6 +531,92 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pa-switchBtn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .pa-switchBtn:disabled{cursor:default;opacity:.6}
 .pa-routeRepair{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pa-section{max-width:840px;gap:14px}
+.ps-top{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.ps-title{margin:0;font-size:26px;line-height:34px;font-weight:600;letter-spacing:-.02em;color:var(--dsw-alias-label-primary)}
+.ps-add{height:34px;padding:0 14px;border:0;border-radius:9px;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff);font:inherit;font-size:13px;font-weight:550;cursor:pointer}
+.ps-add:hover:not(:disabled){filter:brightness(1.08)}
+.ps-add:disabled{opacity:.45;cursor:default}
+.ps-surface{border:1px solid var(--dsw-alias-border-l2,#e3e6eb);border-radius:14px;background:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-1));box-shadow:0 1px 2px rgba(20,30,45,.035);overflow:hidden}
+.ps-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:7px 14px}
+.ps-seg{display:inline-flex;gap:2px;padding:3px;border-radius:9px;background:var(--dsw-alias-bg-module-platform,#eef0f3)}
+.ps-seg button{border:0;background:transparent;border-radius:7px;height:28px;padding:0 13px;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;font-weight:550;cursor:pointer}
+.ps-seg button[aria-selected=true]{background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(20,30,45,.1)}
+.ps-count{font-size:12px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.ps-label{padding:7px 14px 1px;color:var(--dsw-alias-label-tertiary);font-size:11px;font-weight:650;letter-spacing:.04em}
+.ps-rows{padding:0 14px}
+.ps-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:58px;padding:8px 0}
+.ps-row+.ps-row{border-top:1px solid var(--dsw-alias-border-l2,#eef0f3)}
+.ps-accountRow{flex-direction:column;align-items:stretch;gap:8px}
+.ps-provider+.ps-provider{border-top:1px solid var(--dsw-alias-border-l2,#eef0f3)}
+.ps-providerHead{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px;padding:2px 0}
+.ps-accounts{display:flex;flex-direction:column;margin:0 0 4px 8px;padding-left:12px;border-left:1px solid var(--dsw-alias-border-l2,#e8ebef)}
+.ps-provider .ps-accountRow{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;min-height:30px;padding:0}
+.ps-accountIdentity{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap}
+.ps-accountName{font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-accountsDialog{display:flex;flex-direction:column}
+.ps-accountsDialog .ps-accountRow{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;min-height:38px;padding:2px 0}
+.ps-accountsDialog .ps-accountRow+.ps-accountRow{border-top:1px solid var(--dsw-alias-border-l2,#eef0f3)}
+.ps-identity{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.ps-name{font-size:14px;font-weight:570;letter-spacing:-.005em;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-tag{font-size:10px;line-height:19px;font-weight:600;border-radius:5px;padding:0 6px;background:var(--dsw-alias-bg-module-platform,#f0f2f5);color:var(--dsw-alias-label-tertiary)}
+.ps-ok{background:var(--dsw-alias-state-success-bg,#eaf6ef);color:var(--dsw-alias-state-success-primary,#24734a)}
+.ps-rowActions{display:flex;align-items:center;gap:8px;flex:none}
+.ps-textBtn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);border-radius:7px;height:28px;padding:0 8px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.ps-textBtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,#f2f4f7);color:var(--dsw-alias-label-primary)}
+.ps-textBtn.accent{color:var(--dsw-alias-state-business-primary,#245dba);font-weight:560}
+.ps-textBtn:disabled{opacity:.4;cursor:default}
+.ps-advanced{margin-top:4px;color:var(--dsw-alias-label-secondary);font-size:12px}
+.ps-advanced>summary{cursor:pointer;padding:4px 0;user-select:none;color:var(--dsw-alias-label-tertiary)}
+.ps-advanced[open]>summary{margin-bottom:10px}
+.ps-empty{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 18px;color:var(--dsw-alias-label-tertiary);font-size:13px}
+@media(max-width:520px){.ps-title{font-size:24px}.ps-toolbar{align-items:flex-start;flex-direction:column;gap:10px}.ps-row{gap:8px}.ps-rowActions{gap:2px}}
+.pah-addBlock{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.pah-addTrigger{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:44px;padding:0 14px;border:1px dashed var(--dsw-alias-border-l3,#d1d5db);border-radius:var(--dsw-radius-xl,14px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px;font-weight:450;cursor:pointer}
+.pah-addTrigger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.pah-addTrigger:disabled{opacity:.4;cursor:not-allowed}
+.pah-addTrigger:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.pah-addCard{box-sizing:border-box;display:flex;flex-direction:column;gap:14px;min-width:0;padding:14px 16px;border-radius:var(--dsw-radius-xl,14px);background:var(--dsw-alias-bg-module-platform,#f3f4f6);color:var(--dsw-alias-label-primary);overflow:clip}
+.pah-addCard:focus{outline:none}
+.pah-addModes{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.pah-seg{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:4px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover,#e9ebef)}
+.pah-segButton{height:28px;padding:0 16px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;font-weight:500;white-space:nowrap;cursor:pointer;transition:color 120ms ease}
+.pah-segButton[aria-selected=true]{background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-soft,0 1px 3px rgba(20,30,45,.12))}
+.pah-segButton:hover:not(:disabled):not([aria-selected=true]){color:var(--dsw-alias-label-primary)}
+.pah-segButton:disabled{opacity:.4;cursor:default}
+.pah-segButton:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
+.pah-addHint{margin:0;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px}
+.pah-addPanel{display:flex;flex-direction:column;gap:14px;min-width:0}
+.pah-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 16px;align-items:start}
+.pah-span2{grid-column:1/-1;min-width:0}
+.pah-fieldsStack,.pah-modelsBlock{display:flex;flex-direction:column;gap:12px;min-width:0}
+.pah-modelsHeading{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.pah-inlineActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pah-addCard .pa-field{min-width:0;gap:6px}
+.pah-addCard .pa-label{font-size:12px;line-height:18px;font-weight:500}
+.pah-addCard select.pa-input{width:100%;max-width:none;appearance:none;padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2381858C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:12px 12px}
+.pah-addCard textarea.pa-input{height:auto;min-height:92px;padding:8px 10px;line-height:22px;resize:vertical}
+.pah-addCard .pa-input::placeholder{color:var(--dsw-alias-label-tertiary)}
+.pah-sectionHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;border-top:.5px solid var(--dsw-alias-border-l2)}
+.pah-sectionTitle{margin:0;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;font-weight:500}
+.pah-sectionSub{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
+.pah-outlineButton{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:28px;padding:0 10px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;font-weight:500;white-space:nowrap;cursor:pointer}
+.pah-outlineButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.pah-outlineButton:disabled{opacity:.4;cursor:not-allowed}
+.pah-outlineButton:focus-visible,.pah-addCard .pa-btnPrimary:focus-visible,.pah-addCard .pa-btnSecondary:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.pah-addCard .pa-btnPrimary{min-width:112px;height:36px}
+.pah-editorFooter{display:flex;justify-content:flex-end;gap:8px;padding-top:14px;border-top:.5px solid var(--dsw-alias-border-l2)}
+.pah-editorFooter .pa-btnSecondary,.pah-editorFooter .pa-btnPrimary{min-width:84px;height:36px;padding:0 16px}
+.pah-details{display:flex;flex-direction:column;gap:12px;min-width:0}
+.pah-details>summary{display:flex;align-items:center;gap:6px;width:fit-content;padding:2px 0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;font-weight:500;cursor:pointer;list-style:none;user-select:none}
+.pah-details>summary::-webkit-details-marker{display:none}
+.pah-details>summary::before{content:'';width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform 120ms ease}
+.pah-details[open]>summary::before{transform:rotate(45deg)}
+.pah-details>summary:hover{color:var(--dsw-alias-label-primary)}
+.pah-oauthBox{display:flex;flex-direction:column;gap:12px;padding:12px 14px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1)}
+.pah-modelList{display:flex;flex-direction:column;gap:8px}
+.pah-error{margin:0;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}
+@media(max-width:640px){.pah-grid{grid-template-columns:minmax(0,1fr)}.pah-span2{grid-column:auto}.pah-seg{max-width:100%}.pah-segButton{padding:0 12px}}
 .pu-gaugeFillOk{background:var(--dsw-alias-state-success-primary)}
 .pu-gaugeFillWarn{background:var(--dsw-alias-state-warn-label)}
 .pu-gaugeFillDanger{background:var(--dsw-alias-state-error-primary)}
@@ -661,6 +775,42 @@ select.pa-input{cursor:pointer;max-width:240px}
 				input: input.length > 0 ? input : ['text'],
 			}
 		}
+		function manualModelsFromText(text) {
+			const ids = String(text ?? '').split(/[\s,，;；]+/u).map((id) => id.trim()).filter((id) => id.length > 0)
+			const seen = new Set()
+			const models = []
+			for (const id of ids) {
+				if (seen.has(id)) continue
+				seen.add(id)
+				const model = discoveredModel({ id })
+				if (model !== undefined) models.push(model)
+			}
+			return models
+		}
+		function modelIdsToText(models) {
+			const seen = new Set()
+			const ids = []
+			for (const model of Array.isArray(models) ? models : []) {
+				const id = typeof model === 'string' ? model : asString(model?.id)
+				if (id === undefined || id.length === 0 || seen.has(id)) continue
+				seen.add(id)
+				ids.push(id)
+			}
+			return ids.join('\n')
+		}
+		function mergeModelLists(...lists) {
+			const seen = new Set()
+			const models = []
+			for (const list of lists) {
+				for (const model of Array.isArray(list) ? list : []) {
+					const id = asString(model?.id)
+					if (id === undefined || id.length === 0 || seen.has(id)) continue
+					seen.add(id)
+					models.push(model)
+				}
+			}
+			return models
+		}
 		/** One account row from stored settings, or `undefined` when it names no reference. */
 		function normalizeAccount(raw) {
 			if (raw === null || typeof raw !== 'object') return undefined
@@ -692,7 +842,6 @@ select.pa-input{cursor:pointer;max-width:240px}
 			}
 			return routes
 		}
-		/** The failover block, defaulted so the footer renders before any write. */
 		function normalizeFailover(raw) {
 			const value = raw !== null && typeof raw === 'object' ? raw : {}
 			return {
@@ -881,9 +1030,14 @@ select.pa-input{cursor:pointer;max-width:240px}
 			accountLabelN: 'Account {n}',
 			addProvider: 'Add provider',
 			addProviderTitle: 'Add a provider',
-			modeCatalog: 'From the catalog',
-			modeCustom: 'Custom endpoint',
-			providerName: 'Provider name',
+			modeCatalog: 'Third-party model providers',
+			modeCustom: 'Custom model API',
+			addCatalogHint: 'Choose a provider from the built-in catalog, then enter its API key to use its models.',
+			addCustomHint: 'Connect a relay, self-hosted service, or another OpenAI / Anthropic compatible API. Enter its address, protocol, and models.',
+			providerField: 'Provider',
+			providerSelectPlaceholder: 'Choose a provider',
+			providerGroupAgents: 'Agents',
+			providerName: 'Display name',
 			providerNamePlaceholder: 'Shown in this list',
 			chooseProviderHint: 'Pick a provider from the built-in pi-ai catalog. Its models come from the catalog itself.',
 			presetSearch: 'Search providers',
@@ -899,8 +1053,11 @@ select.pa-input{cursor:pointer;max-width:240px}
 			displayNameRequired: 'A provider name is required.',
 			customApi: 'API protocol',
 			customNeedsApi: 'Choose an API protocol.',
-			baseUrl: 'Endpoint URL',
+			baseUrl: 'API address',
 			baseUrlPlaceholder: 'https://gateway.example/v1',
+			protocolOpenAiCompletions: 'OpenAI Chat Completions',
+			protocolOpenAiResponses: 'OpenAI Responses',
+			protocolAnthropicMessages: 'Anthropic Messages',
 			customNeedsBaseUrl: 'Enter the endpoint URL first.',
 			grokTitle: 'Grok Build',
 			grokAccount: 'Grok Build account',
@@ -932,12 +1089,42 @@ select.pa-input{cursor:pointer;max-width:240px}
 			chatgptLoginFailed: 'Sign-in failed.',
 			chatgptUnavailable: 'The Host does not offer the ChatGPT subscription routes in this version.',
 			chatgptNativeHint: 'Served by the plugin\'s built-in adapter through ChatGPT subscription OAuth. Add account starts OAuth device sign-in and stores a separate token bundle for every account; API keys and llm-pi-ai routes are not used here.',
+			geminiAccount: 'Gemini account',
+			geminiOauthExplain: 'Important: Google now rejects this OAuth client for individual Google AI Plan accounts. Use this sign-in only with an organization or Google Workspace account that has an eligible Code Assist Standard/Enterprise license and project; for a personal Google account, remove this provider and use the Google API key preset instead. Eligible users: open the Google page and approve access. Google may say “Enter the following verification code in Google AI Plan or the Gemini CLI” and show a string. Paste that string into this DSH dialog and choose Complete sign-in; no separate Google AI Plan or Gemini CLI installation is needed.',
+			geminiLoginRequired: 'Finish the Gemini sign-in first.',
+			geminiSignedOut: 'Not signed in. Signing in uses your Google account for Google AI Plan, not a Gemini API key.',
+			geminiSignedIn: 'Signed in as {account}.',
+			geminiLoginFailed: 'Gemini sign-in failed.',
+			geminiOpenLink: 'Open Google sign-in page',
+			geminiCodeLabel: 'Google verification code (authorization code)',
+			geminiCodePlaceholder: 'Paste the verification code shown by Google',
+			geminiWaiting: 'Google may call this a “verification code” or “authorization code”. Paste the string shown on the Google page here; this DSH dialog completes the exchange.',
+			geminiComplete: 'Complete sign-in',
+			geminiCompleting: 'Completing sign-in…',
+			geminiNativeHint: 'Served by the plugin\'s built-in Gemini adapter through Google OAuth and Google AI Plan. Google rejects this OAuth client for individual accounts; it requires an eligible organization Code Assist license and project. Personal Google accounts should use the separate Google API key preset. Each saved account has its own token bundle; API keys and llm-pi-ai routes are not used here.',
+			antigravityTitle: 'Antigravity subscription · official agy ACP',
+			antigravityIntro: 'Built into this plugin as a native main-model backend. The official Antigravity CLI owns Google sign-in and subscription requests; DSH keeps the main agent loop, tools and approvals. This route does not reuse the retired Google AI Plan OAuth.',
+			antigravityChecking: 'Checking the official Antigravity CLI…',
+			antigravityRefresh: 'Check subscription',
+			antigravityInstallLink: 'Installation guide',
+			antigravityInstalledVersion: 'Official agy {version} detected.',
+			antigravityNotInstalled: 'Official agy was not detected. Install Antigravity CLI, then refresh this card and reload the plugin.',
+			antigravitySignedOut: 'No Antigravity subscription session is active. Run `agy acp --login` in a terminal, finish Google sign-in, then check this card again.',
+			antigravitySignedIn: 'Subscription ready: {tier} · {count} model families. Select Antigravity in the main model picker; tool calls return to DSH through its authenticated loopback MCP bridge.',
+			antigravityUnavailable: 'The subscription check did not return models: {error}',
+			unknownError: 'Unknown error',
 			customBaseUrlInvalid: 'Enter a valid HTTP or HTTPS URL.',
-			customNeedsModels: 'Discover at least one model before saving.',
+			customNeedsModels: 'Enter at least one model ID, or use Discover models first.',
 			discover: 'Discover models',
 			discovering: 'Asking the endpoint…',
-			discoverEmpty: 'The endpoint listed no models, so this provider cannot be added.',
+			discoverEmptyOptional: 'The endpoint listed no models. You can still save by entering model IDs below.',
+			probeFailedOptional: 'Probe failed: {error}. Probing is optional; enter model IDs below and save anyway.',
 			modelsFound: 'Models found: {count}',
+			modelsReady: 'Models to save: {count}',
+			modelsSectionTitle: 'Models',
+			manualModels: 'Model IDs',
+			manualModelsHint: 'One ID per line, or separated by commas. Discovery fills this list on success. You can skip probing and even leave this empty to save the provider and key now; add models later from its card.',
+			manualModelsPlaceholder: 'e.g. gpt-4.1-mini',
 			catalogTag: 'Catalog',
 			createProvider: 'Add provider',
 			creating: 'Adding…',
@@ -963,10 +1150,20 @@ select.pa-input{cursor:pointer;max-width:240px}
 			noAccounts: 'No account yet. Add one to store its key.',
 			providerRouteMissing: 'This provider has no llm-pi-ai route yet, so models are not offered until an account is used.',
 			createRoute: 'Create route',
-			presetHuaweiMaasHint: 'Huawei Cloud MaaS: an OpenAI-compatible endpoint plus an API key from the ModelArts console. Swap the region segment (ap-southeast-1) for the one your console shows.',
+			providerNeedsModels: 'No model IDs are configured yet. The provider and its API key are saved, but it has no active llm-pi-ai route. Add model IDs here when you are ready.',
+			editModels: 'Edit models',
+			editModelsTitle: 'Edit models for {provider}',
+			editModelsDescription: 'Enter one model ID per line, or separate them with commas. Adding at least one model creates or updates the provider route. Saving an empty list removes the live route but keeps the provider, accounts and keys.',
+			saveModels: 'Save models',
+			modelsSaved: 'Models for {provider} saved. The route is active.',
+			modelsSavedInactive: 'Saved {provider} without models. The provider and key are kept; no route is active.',
+			providerSavedInactive: '{provider} added without models. The provider and key are saved; add model IDs from its card when ready.',
+			providerCardModels: 'Models',
+			presetHuaweiMaasHint: 'Huawei Cloud MaaS. API keys are region-bound and can take a few minutes to activate. International site endpoint: https://api-ap-southeast-1.modelarts-maas.com/openai/v1. Probing is optional; edit the endpoint and model IDs as needed.',
 			presetWorkbuddyHint: 'WorkBuddy has no public API: run the workbuddy2api gateway locally and paste a key created in its /admin panel.',
 			declaredEndpoint: 'This preset declares its own endpoint: {url}',
-			declaredNeedsModels: 'Discover the models first.',
+			declaredEndpointHint: 'Edit this to match the console region and API Key. The endpoint must include /openai/v1.',
+			declaredNeedsModels: 'Enter at least one model ID, or discover models first.',
 			discoverFound: '{count} models found',
 			nativeProviderHint: 'Served by the plugin\'s built-in adapter (OAuth). Add account starts OAuth device sign-in and stores a separate token bundle for every account; API keys and llm-pi-ai routes are not used here.',
 			usageNav: 'Usage & balance',
@@ -1029,6 +1226,10 @@ select.pa-input{cursor:pointer;max-width:240px}
 			gaugeWeekly: 'Weekly',
 			gaugeMonthly: 'Monthly',
 			gaugeCredits: 'Credits',
+			gaugeGoogleGeminiWeekly: 'Gemini · Weekly',
+			gaugeGoogleGeminiFiveHour: 'Gemini · 5-hour',
+			gaugeGoogleThirdPartyWeekly: 'Claude/GPT · Weekly',
+			gaugeGoogleThirdPartyFiveHour: 'Claude/GPT · 5-hour',
 			gaugeResetsIn: 'resets in {when}',
 			gaugeResetsDue: 'reset due',
 			gaugeRateLimited: 'Rate limited',
@@ -1036,6 +1237,23 @@ select.pa-input{cursor:pointer;max-width:240px}
 			balanceChip: 'Prepaid balance',
 			usageNoAccounts: 'No account data for this provider.',
 			usageEmptyDescription: 'Usage is counted only for the providers managed on the "Model providers and accounts" page. Requests made before this plugin was installed are not counted.',
+			agentProvidersTitle: 'Agent providers',
+			agentProvidersHint: 'External agents use the official CLI as their execution backend. They are separate from model routes and do not appear in the model picker.',
+			addAgentProvider: 'Add Agent provider',
+			agentProviderClose: 'Close',
+			agentProviderGrokDescription: 'Official Grok Build CLI · one-shot delegated task',
+			agentProviderAdded: 'Added',
+			agentProviderCatalogNote: 'Bundled with this plugin. Enable provider-agents and tool-provider-agents-grok together in the plugin components list.',
+			agentProviderLoading: 'Checking Agent Provider status…',
+			agentProviderUnavailable: 'The provider-agents Host component is not active. Enable both Agent rows in the plugin components list.',
+			agentProviderReady: 'Registered · official CLI found · login file detected',
+			agentProviderNoAuth: 'Registered · official CLI found · login file not detected; check the official CLI login',
+			agentProviderNoCli: 'Registered · official CLI executable not found',
+			agentProviderInactive: 'Host component loaded · Agent backend is disabled in its configuration',
+			agentProviderTest: 'Test Grok Build',
+			agentProviderTesting: 'Testing Grok Build…',
+			agentProviderTestOk: 'Completed in {ms} ms: {text}',
+			agentProviderTestFailed: 'Check failed: {error}',
 			compactionTitle: 'Automatic compaction thresholds',
 			compactionMode: 'Threshold mode',
 			compactionHint: 'Choose a percentage of the model context window or a fixed input-token budget. A per-model override takes precedence over the global mode; every budget remains bounded by the model input capacity after output reservation.',
@@ -1177,9 +1395,14 @@ select.pa-input{cursor:pointer;max-width:240px}
 			accountLabelN: '账号 {n}',
 			addProvider: '添加提供商',
 			addProviderTitle: '添加提供商',
-			modeCatalog: '目录提供商',
-			modeCustom: '自定义端点',
-			providerName: '提供商名称',
+			modeCatalog: '第三方模型提供商',
+			modeCustom: '自定义模型 API',
+			addCatalogHint: '从内置目录中选择提供商，填入 API 密钥后即可使用其模型。',
+			addCustomHint: '连接中转站、自部署服务或其他兼容 OpenAI / Anthropic 协议的接口，需填写 API 地址、协议和模型。',
+			providerField: '提供商',
+			providerSelectPlaceholder: '选择一个提供商',
+			providerGroupAgents: '智能体',
+			providerName: '显示名称',
 			providerNamePlaceholder: '在此列表中显示',
 			chooseProviderHint: '从内置 pi-ai 目录中选择提供商，其模型来自目录本身。',
 			presetSearch: '搜索提供商',
@@ -1195,8 +1418,11 @@ select.pa-input{cursor:pointer;max-width:240px}
 			displayNameRequired: '提供商名称不能为空。',
 			customApi: 'API 协议',
 			customNeedsApi: '请选择 API 协议。',
-			baseUrl: '端点地址',
+			baseUrl: 'API 地址',
 			baseUrlPlaceholder: 'https://gateway.example/v1',
+			protocolOpenAiCompletions: 'OpenAI Chat Completions',
+			protocolOpenAiResponses: 'OpenAI Responses',
+			protocolAnthropicMessages: 'Anthropic Messages',
 			customNeedsBaseUrl: '请先填写端点地址。',
 			grokTitle: 'Grok Build',
 			grokAccount: 'Grok Build 账号',
@@ -1228,12 +1454,42 @@ select.pa-input{cursor:pointer;max-width:240px}
 			chatgptLoginFailed: '登录失败。',
 			chatgptUnavailable: '当前版本 Host 未提供 ChatGPT 订阅路由。',
 			chatgptNativeHint: '该提供商由插件内置适配器通过 ChatGPT 订阅 OAuth 提供。点击“添加账号”会启动 OAuth 设备码登录，每个账号保存独立 token bundle；这里不使用 API Key 或 llm-pi-ai 路由。',
+			geminiAccount: 'Gemini 账号',
+			geminiOauthExplain: '重要：Google 现已拒绝个人 Google AI Plan 账号使用此 OAuth 客户端。本登录仅适用于拥有受支持的 Code Assist Standard/Enterprise 许可和项目的组织或 Google Workspace 账号；个人 Google 账号请删除此提供商，改用 Google API Key 预设。符合条件的用户：打开 Google 登录页并同意授权。Google 可能提示“在 Google AI Plan 或 Gemini CLI 中输入以下验证码”并显示一串字符，请把这串字符粘贴到本 DSH 对话框并点击“完成登录”，不需要另外安装 Google AI Plan 或 Gemini CLI。',
+			geminiLoginRequired: '请先完成 Gemini 登录。',
+			geminiSignedOut: '未登录。登录使用你的 Google 账号访问 Google AI Plan，不使用 Gemini API Key。',
+			geminiSignedIn: '已登录：{account}。',
+			geminiLoginFailed: 'Gemini 登录失败。',
+			geminiOpenLink: '打开 Google 登录页面',
+			geminiCodeLabel: 'Google 验证码（授权码）',
+			geminiCodePlaceholder: '粘贴 Google 显示的验证码',
+			geminiWaiting: 'Google 可能把这一步叫作“验证码”或“授权码”。请把 Google 页面显示的那串字符粘贴到这里，由本 DSH 对话框完成交换。',
+			geminiComplete: '完成登录',
+			geminiCompleting: '正在完成登录…',
+			geminiNativeHint: '该提供商由插件内置 Gemini 适配器通过 Google OAuth 和 Google AI Plan 提供。Google 已拒绝个人账号使用此 OAuth 客户端；这里需要受支持的组织 Code Assist 许可及项目。个人 Google 账号请使用单独的 Google API Key 预设。每个账号保存独立 token bundle；这里不使用 API Key 或 llm-pi-ai 路由。',
+			antigravityTitle: 'Antigravity 订阅 · 官方 agy ACP',
+			antigravityIntro: '已内置于本插件，作为原生主模型后端。Google 登录与订阅请求由官方 Antigravity CLI 负责；DSH 保留主 Agent Loop、工具与审批。这条通道不复用已停用的 Google AI Plan OAuth。',
+			antigravityChecking: '正在检查官方 Antigravity CLI…',
+			antigravityRefresh: '检查订阅',
+			antigravityInstallLink: '安装文档',
+			antigravityInstalledVersion: '已检测到官方 agy {version}。',
+			antigravityNotInstalled: '未检测到官方 agy。请先安装 Antigravity CLI，然后刷新此卡片并重新加载插件。',
+			antigravitySignedOut: '当前没有生效的 Antigravity 订阅会话。请在终端运行 `agy acp --login` 并完成 Google 登录，再回来检查。',
+			antigravitySignedIn: '订阅已就绪：{tier} · {count} 个模型族。可在主模型选择器中选 Antigravity；工具调用经带鉴权的本机回环 MCP 桥交回 DSH 执行。',
+			antigravityUnavailable: '订阅检查未返回模型：{error}',
+			unknownError: '未知错误',
 			customBaseUrlInvalid: '请输入有效的 HTTP 或 HTTPS 地址。',
-			customNeedsModels: '请先探测出至少一个模型再保存。',
+			customNeedsModels: '请至少填写一个模型 ID，或先探测模型。',
 			discover: '探测模型',
 			discovering: '正在询问端点…',
-			discoverEmpty: '该端点没有列出任何模型，无法添加此提供商。',
+			discoverEmptyOptional: '探测未返回模型。仍可填写下方模型 ID 后直接保存。',
+			probeFailedOptional: '探测失败：{error}。探测是可选项，可填写下方模型 ID 后直接保存。',
 			modelsFound: '已探测到 {count} 个模型',
+			modelsReady: '将保存 {count} 个模型',
+			modelsSectionTitle: '模型',
+			manualModels: '模型 ID',
+			manualModelsHint: '每行一个，或用逗号分隔。探测成功会自动填入；也可以完全不探测，甚至留空先保存提供商和密钥，稍后在卡片上填写模型 ID。',
+			manualModelsPlaceholder: '例如 gpt-4.1-mini',
 			catalogTag: '目录',
 			createProvider: '添加提供商',
 			creating: '添加中…',
@@ -1259,10 +1515,20 @@ select.pa-input{cursor:pointer;max-width:240px}
 			noAccounts: '还没有账号，添加一个以保存密钥。',
 			providerRouteMissing: '该提供商尚无 llm-pi-ai 路由，使用账号后才会提供模型。',
 			createRoute: '创建路由',
-			presetHuaweiMaasHint: '华为云 MaaS：OpenAI 兼容端点 + ModelArts 控制台创建的 API Key。把 ap-southeast-1 换成你控制台所在区域。',
+			providerNeedsModels: '尚未填写模型 ID。提供商和 API Key 已保存，但当前没有生效的 llm-pi-ai 路由；需要时在这里补填模型即可。',
+			editModels: '编辑模型',
+			editModelsTitle: '编辑 {provider} 的模型',
+			editModelsDescription: '每行一个模型 ID，或用逗号分隔。填写至少一个模型后会创建或更新提供商路由；清空并保存会移除生效路由，但保留提供商、账号和密钥。',
+			saveModels: '保存模型',
+			modelsSaved: '已保存 {provider} 的模型，路由已生效。',
+			modelsSavedInactive: '已保存 {provider}，未配置模型。提供商与密钥保留，当前没有生效路由。',
+			providerSavedInactive: '已添加 {provider}，尚未配置模型。提供商与密钥已保存，稍后可在卡片上填写模型 ID。',
+			providerCardModels: '模型数',
+			presetHuaweiMaasHint: '华为云 MaaS。API Key 仅限创建它的区域，新建后可能需几分钟生效。国际站端点：https://api-ap-southeast-1.modelarts-maas.com/openai/v1。探测是可选项，端点与模型 ID 都可直接修改。',
 			presetWorkbuddyHint: 'WorkBuddy 没有公开 API：本地跑 workbuddy2api 网关，把该网关 /admin 面板里创建的密钥填在这里。',
 			declaredEndpoint: '该预设自带端点：{url}',
-			declaredNeedsModels: '请先探测模型。',
+			declaredEndpointHint: '可改成控制台对应的区域端点；路径必须包含 /openai/v1。',
+			declaredNeedsModels: '请至少填写一个模型 ID，或先探测模型。',
 			discoverFound: '找到 {count} 个模型',
 			nativeProviderHint: '该提供商由插件内置适配器（OAuth）提供。点击“添加账号”会启动 OAuth 设备码登录，每个账号保存独立 token bundle；这里不使用 API Key 或 llm-pi-ai 路由。',
 			usageNav: '用量与余额',
@@ -1325,6 +1591,10 @@ select.pa-input{cursor:pointer;max-width:240px}
 			gaugeWeekly: '每周',
 			gaugeMonthly: '每月',
 			gaugeCredits: '额度',
+			gaugeGoogleGeminiWeekly: 'Gemini · 每周额度',
+			gaugeGoogleGeminiFiveHour: 'Gemini · 5 小时额度',
+			gaugeGoogleThirdPartyWeekly: 'Claude/GPT · 每周额度',
+			gaugeGoogleThirdPartyFiveHour: 'Claude/GPT · 5 小时额度',
 			gaugeResetsIn: '{when}后重置',
 			gaugeResetsDue: '待重置',
 			gaugeRateLimited: '已限流',
@@ -1332,6 +1602,23 @@ select.pa-input{cursor:pointer;max-width:240px}
 			balanceChip: '预付余额',
 			usageNoAccounts: '该提供商暂无账号数据。',
 			usageEmptyDescription: '用量仅统计「模型提供商与账号」页中管理的提供商。安装本插件之前的请求不会被计入。',
+			agentProvidersTitle: 'Agent 提供商',
+			agentProvidersHint: '外部 Agent 由官方 CLI 自己执行推理与自带工具；它不属于普通模型路由，不会出现在模型选择器。',
+			addAgentProvider: '添加 Agent 提供商',
+			agentProviderClose: '收起',
+			agentProviderGrokDescription: '官方 Grok Build CLI · 一次性委派任务',
+			agentProviderAdded: '已添加',
+			agentProviderCatalogNote: '本插件已内置并随包提供。请在插件的包含组件列表中同时启用 provider-agents 与 tool-provider-agents-grok。',
+			agentProviderLoading: '正在检查 Agent 提供商状态…',
+			agentProviderUnavailable: 'provider-agents Host 组件未激活。请在插件包含组件列表中启用两条 Agent 行。',
+			agentProviderReady: '已注册 · 已找到官方 CLI · 已检测到登录文件',
+			agentProviderNoAuth: '已注册 · 已找到官方 CLI · 未检测到登录文件，请检查官方 CLI 登录状态',
+			agentProviderNoCli: '已注册 · 未找到官方 CLI 可执行文件',
+			agentProviderInactive: 'Host 组件已加载 · Agent 后端在其配置中处于停用状态',
+			agentProviderTest: '测试 Grok Build',
+			agentProviderTesting: '正在测试 Grok Build…',
+			agentProviderTestOk: '耗时 {ms} ms，返回：{text}',
+			agentProviderTestFailed: '检测未通过：{error}',
 			compactionTitle: '自动压缩阈值',
 			compactionMode: '阈值模式',
 			compactionHint: '可按模型窗口百分比或固定输入 token 预算触发原生自动压缩。按模型覆盖优先于全局模式；所有预算仍受模型输入容量与输出预留上限约束。',
@@ -1534,9 +1821,11 @@ select.pa-input{cursor:pointer;max-width:240px}
 						const providers = rawProviders.map(normalizeProvider).filter((provider) => provider !== undefined)
 						const routes = llmView === undefined ? {} : normalizeRoutes(llmView.value?.providers)
 						const refs = collectRefs(providers)
-						const storedKeys = refs.length === 0 ? {} : await describeKeys(refs)
-						const diagnostics = await readDiagnostics()
-						const catalog = await readModelCatalog()
+						const [storedKeys, diagnostics, catalog] = await Promise.all([
+							refs.length === 0 ? Promise.resolve({}) : describeKeys(refs),
+							readDiagnostics(),
+							readModelCatalog(),
+						])
 						return {
 							ok: true,
 							writable: described.value.writable === true,
@@ -1580,9 +1869,23 @@ select.pa-input{cursor:pointer;max-width:240px}
 						path: ['providers', String(index)],
 						value: {
 							id: 'chatgpt',
-							name: 'ChatGPT',
+							name: 'ChatGPT Subscription',
 							catalog: false,
 							accounts: [{ id: 'chatgpt-a1', label, ref: 'CHATGPT_OAUTH' }],
+						},
+					}])
+					return { kind: 'ok' }
+				}),
+
+				ensureGeminiProvider: guarded(async ({ index, label }) => {
+					await mutate(NS, [{
+						op: 'set',
+						path: ['providers', String(index)],
+						value: {
+							id: GEMINI_PROVIDER,
+							name: 'Gemini',
+							catalog: false,
+							accounts: [{ id: 'gemini-oauth-a1', label, ref: GEMINI_REF }],
 						},
 					}])
 					return { kind: 'ok' }
@@ -1638,7 +1941,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 
 				/** Add a native OAuth account whose token bundle was stored by the verified device flow. */
 				addOAuthAccount: guarded(async ({ providerIndex, provider, label, ref }) => {
-					const native = provider.id === GROK_PROVIDER ? { pattern: /^GROK_BUILD_OAUTH(?:_\d+)?$/, name: 'Grok Build' } : provider.id === CHATGPT_PROVIDER ? { pattern: /^CHATGPT_OAUTH(?:_\d+)?$/, name: 'ChatGPT' } : undefined
+					const native = nativeOAuthSpec(provider.id)
 					if (native === undefined) return invalid('refInvalid')
 					if (label.trim().length === 0) return invalid('labelRequired')
 					if (typeof ref !== 'string' || !native.pattern.test(ref)) return invalid('refInvalid')
@@ -1650,7 +1953,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 
 				/** Point the provider's route at an existing account. */
 				activateAccount: guarded(async ({ providerIndex, account, provider }) => {
-					if (provider.id === GROK_PROVIDER || provider.id === CHATGPT_PROVIDER) {
+					if (isNativeProvider(provider.id)) {
 						const selected = provider.accounts.find((candidate) => candidate.ref === account.ref)
 						if (selected === undefined) return invalid('refInvalid')
 						const ordered = [selected, ...provider.accounts.filter((candidate) => candidate.ref !== account.ref)].map(plainAccount)
@@ -1739,15 +2042,20 @@ select.pa-input{cursor:pointer;max-width:240px}
 					if (baseURL.trim().length === 0) return invalid('customNeedsBaseUrl')
 					if (!isHttpUrl(baseURL.trim())) return invalid('customBaseUrlInvalid')
 					if (!PROTOCOLS.some((protocol) => protocol.value === api)) return invalid('customNeedsApi')
-					if (!Array.isArray(models) || models.length === 0) return invalid('customNeedsModels')
+					if (!Array.isArray(models)) return invalid('customModelsInvalid')
 					const failure = accountFailure({ label, ref: accountRef, key, provider: { accounts: [] }, editing: false })
 					if (failure !== undefined) return failure
 					const endpoint = baseURL.trim()
 					const plainModels = models.map(plainModel)
 					const stored = await setKey(accountRef, key.trim())
 					if (stored.kind !== 'ok') return stored
-					const routed = await mutate(LLM_NS, [{ op: 'set', path: ['providers', routeId], value: { apiKeyEnv: accountRef, api, baseURL: endpoint, models: plainModels } }])
-					if (routed.kind !== 'written') return routed
+					// A model-less provider is a saved draft: DSH's llm-pi-ai strict
+					// resolver refuses a custom route with zero models, so keep the
+					// provider and key in this page's namespace until models are added.
+					if (plainModels.length > 0) {
+						const routed = await mutate(LLM_NS, [{ op: 'set', path: ['providers', routeId], value: { apiKeyEnv: accountRef, api, baseURL: endpoint, models: plainModels } }])
+						if (routed.kind !== 'written') return routed
+					}
 					const account = { id: makeAccountId(routeId, []), label: label.trim(), ref: accountRef }
 					const index = getSnapshot().providers.length
 					const written = await mutate(NS, [{
@@ -1755,7 +2063,50 @@ select.pa-input{cursor:pointer;max-width:240px}
 						path: ['providers', String(index)],
 						value: { id: routeId, name: providerName, catalog: false, api, baseURL: endpoint, models: plainModels.map((model) => ({ ...model, input: [...model.input ?? ['text']] })), accounts: [account] },
 					}])
-					return written.kind === 'written' ? { kind: 'ok' } : written
+					return written.kind === 'written' ? { kind: 'ok', needsModels: plainModels.length === 0 } : written
+				}),
+
+				/**
+				 * Change the manually configured models of a saved endpoint.
+				 * Adding a model creates or updates its live route. Clearing the list
+				 * removes the route while keeping the provider entry and credentials.
+				 */
+				updateProviderModels: guarded(async ({ providerIndex, provider, models }) => {
+					const snapshot = getSnapshot()
+					const live = snapshot.providers[providerIndex] ?? provider
+					if (live === undefined || live.catalog !== false || isNativeProvider(live.id)) return invalid('modelsReadOnly')
+					if (!Array.isArray(models)) return invalid('customModelsInvalid')
+					const plainModels = []
+					for (const model of models) {
+						if (model === null || typeof model !== 'object' || typeof model.id !== 'string' || model.id.trim().length === 0) return invalid('customModelsInvalid')
+						plainModels.push(plainModel({ ...model, id: model.id.trim(), name: asString(model.name)?.trim() || model.id.trim() }))
+					}
+					const route = snapshot.routes?.[live.id]
+					const api = asString(live.api) ?? asString(route?.api)
+					const endpoint = asString(live.baseURL) ?? asString(route?.baseURL)
+					if (!PROTOCOLS.some((protocol) => protocol.value === api)) return invalid('customNeedsApi')
+					if (endpoint === undefined || endpoint.trim().length === 0) return invalid('customNeedsBaseUrl')
+					if (!isHttpUrl(endpoint.trim())) return invalid('customBaseUrlInvalid')
+					if (plainModels.length > 0) {
+						const ref = asString(route?.apiKeyEnv) ?? live.accounts?.find((account) => typeof account?.ref === 'string' && account.ref.length > 0)?.ref
+						if (ref === undefined) return invalid('refInvalid')
+						const ops = route === undefined
+							? [{ op: 'set', path: ['providers', live.id], value: { apiKeyEnv: ref, api, baseURL: endpoint.trim(), displayName: live.name, models: plainModels } }]
+							: [
+								{ op: 'set', path: ['providers', live.id, 'api'], value: api },
+								{ op: 'set', path: ['providers', live.id, 'baseURL'], value: endpoint.trim() },
+								{ op: 'set', path: ['providers', live.id, 'models'], value: plainModels },
+								...(asString(route.apiKeyEnv) === undefined ? [{ op: 'set', path: ['providers', live.id, 'apiKeyEnv'], value: ref }] : []),
+							]
+						const routed = await mutate(LLM_NS, ops)
+						if (routed.kind !== 'written') return routed
+					} else if (route !== undefined) {
+						const routed = await mutate(LLM_NS, [{ op: 'unset', path: ['providers', live.id] }])
+						if (routed.kind !== 'written') return routed
+					}
+					const storedModels = plainModels.map((model) => ({ ...model, input: [...model.input ?? ['text']] }))
+					const written = await mutate(NS, [{ op: 'set', path: ['providers', String(providerIndex), 'models'], value: storedModels }])
+					return written.kind === 'written' ? { kind: 'ok', routeActive: plainModels.length > 0 } : written
 				}),
 
 				/** Delete a provider: its route first, then the page entry, then its unused keys. */
@@ -1833,6 +2184,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 				this.onSnapshot = onSnapshot
 				this.listeners = new Set()
 				this.pending = false
+				this.reloadRequested = false
 				/** Whether one read has succeeded; a failed first read may be retried on mount. */
 				this.settled = false
 				/** When the last successful read finished, so a remount can tell stale data. */
@@ -1895,10 +2247,16 @@ select.pa-input{cursor:pointer;max-width:240px}
 				// Data warmed at activation is reused; anything older is re-read on mount.
 				if (this.lastLoadedAt === 0 || Date.now() - this.lastLoadedAt >= 1000) void this.load()
 			}
-			/** Re-read every source; concurrent calls collapse into the first. */
+			markClosed() {
+				this.opened = false
+			}
 			async load() {
-				if (this.pending) return
+				if (this.pending) {
+					this.reloadRequested = true
+					return
+				}
 				this.pending = true
+				this.reloadRequested = false
 				this.update({ loading: true })
 				let result
 				try {
@@ -1914,6 +2272,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 						error: result.message ?? '',
 						missing: result.missing === true,
 					})
+					this.finishLoad()
 					return
 				}
 				this.settled = true
@@ -1935,6 +2294,12 @@ select.pa-input{cursor:pointer;max-width:240px}
 					revisions: result.revisions,
 					llmMounted: result.llmMounted,
 				})
+				this.finishLoad()
+			}
+			finishLoad() {
+				if (!this.reloadRequested) return
+				this.reloadRequested = false
+				void this.load()
 			}
 		}
 		/** Subscribe to a store snapshot (the hook the injected face names `hooks.snapshot`). */
@@ -2233,7 +2598,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 		function normalizeUsageMeter(raw) {
 			if (raw === null || typeof raw !== 'object') return undefined
 			const id = asString(raw.id)
-			if (id === undefined || !Object.hasOwn(GAUGE_LABEL_KEYS, id)) return undefined
+			const modelQuota = id?.startsWith('gemini:') === true
+			const agentQuota = id?.startsWith('google:') === true
+			if (id === undefined || (!modelQuota && !agentQuota && !Object.hasOwn(GAUGE_LABEL_KEYS, id))) return undefined
 			const usedUSD = finiteNumber(raw.usedUSD)
 			const limitUSD = finiteNumber(raw.limitUSD)
 			const reported = finiteNumber(raw.percent)
@@ -2242,6 +2609,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			if (percent === undefined) return undefined
 			return {
 				id,
+				...((modelQuota || agentQuota) && asString(raw.label) !== undefined ? { label: asString(raw.label).slice(0, 120) } : {}),
 				percent: Math.min(100, Math.max(0, percent)),
 				usedUSD,
 				limitUSD,
@@ -2268,8 +2636,11 @@ select.pa-input{cursor:pointer;max-width:240px}
 				? raw.meters
 					.map(normalizeUsageMeter)
 					.filter((meter) => meter !== undefined)
-					.sort((left, right) => GAUGE_IDS.indexOf(left.id) - GAUGE_IDS.indexOf(right.id))
-					.slice(0, GAUGE_IDS.length)
+					.sort((left, right) => {
+						const rank = (id) => GAUGE_IDS.indexOf(id) < 0 ? GAUGE_IDS.length : GAUGE_IDS.indexOf(id)
+						return rank(left.id) - rank(right.id)
+					})
+					.slice(0, 8)
 				: []
 			return {
 				kind: asString(raw.kind) ?? '',
@@ -2830,6 +3201,10 @@ function usageSlice(data, providerId, account) {
 			const routeMissing = asString(state.routes[provider.id]?.apiKeyEnv) === undefined
 			const submit = async () => {
 				if (busy) return
+				if (state.status !== 'ready' || state.writable !== true) {
+					setError('提供商列表仍在加载，请稍候再保存。')
+					return
+				}
 				setBusy(true)
 				setError(null)
 				const result = editing
@@ -2889,6 +3264,159 @@ function usageSlice(data, providerId, account) {
 									autoCapitalize: 'off',
 									onChange: (event) => setRef(event.target.value),
 								}))) : null),
+				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
+		}
+
+		/**
+		 * Add or re-authenticate a Google Gemini account. Google returns a code to
+		 * the official redirect page; the Host keeps the PKCE verifier and exchanges
+		 * the pasted code for tokens stored under this account's own credential ref.
+		 */
+		function GeminiAccountDialog({ t, state, operations, controller, request, onClose, onSaved }) {
+			const provider = state.providers[request.providerIndex]
+			const existing = request.account
+			const editing = existing !== undefined
+			const credentialRef = existing?.ref ?? nextOAuthRef(provider, GEMINI_REF)
+			const fieldId = React.useId()
+			const [label, setLabel] = React.useState(existing?.label ?? '')
+			const [status, setStatus] = React.useState('idle')
+			const [login, setLogin] = React.useState(null)
+			const [code, setCode] = React.useState('')
+			const [error, setError] = React.useState(null)
+			const [busy, setBusy] = React.useState(false)
+			const mounted = React.useRef(true)
+			React.useEffect(() => () => { mounted.current = false }, [])
+			const start = async () => {
+				if (busy || status === 'starting' || status === 'exchanging') return
+				setStatus('starting')
+				setError(null)
+				setCode('')
+				try {
+					const response = await fetch(GEMINI_URL + '/start', { method: 'POST', credentials: 'same-origin' })
+					const body = await response.json()
+					const next = body?.login
+					if (!mounted.current) return
+					if (!response.ok || body?.ok !== true || next === null || typeof next !== 'object' || typeof next.authUrl !== 'string' || typeof next.flowId !== 'string') {
+						setStatus('failed')
+						setError(body?.error ?? t('geminiLoginFailed'))
+						return
+					}
+					setLogin(next)
+					setStatus('waiting')
+				} catch (caught) {
+					if (!mounted.current) return
+					setStatus('failed')
+					setError(messageOf(caught))
+				}
+			}
+			const complete = async () => {
+				if (busy || login === null || code.trim().length === 0) return
+				setBusy(true)
+				setStatus('exchanging')
+				setError(null)
+				const failedKey = 'geminiLoginFailed'
+				try {
+					const response = await fetch(GEMINI_URL + '/complete', {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ flowId: login.flowId, code: code.trim(), ref: credentialRef }),
+					})
+					const result = await response.json()
+					if (!mounted.current) return
+					if (!response.ok || result?.ok !== true) {
+						setBusy(false)
+						setStatus('waiting')
+						setError(result?.error ?? t(failedKey))
+						return
+					}
+					const tokens = result.tokens ?? {}
+					const verified = geminiIdentityLabel(tokens.email, tokens.userId)
+					const typed = label.trim()
+					const unchanged = editing && typed === existing.label
+					const autoLabel = editing && /@|^Gemini(?: · | account| 账号)/i.test(existing.label)
+					const savedLabel = unchanged
+						? (verified !== undefined && autoLabel ? verified : existing.label)
+						: (typed.length > 0 ? typed : (verified ?? existing?.label ?? t('geminiAccount')))
+					const written = editing
+						? await operations.updateAccount({
+							providerIndex: request.providerIndex,
+							accountIndex: request.accountIndex,
+							provider,
+							account: existing,
+							label: savedLabel,
+							key: '',
+						})
+						: await operations.addOAuthAccount({ providerIndex: request.providerIndex, provider, label: savedLabel, ref: credentialRef })
+					if (!mounted.current) return
+					setBusy(false)
+					if (written.kind === 'ok') {
+						onSaved(t(editing ? 'accountSaved' : 'accountAdded'))
+						return
+					}
+					setStatus('failed')
+					setError(written.kind === 'conflict' ? t('conflict') : (written.message ?? t(failedKey)))
+					if (written.kind === 'conflict') await controller.load()
+				} catch (caught) {
+					if (!mounted.current) return
+					setBusy(false)
+					setStatus('waiting')
+					setError(messageOf(caught))
+				}
+			}
+			const waiting = status === 'starting' || status === 'waiting' || status === 'exchanging'
+			const signInLabel = busy ? t('geminiCompleting') : (login === null ? t('grokLogin') : t('geminiComplete'))
+			return h(Modal, {
+				t,
+				title: t(editing ? 'grokRelogin' : 'addAccountTitle'),
+				description: editing
+					? copy(t('oauthReauthDescription'), { provider: provider.name })
+					: copy(t('oauthAddDescription'), { provider: provider.name }),
+				onClose,
+				busy,
+				footer: h(React.Fragment, null,
+					h('button', { type: 'button', className: 'pa-btnSecondary', disabled: busy, onClick: onClose }, t('cancel')),
+					login !== null && busy ? null : h('button', {
+						type: 'button',
+						className: 'pa-btnSecondary',
+						disabled: busy || status === 'starting',
+						onClick: () => { void start() },
+					}, login === null ? t('grokLogin') : t('grokRelogin')),
+					login === null ? null : h('button', {
+						type: 'button',
+						className: 'pa-btnPrimary',
+						disabled: busy || code.trim().length === 0,
+						onClick: () => { void complete() },
+					}, signInLabel)),
+			},
+				h('p', { className: 'pa-hint' }, t('geminiOauthExplain')),
+				h(Field, { id: `${fieldId}-label`, label: t('accountLabel') },
+					h('input', {
+						id: `${fieldId}-label`,
+						className: 'pa-input',
+						type: 'text',
+						value: label,
+						disabled: waiting,
+						placeholder: t('geminiAccount'),
+						'data-autofocus': '',
+						onChange: (event) => setLabel(event.target.value),
+					})),
+				login === null ? null : h(React.Fragment, null,
+					h('p', { className: 'pa-hint' }, t('geminiWaiting')),
+					h('a', { className: 'pa-btnLink', href: login.authUrl, target: '_blank', rel: 'noreferrer' }, t('geminiOpenLink')),
+					h(Field, { id: `${fieldId}-code`, label: t('geminiCodeLabel') },
+						h('input', {
+							id: `${fieldId}-code`,
+							className: 'pa-input',
+							type: 'text',
+							value: code,
+							disabled: busy,
+							spellCheck: false,
+							autoCapitalize: 'off',
+							autoComplete: 'off',
+							placeholder: t('geminiCodePlaceholder'),
+							onChange: (event) => setCode(event.target.value),
+						}))),
 				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
 		}
 
@@ -3168,17 +3696,81 @@ function usageSlice(data, providerId, account) {
 					onClick: onSelect,
 				},
 					h('span', { className: 'pa-candidateName' }, preset.name),
-					h('span', { className: 'pa-candidateMeta' }, preset.env)))
+					h('span', { className: 'pa-candidateMeta' }, preset.kind === 'agent' ? `Agent · ${preset.runtime}` : preset.env)))
+		}
+
+		function EditModelsDialog({ t, operations, controller, request, onClose, onSaved }) {
+			const provider = request.provider
+			const [text, setText] = React.useState(() => modelIdsToText(provider?.models))
+			const [busy, setBusy] = React.useState(false)
+			const [error, setError] = React.useState(null)
+			if (provider === undefined) return null
+			const submit = async () => {
+				if (busy) return
+				setBusy(true)
+				setError(null)
+				const result = await operations.updateProviderModels({
+					providerIndex: request.providerIndex,
+					provider,
+					models: manualModelsFromText(text),
+				})
+				setBusy(false)
+				if (result.kind === 'ok') {
+					onSaved(copy(t(result.routeActive === true ? 'modelsSaved' : 'modelsSavedInactive'), { provider: provider.name }))
+					return
+				}
+				if (result.kind === 'conflict') {
+					setError(t('conflict'))
+					await controller.load()
+					return
+				}
+				setError(result.key === undefined ? result.message ?? '' : t(result.key))
+			}
+			return h(Modal, {
+				t,
+				title: copy(t('editModelsTitle'), { provider: provider.name }),
+				description: t('editModelsDescription'),
+				onClose,
+				busy,
+				footer: h(DialogActions, {
+					t,
+					busy,
+					confirmLabel: 'saveModels',
+					onCancel: onClose,
+					onConfirm: () => { void submit() },
+				}),
+			},
+				h(Field, { key: 'models', id: 'provider-models-editor', label: t('manualModels'), hint: t('manualModelsHint') },
+					h('textarea', {
+						id: 'provider-models-editor',
+						className: 'pa-input',
+						rows: 5,
+						value: text,
+						disabled: busy,
+						spellCheck: false,
+						placeholder: t('manualModelsPlaceholder'),
+						'data-edit-models': 'true',
+						onChange: (event) => setText(event.target.value),
+					})),
+				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
 		}
 
 		/** Add a provider: catalog preset or hand-declared endpoint. */
 		function AddProviderDialog({ t, state, operations, controller, onClose, onSaved }) {
 			const fieldId = React.useId()
 			const [mode, setMode] = React.useState('catalog')
+			const [providerPresets, setProviderPresets] = React.useState(() => PRESETS.map((candidate) => ({ ...candidate, kind: 'model' })))
+			React.useEffect(() => {
+				let live = true
+				fetch('/api/provider-agents-catalog', { credentials: 'same-origin' }).then((response) => response.json()).then((body) => {
+					const entries = Array.isArray(body?.providers) ? body.providers.filter((item) => item && typeof item.id === 'string' && (item.kind === 'model' || item.kind === 'agent')) : []
+					if (live && entries.length > 0) setProviderPresets(entries)
+				}).catch(() => {})
+				return () => { live = false }
+			}, [])
 			const [busy, setBusy] = React.useState(false)
 			const [error, setError] = React.useState(null)
 			// Catalog mode draft.
-			const [search, setSearch] = React.useState('')
 			const [presetId, setPresetId] = React.useState(undefined)
 			const [name, setName] = React.useState('')
 			const [label, setLabel] = React.useState(t('primaryAccountLabel'))
@@ -3193,30 +3785,43 @@ function usageSlice(data, providerId, account) {
 			const [customLabel, setCustomLabel] = React.useState(t('primaryAccountLabel'))
 			const [customRef, setCustomRef] = React.useState('')
 			const [models, setModels] = React.useState([])
+			const [customManualModels, setCustomManualModels] = React.useState('')
 			// OAuth preset (Grok Build): the sign-in runs inside the dialog.
 			const [oauthStatus, setOauthStatus] = React.useState('idle')
 			const [oauthDevice, setOauthDevice] = React.useState(null)
 			const [oauthEmail, setOauthEmail] = React.useState(undefined)
 			const [oauthError, setOauthError] = React.useState(null)
+			const [oauthCode, setOauthCode] = React.useState('')
 			// A declared preset carries its own endpoint, so the catalog form has to
 			// discover its models before the provider can be created.
 			const [declaredModels, setDeclaredModels] = React.useState([])
 			const [declaredBusy, setDeclaredBusy] = React.useState(false)
 			const [declaredError, setDeclaredError] = React.useState(null)
+			const [declaredBaseURL, setDeclaredBaseURL] = React.useState('')
+			const [declaredManualModels, setDeclaredManualModels] = React.useState('')
 			const oauthPollRef = React.useRef(null)
 			React.useEffect(() => () => {
 				if (oauthPollRef.current !== null) clearInterval(oauthPollRef.current)
 			}, [])
 			const [discovering, setDiscovering] = React.useState(false)
-			const preset = PRESETS.find((candidate) => candidate.id === presetId)
-			const query = search.trim().toLowerCase()
-			const matchingPresets = query.length === 0 ? PRESETS : PRESETS.filter((candidate) => `${candidate.id} ${candidate.name} ${candidate.env}`.toLowerCase().includes(query))
-			const visible = [...matchingPresets].sort(compareProviderNames)
+			const preset = providerPresets.find((candidate) => candidate.id === presetId)
+			const effectiveDeclaredModels = mergeModelLists(declaredModels, manualModelsFromText(declaredManualModels))
+			const effectiveCustomModels = mergeModelLists(models, manualModelsFromText(customManualModels))
 			const choose = (candidate) => {
 				setPresetId(candidate.id)
 				setName(candidate.name)
 				setRef(refFromRoute(candidate.id))
 				setError(null)
+				setOauthStatus('idle')
+				setOauthDevice(null)
+				setOauthCode('')
+				setOauthEmail(undefined)
+				setOauthError(null)
+				setDeclaredBaseURL(asString(candidate.baseURL) ?? '')
+				setDeclaredManualModels(modelIdsToText(candidate.models))
+				setDeclaredModels([])
+				setDeclaredBusy(false)
+				setDeclaredError(null)
 			}
 			const discover = async () => {
 				if (discovering) return
@@ -3240,14 +3845,15 @@ function usageSlice(data, providerId, account) {
 				const result = await operations.discover({ baseURL: endpoint, api: protocol, apiKey: customKey.trim() })
 				setDiscovering(false)
 				if (result.kind !== 'found') {
-					setError(result.message ?? t('testFailedLoad'))
+					setError(copy(t('probeFailedOptional'), { error: result.message ?? t('testFailedLoad') }))
 					return
 				}
 				const found = result.models.map(discoveredModel).filter((model) => model !== undefined)
 				if (found.length === 0) {
-					setError(t('discoverEmpty'))
+					setError(t('discoverEmptyOptional'))
 					return
 				}
+				setCustomManualModels(modelIdsToText(found))
 				setModels(found)
 			}
 			/**
@@ -3261,18 +3867,31 @@ function usageSlice(data, providerId, account) {
 			const effectiveCustomRef = customRef.trim().length > 0 ? customRef.trim() : refFromRoute(customId.trim())
 			/** Device sign-in used by the OAuth preset. */
 			const startOauth = async () => {
-				if (oauthStatus === 'starting' || oauthStatus === 'waiting') return
+				if (oauthStatus === 'starting' || oauthStatus === 'waiting' || oauthStatus === 'exchanging') return
 				const isChatGpt = preset?.id === CHATGPT_PROVIDER
-				const oauthUrl = isChatGpt ? CHATGPT_URL : GROK_URL
-				const loginFailedKey = isChatGpt ? 'chatgptLoginFailed' : 'grokLoginFailed'
+				const isGemini = preset?.id === GEMINI_PROVIDER
+				const oauthUrl = isGemini ? GEMINI_URL : isChatGpt ? CHATGPT_URL : GROK_URL
+				const loginFailedKey = isGemini ? 'geminiLoginFailed' : isChatGpt ? 'chatgptLoginFailed' : 'grokLoginFailed'
 				setOauthStatus('starting')
 				setOauthError(null)
+				setOauthCode('')
 				try {
 					const response = await fetch(oauthUrl + '/start', { method: 'POST', credentials: 'same-origin' })
 					const body = await response.json()
 					if (body?.ok !== true) {
 						setOauthStatus('failed')
 						setOauthError(body?.error ?? t(loginFailedKey))
+						return
+					}
+					if (isGemini) {
+						const login = body.login
+						if (login === null || typeof login !== 'object' || typeof login.authUrl !== 'string' || typeof login.flowId !== 'string') {
+							setOauthStatus('failed')
+							setOauthError(t(loginFailedKey))
+							return
+						}
+						setOauthDevice(login)
+						setOauthStatus('waiting')
 						return
 					}
 					const device = body.device
@@ -3345,9 +3964,57 @@ function usageSlice(data, providerId, account) {
 					setOauthError(messageOf(error))
 				}
 			}
+			const completeOauth = async () => {
+				if (preset?.id !== GEMINI_PROVIDER || oauthDevice === null || oauthCode.trim().length === 0 || oauthStatus === 'exchanging' || busy) return
+				setOauthStatus('exchanging')
+				setOauthError(null)
+				try {
+					const response = await fetch(GEMINI_URL + '/complete', {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ flowId: oauthDevice.flowId, code: oauthCode.trim() }),
+					})
+					const result = await response.json()
+					if (!result?.ok || !response.ok) {
+						setOauthStatus('waiting')
+						setOauthError(result?.error ?? t('geminiLoginFailed'))
+						return
+					}
+					const verified = geminiIdentityLabel(result.tokens?.email, result.tokens?.userId)
+					const email = typeof result.tokens?.email === 'string' && result.tokens.email.length > 0 ? result.tokens.email : undefined
+					setOauthEmail(verified)
+					if (email !== undefined) setLabel(email)
+					setOauthCode('')
+					setOauthStatus('ok')
+					setOauthDevice(null)
+					try {
+						const added = await operations.ensureGeminiProvider({
+							index: state.providers?.length ?? 0,
+							label: email ?? verified ?? t('geminiAccount'),
+						})
+						if (added.kind === 'ok') onSaved(copy(t('providerAdded'), { provider: 'Gemini' }))
+						else setOauthError(added.key === undefined ? (added.message ?? '') : t(added.key))
+					} catch (caught) {
+						setOauthError(messageOf(caught))
+					}
+				} catch (caught) {
+					setOauthStatus('waiting')
+					setOauthError(messageOf(caught))
+				}
+			}
 			/** Discover models for a declared preset, from the catalog form. */
 			const discoverDeclared = async () => {
 				if (preset === undefined || preset.baseURL === undefined || declaredBusy) return
+				const endpoint = declaredBaseURL.trim()
+				if (endpoint.length === 0) {
+					setDeclaredError(t('customNeedsBaseUrl'))
+					return
+				}
+				if (!isHttpUrl(endpoint)) {
+					setDeclaredError(t('customBaseUrlInvalid'))
+					return
+				}
 				const failure = apiKeyFailure(key.trim())
 				if (failure !== undefined) {
 					setDeclaredError(t(failure))
@@ -3356,17 +4023,18 @@ function usageSlice(data, providerId, account) {
 				setDeclaredBusy(true)
 				setDeclaredError(null)
 				setDeclaredModels([])
-				const result = await operations.discover({ baseURL: preset.baseURL, api: preset.api, apiKey: key.trim() })
+				const result = await operations.discover({ baseURL: endpoint, api: preset.api, apiKey: key.trim() })
 				setDeclaredBusy(false)
 				if (result.kind !== 'found') {
-					setDeclaredError(result.message ?? t('testFailedLoad'))
+					setDeclaredError(copy(t('probeFailedOptional'), { error: result.message ?? t('testFailedLoad') }))
 					return
 				}
 				const found = result.models.map(discoveredModel).filter((model) => model !== undefined)
 				if (found.length === 0) {
-					setDeclaredError(t('discoverEmpty'))
+					setDeclaredError(t('discoverEmptyOptional'))
 					return
 				}
+				setDeclaredManualModels(modelIdsToText(found))
 				setDeclaredModels(found)
 			}
 			const submit = async () => {
@@ -3378,30 +4046,30 @@ function usageSlice(data, providerId, account) {
 						? { kind: 'invalid', key: 'presetRequired' }
 						: preset.oauth === true
 							? (oauthStatus !== 'ok'
-								? { kind: 'invalid', key: preset.id === CHATGPT_PROVIDER ? 'chatgptLoginRequired' : 'grokLoginRequired' }
+								? { kind: 'invalid', key: preset.id === CHATGPT_PROVIDER ? 'chatgptLoginRequired' : preset.id === GEMINI_PROVIDER ? 'geminiLoginRequired' : 'grokLoginRequired' }
 								: preset.id === CHATGPT_PROVIDER
 									? await operations.ensureChatGptProvider({ index: state.providers.length, label: label.trim().length > 0 ? label.trim() : oauthEmail ?? t('chatgptAccount') })
+									: preset.id === GEMINI_PROVIDER
+										? await operations.ensureGeminiProvider({ index: state.providers.length, label: label.trim().length > 0 ? label.trim() : oauthEmail ?? t('geminiAccount') })
 									: await operations.ensureGrokProvider({ index: state.providers.length, label: label.trim().length > 0 ? label.trim() : oauthEmail ?? t('grokAccount') }))
 							: preset.baseURL !== undefined
-								? (declaredModels.length === 0
-									? { kind: 'invalid', key: 'declaredNeedsModels' }
-									: await operations.addCustomProvider({
-										id: preset.id,
-										name,
-										api: preset.api,
-										baseURL: preset.baseURL,
-										models: declaredModels,
-										label,
-										key,
-										ref: ref.trim(),
-									}))
+								? await operations.addCustomProvider({
+									id: preset.id,
+									name,
+									api: preset.api,
+									baseURL: declaredBaseURL.trim(),
+									models: effectiveDeclaredModels,
+									label,
+									key,
+									ref: ref.trim(),
+								})
 								: await operations.addCatalogProvider({ preset, name, label, key, ref: ref.trim() }))
 					: await operations.addCustomProvider({
 						id: customId,
 						name: customName,
 						api: protocol,
 						baseURL: baseUrl,
-						models,
+						models: effectiveCustomModels,
 						label: customLabel,
 						key: customKey,
 						ref: effectiveCustomRef,
@@ -3409,7 +4077,7 @@ function usageSlice(data, providerId, account) {
 				setBusy(false)
 				if (result.kind === 'ok') {
 					const added = mode === 'catalog' ? name.trim() : customName.trim()
-					onSaved(copy(t('providerAdded'), { provider: added }))
+					onSaved(copy(t(result.needsModels === true ? 'providerSavedInactive' : 'providerAdded'), { provider: added }))
 					return
 				}
 				if (result.kind === 'conflict') {
@@ -3419,211 +4087,296 @@ function usageSlice(data, providerId, account) {
 				}
 				setError(result.key === undefined ? result.message ?? '' : t(result.key))
 			}
-			const catalogBody = [
-				h('div', { key: 'search', className: 'pa-field' },
-					h('label', { className: 'pa-label', htmlFor: `${fieldId}-search` }, t('presetSearch')),
-					h('input', {
-						id: `${fieldId}-search`,
-						className: 'pa-input',
-						type: 'search',
-						value: search,
-						disabled: busy,
-						placeholder: t('presetSearch'),
-						'data-autofocus': presetId === undefined ? '' : undefined,
-						onChange: (event) => setSearch(event.target.value),
-					})),
-				h('p', { key: 'hint', className: 'pa-hint' }, t('chooseProviderHint')),
-				preset?.hintKey === undefined ? null : h('p', { key: 'presetHint', className: 'pa-hint' }, t(preset.hintKey)),
-				preset?.baseURL === undefined ? null : h('div', { key: 'declared', className: 'pa-field' },
-					h('p', { className: 'pa-hint' }, copy(t('declaredEndpoint'), { url: preset.baseURL })),
-					h('div', { className: 'pa-rowActions' },
-						h('button', {
-							type: 'button',
-							className: 'pa-btnSecondary pa-btnSmall',
-							disabled: busy || declaredBusy,
-							onClick: () => { void discoverDeclared() },
-						}, t(declaredBusy ? 'discovering' : 'discover')),
-						declaredModels.length === 0 ? null : h('span', { className: 'pa-chip' }, copy(t('discoverFound'), { count: declaredModels.length }))),
-					declaredError === null ? null : h('p', { className: 'pa-hint pa-error', role: 'alert' }, declaredError)),
-				visible.length === 0
-					? h('p', { key: 'empty', className: 'pa-hint' }, t('presetEmpty'))
-					: h('ul', { key: 'list', className: 'pa-candidateList', role: 'list' },
-						visible.map((candidate) => h(PresetCandidate, {
-							key: candidate.id,
-							preset: candidate,
-							active: candidate.id === presetId,
-							disabled: busy,
-							onSelect: () => choose(candidate),
-						}))),
-							// Vendors outside the pi-ai catalog still deserve a first-class entry
-							// point: picking one switches to the custom form, pre-filled.
-				h(Field, { key: 'name', id: `${fieldId}-name`, label: t('providerName') },
-					h('input', {
-						id: `${fieldId}-name`,
-						className: 'pa-input',
-						type: 'text',
-						value: name,
-						disabled: busy,
-						placeholder: t('providerNamePlaceholder'),
-						onChange: (event) => setName(event.target.value),
-					})),
-				h(Field, { key: 'label', id: `${fieldId}-label`, label: t('accountLabel') },
-					h('input', {
-						id: `${fieldId}-label`,
-						className: 'pa-input',
-						type: 'text',
-						value: label,
-						disabled: busy,
-						placeholder: t('accountLabelPlaceholder'),
-						onChange: (event) => setLabel(event.target.value),
-					})),
-				preset?.oauth === true
-					? h('div', { key: 'oauth', className: 'pa-field' },
-						h('p', { className: 'pa-hint' }, t(preset.id === CHATGPT_PROVIDER ? 'chatgptOauthExplain' : 'grokOauthExplain')),
-						h('div', { className: 'pa-rowActions' },
-							h('button', {
-								type: 'button',
-								className: 'pa-btnPrimary pa-btnSmall',
-								disabled: busy || oauthStatus === 'waiting' || oauthStatus === 'starting',
-								onClick: () => { void startOauth() },
-							}, t(oauthStatus === 'ok' ? 'grokRelogin' : oauthStatus === 'waiting' ? 'grokWaitingShort' : 'grokLogin'))),
-						oauthDevice === null ? null : h('div', { className: 'pa-grokCode' },
-							h('span', { className: 'pa-grokCodeValue' }, oauthDevice.userCode),
-							h('a', {
-								className: 'pa-btnLink',
-								href: oauthDevice.verificationUriComplete ?? oauthDevice.verificationUri,
-								target: '_blank',
-								rel: 'noreferrer',
-							}, t('grokOpenLink'))),
-						oauthStatus === 'ok'
-							? h('p', { className: 'pa-hint pa-testOk' }, copy(t(preset.id === CHATGPT_PROVIDER ? 'chatgptSignedIn' : 'grokSignedIn'), { account: oauthEmail ?? t(preset.id === CHATGPT_PROVIDER ? 'chatgptAccount' : 'grokAccount') }))
-							: null,
-						oauthError === null ? null : h('p', { className: 'pa-hint pa-error', role: 'alert' }, oauthError))
-					: null,
-				preset?.oauth === true ? null : h(Field, { key: 'key', id: `${fieldId}-key`, label: t('accountKey'), hint: preset === undefined ? undefined : copy(t('presetEnvHint'), { env: preset.env }) },
-					h(KeyInput, { id: `${fieldId}-key`, value: key, onChange: setKey, disabled: busy, t })),
-				preset?.oauth === true ? null : h(Field, { key: 'ref', id: `${fieldId}-ref`, label: t('accountRef'), hint: t('accountRefHint') },
-					h('input', {
-						id: `${fieldId}-ref`,
-						className: 'pa-input',
-						type: 'text',
-						value: ref,
-						disabled: busy,
-						spellCheck: false,
-						autoCapitalize: 'off',
-						onChange: (event) => setRef(event.target.value),
-					})),
+			const panelRef = React.useRef(null)
+			React.useEffect(() => {
+				const root = panelRef.current
+				if (root === null) return
+				if (typeof root.scrollIntoView === 'function') root.scrollIntoView({ block: 'nearest' })
+				if (typeof root.focus === 'function') root.focus({ preventScroll: true })
+			}, [])
+			const visible = [...providerPresets].sort(compareProviderNames)
+			const providerGroups = [
+				{ kind: 'model', label: t('modeCatalog') },
+				{ kind: 'agent', label: t('providerGroupAgents') },
 			]
-			const customBody = [
-				h(Field, { key: 'id', id: `${fieldId}-cid`, label: t('customId'), hint: t('customIdHint') },
+			const providerField = h(Field, { key: 'provider', id: `${fieldId}-preset`, label: t('providerField') },
+				h('select', {
+					id: `${fieldId}-preset`,
+					className: 'pa-input',
+					value: presetId ?? '',
+					disabled: busy,
+					'data-provider-preset': 'true',
+					'data-autofocus': '',
+					onChange: (event) => {
+						const next = providerPresets.find((candidate) => candidate.id === event.target.value)
+						if (next !== undefined) choose(next)
+					},
+				},
+				h('option', { value: '' }, t('providerSelectPlaceholder')),
+				providerGroups.map(({ kind, label }) => {
+					const group = visible.filter((candidate) => candidate.kind === kind)
+					return group.length === 0 ? null : h('optgroup', { key: kind, label },
+						group.map((candidate) => h('option', { key: candidate.id, value: candidate.id }, candidate.name)))
+				})))
+			const presetHint = preset?.hintKey === undefined ? null : h('p', { key: 'presetHint', className: 'pah-sectionSub' }, t(preset.hintKey))
+			const nameField = (key, id, value, onChange) => h(Field, { key, id, label: t('providerName') },
+				h('input', {
+					id,
+					className: 'pa-input',
+					type: 'text',
+					value,
+					disabled: busy,
+					placeholder: t('providerNamePlaceholder'),
+					onChange: (event) => onChange(event.target.value),
+				}))
+			const labelField = (key, id, value, onChange) => h(Field, { key, id, label: t('accountLabel') },
+				h('input', {
+					id,
+					className: 'pa-input',
+					type: 'text',
+					value,
+					disabled: busy,
+					placeholder: t('accountLabelPlaceholder'),
+					onChange: (event) => onChange(event.target.value),
+				}))
+			const modelCount = (count, key) => count === 0 ? null : h('span', { key, className: 'pa-chip' }, copy(t('modelsReady'), { count }))
+			const declaredEndpoint = preset?.baseURL === undefined ? null : h(Field, { key: 'declared-endpoint', id: `${fieldId}-declared-url`, label: t('baseUrl'), hint: t('declaredEndpointHint') },
 					h('input', {
-						id: `${fieldId}-cid`,
-						className: 'pa-input',
-						type: 'text',
-						value: customId,
-						disabled: busy,
-						spellCheck: false,
-						autoCapitalize: 'off',
-						placeholder: t('customIdPlaceholder'),
-						'data-autofocus': '',
-						onChange: (event) => setCustomId(event.target.value),
-					})),
-				h(Field, { key: 'name', id: `${fieldId}-cname`, label: t('providerName') },
-					h('input', {
-						id: `${fieldId}-cname`,
-						className: 'pa-input',
-						type: 'text',
-						value: customName,
-						disabled: busy,
-						placeholder: t('providerNamePlaceholder'),
-						onChange: (event) => setCustomName(event.target.value),
-					})),
-				h(Field, { key: 'api', id: `${fieldId}-api`, label: t('customApi') },
-					h('select', {
-						id: `${fieldId}-api`,
-						className: 'pa-input',
-						value: protocol,
-						disabled: busy,
-						onChange: (event) => setProtocol(event.target.value),
-					}, PROTOCOLS.map((option) => h('option', { key: option.value, value: option.value }, t(option.key))))),
-				h(Field, { key: 'url', id: `${fieldId}-url`, label: t('baseUrl') },
-					h('input', {
-						id: `${fieldId}-url`,
+						id: `${fieldId}-declared-url`,
 						className: 'pa-input',
 						type: 'url',
-						value: baseUrl,
+						value: declaredBaseURL,
 						disabled: busy,
-						placeholder: t('baseUrlPlaceholder'),
 						spellCheck: false,
-						onChange: (event) => setBaseUrl(event.target.value),
-					})),
+						'data-declared-endpoint': 'true',
+						onChange: (event) => setDeclaredBaseURL(event.target.value),
+					}))
+			const declaredModelsSection = preset?.baseURL === undefined ? null : h('div', { key: 'declared-models', className: 'pah-modelsBlock' },
+					h('div', { className: 'pah-sectionHead' },
+						h('div', { className: 'pah-modelsHeading' },
+							h('h3', { className: 'pah-sectionTitle' }, t('modelsSectionTitle')),
+							modelCount(effectiveDeclaredModels.length, 'declared-count')),
+						h('button', {
+							type: 'button',
+							className: 'pah-outlineButton',
+							disabled: busy || declaredBusy,
+							onClick: () => { void discoverDeclared() },
+						}, t(declaredBusy ? 'discovering' : 'discover'))),
+					declaredError === null ? null : h('p', { className: 'pah-error', role: 'alert' }, declaredError),
+					h(Field, { key: 'manual', id: `${fieldId}-declared-models`, label: t('manualModels'), hint: t('manualModelsHint') },
+						h('textarea', {
+							id: `${fieldId}-declared-models`,
+							className: 'pa-input',
+							rows: 3,
+							value: declaredManualModels,
+							disabled: busy,
+							spellCheck: false,
+							placeholder: t('manualModelsPlaceholder'),
+							'data-declared-models': 'true',
+							onChange: (event) => setDeclaredManualModels(event.target.value),
+						})))
+			const catalogAdvanced = h('details', { key: 'advanced', className: 'pah-details' },
+				h('summary', null, t('advanced')),
+				h('div', { className: 'pah-grid' },
+					nameField('name', `${fieldId}-name`, name, setName),
+					labelField('label', `${fieldId}-label`, label, setLabel),
+					preset?.oauth === true ? null : h(Field, { key: 'ref', id: `${fieldId}-ref`, label: t('accountRef'), hint: t('accountRefHint') },
+						h('input', {
+							id: `${fieldId}-ref`,
+							className: 'pa-input',
+							type: 'text',
+							value: ref,
+							disabled: busy,
+							spellCheck: false,
+							autoCapitalize: 'off',
+							onChange: (event) => setRef(event.target.value),
+						}))))
+			const oauthSection = preset?.oauth !== true ? null : h('div', { key: 'oauth', className: 'pah-oauthBox' },
+				h('p', { className: 'pa-hint' }, t(preset.id === GEMINI_PROVIDER ? 'geminiOauthExplain' : preset.id === CHATGPT_PROVIDER ? 'chatgptOauthExplain' : 'grokOauthExplain')),
+				h('div', { className: 'pah-inlineActions' },
+					h('button', {
+						type: 'button',
+						className: 'pa-btnPrimary',
+						disabled: busy || oauthStatus === 'waiting' || oauthStatus === 'starting' || oauthStatus === 'exchanging',
+						onClick: () => { void startOauth() },
+					}, t(oauthStatus === 'ok' ? 'grokRelogin' : oauthStatus === 'waiting' ? 'grokWaitingShort' : 'grokLogin'))),
+				oauthDevice === null ? null : preset.id === GEMINI_PROVIDER ? h('div', { className: 'pah-fieldsStack' },
+					h('p', { className: 'pa-hint' }, t('geminiWaiting')),
+					h('a', { className: 'pa-btnLink', href: oauthDevice.authUrl, target: '_blank', rel: 'noreferrer' }, t('geminiOpenLink')),
+					Field({ id: `${fieldId}-gcode`, label: t('geminiCodeLabel') },
+						h('input', {
+							id: `${fieldId}-gcode`,
+							className: 'pa-input',
+							type: 'text',
+							value: oauthCode,
+							disabled: oauthStatus === 'exchanging',
+							spellCheck: false,
+							autoCapitalize: 'off',
+							autoComplete: 'off',
+							placeholder: t('geminiCodePlaceholder'),
+							onChange: (event) => setOauthCode(event.target.value),
+						})),
+					h('div', { className: 'pah-inlineActions' },
+						h('button', {
+							type: 'button',
+							className: 'pa-btnPrimary',
+							disabled: busy || oauthStatus === 'exchanging' || oauthCode.trim().length === 0,
+							onClick: () => { void completeOauth() },
+						}, t(oauthStatus === 'exchanging' ? 'geminiCompleting' : 'geminiComplete')))) : h('div', { className: 'pa-grokCode' },
+					h('span', { className: 'pa-grokCodeValue' }, oauthDevice.userCode),
+					h('a', {
+						className: 'pa-btnLink',
+						href: oauthDevice.verificationUriComplete ?? oauthDevice.verificationUri,
+						target: '_blank',
+						rel: 'noreferrer',
+					}, t('grokOpenLink'))),
+				oauthStatus === 'ok'
+					? h('p', { className: 'pa-hint pa-testOk' }, copy(t(preset.id === GEMINI_PROVIDER ? 'geminiSignedIn' : preset.id === CHATGPT_PROVIDER ? 'chatgptSignedIn' : 'grokSignedIn'), { account: oauthEmail ?? t(preset.id === GEMINI_PROVIDER ? 'geminiAccount' : preset.id === CHATGPT_PROVIDER ? 'chatgptAccount' : 'grokAccount') }))
+					: null,
+				oauthError === null ? null : h('p', { className: 'pa-hint pa-error', role: 'alert' }, oauthError))
+			const catalogPanel = h('div', { key: 'panel', id: `${fieldId}-panel`, role: 'tabpanel', className: 'pah-addPanel', 'data-add-mode': 'catalog' },
+				providerField,
+				presetHint,
+				preset?.kind === 'agent'
+					? (preset.id === 'grok-build'
+						? h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-oauthBox' }, h(AgentProvidersCard, { t, embedded: true }))
+						: h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-oauthBox' },
+							h('div', { className: 'ps-identity' }, h('span', { className: 'ps-name' }, 'Google AI Plan'), h('span', { className: 'ps-tag' }, '智能体'), h('span', { className: 'ps-tag ps-ok' }, 'agy ACP')),
+							h('span', { className: 'ps-count' }, '在「模型提供商与账号」的智能体列表里点击「管理账号」登录')))
+					: h(React.Fragment, null,
+						oauthSection,
+						declaredEndpoint,
+						preset?.oauth === true ? null : h(Field, { key: 'key', id: `${fieldId}-key`, label: t('accountKey'), hint: preset === undefined ? undefined : copy(t('presetEnvHint'), { env: preset.env }) },
+							h(KeyInput, { id: `${fieldId}-key`, value: key, onChange: setKey, disabled: busy, t, placeholder: t('accountKeyPlaceholder') })),
+						declaredModelsSection,
+						preset === undefined || preset.oauth === true || preset.baseURL !== undefined ? null : h('div', { key: 'catalog-models', className: 'pah-modelsBlock' },
+							h('h3', { className: 'pah-sectionTitle' }, t('modelsSectionTitle')),
+							h('p', { className: 'pah-sectionSub' }, t('chooseProviderHint'))),
+						catalogAdvanced))
+			const customAdvanced = h('details', { key: 'advanced', className: 'pah-details' },
+				h('summary', null, t('advanced')),
+				h('div', { className: 'pah-grid' },
+					labelField('clabel', `${fieldId}-clabel`, customLabel, setCustomLabel),
+					h(Field, { key: 'cref', id: `${fieldId}-cref`, label: t('accountRef'), hint: t('accountRefHint') },
+						h('input', {
+							id: `${fieldId}-cref`,
+							className: 'pa-input',
+							type: 'text',
+							value: customRef.length === 0 ? refFromRoute(customId.trim()) : customRef,
+							disabled: busy,
+							spellCheck: false,
+							autoCapitalize: 'off',
+							onChange: (event) => setCustomRef(event.target.value),
+						}))))
+			const customPanel = h('div', { key: 'panel', id: `${fieldId}-panel`, role: 'tabpanel', className: 'pah-addPanel', 'data-add-mode': 'custom' },
+				h('div', { key: 'identity', className: 'pah-grid' },
+					h(Field, { key: 'id', id: `${fieldId}-cid`, label: t('customId'), hint: t('customIdHint') },
+						h('input', {
+							id: `${fieldId}-cid`,
+							className: 'pa-input',
+							type: 'text',
+							value: customId,
+							disabled: busy,
+							spellCheck: false,
+							autoCapitalize: 'off',
+							placeholder: t('customIdPlaceholder'),
+							'data-autofocus': '',
+							onChange: (event) => setCustomId(event.target.value),
+						})),
+					nameField('name', `${fieldId}-cname`, customName, setCustomName)),
+				h('div', { key: 'endpoint', className: 'pah-grid' },
+					h(Field, { key: 'api', id: `${fieldId}-api`, label: t('customApi') },
+						h('select', {
+							id: `${fieldId}-api`,
+							className: 'pa-input',
+							value: protocol,
+							disabled: busy,
+							onChange: (event) => setProtocol(event.target.value),
+						}, PROTOCOLS.map((option) => h('option', { key: option.value, value: option.value }, t(option.key))))),
+					h(Field, { key: 'url', id: `${fieldId}-url`, label: t('baseUrl') },
+						h('input', {
+							id: `${fieldId}-url`,
+							className: 'pa-input',
+							type: 'url',
+							value: baseUrl,
+							disabled: busy,
+							placeholder: t('baseUrlPlaceholder'),
+							spellCheck: false,
+							onChange: (event) => setBaseUrl(event.target.value),
+						}))),
 				h(Field, { key: 'ckey', id: `${fieldId}-ckey`, label: t('accountKey') },
-					h(KeyInput, { id: `${fieldId}-ckey`, value: customKey, onChange: setCustomKey, disabled: busy, t })),
-				h('div', { key: 'discover', className: 'pa-cardActions' },
-					h('button', { type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled: busy || discovering, onClick: discover }, t(discovering ? 'discovering' : 'discover'))),
-				models.length === 0 ? null : h('div', { key: 'models', className: 'pa-field' },
-					h('span', { className: 'pa-label' }, copy(t('modelsFound'), { count: models.length })),
-					h('ul', { className: 'pa-modelList' },
-						models.map((model) => h('li', { key: model.id, className: 'pa-modelRow' },
-							h(HintTooltip, { label: model.id }, h('span', { className: 'pa-modelId' }, model.name === model.id ? model.id : `${model.name} · ${model.id}`)),
-							h('span', { className: 'pa-modelMeta' }, `${model.contextWindow} / ${model.maxTokens}`))))),
-				h(Field, { key: 'clabel', id: `${fieldId}-clabel`, label: t('accountLabel') },
-					h('input', {
-						id: `${fieldId}-clabel`,
-						className: 'pa-input',
-						type: 'text',
-						value: customLabel,
-						disabled: busy,
-						placeholder: t('accountLabelPlaceholder'),
-						onChange: (event) => setCustomLabel(event.target.value),
-					})),
-				h(Field, { key: 'cref', id: `${fieldId}-cref`, label: t('accountRef'), hint: t('accountRefHint') },
-					h('input', {
-						id: `${fieldId}-cref`,
-						className: 'pa-input',
-						type: 'text',
-						value: customRef.length === 0 ? refFromRoute(customId.trim()) : customRef,
-						disabled: busy,
-						spellCheck: false,
-						autoCapitalize: 'off',
-						onChange: (event) => setCustomRef(event.target.value),
-					})),
-			]
-			return h(Modal, {
-				t,
-				title: t('addProviderTitle'),
-				onClose,
-				busy,
-				footer: h(DialogActions, {
-					t,
-					busy,
-					confirmLabel: 'createProvider',
-					busyLabel: 'creating',
-					onCancel: onClose,
-					onConfirm: submit,
-				}),
+					h(KeyInput, { id: `${fieldId}-ckey`, value: customKey, onChange: setCustomKey, disabled: busy, t, placeholder: t('accountKeyPlaceholder') })),
+				h('div', { key: 'models', className: 'pah-modelsBlock' },
+					h('div', { className: 'pah-sectionHead' },
+						h('div', { className: 'pah-modelsHeading' },
+							h('h3', { className: 'pah-sectionTitle' }, t('modelsSectionTitle')),
+							modelCount(effectiveCustomModels.length, 'custom-count')),
+						h('button', {
+							type: 'button',
+							className: 'pah-outlineButton',
+							disabled: busy || discovering,
+							onClick: () => { void discover() },
+						}, t(discovering ? 'discovering' : 'discover'))),
+					h(Field, { key: 'manual', id: `${fieldId}-manual-models`, label: t('manualModels'), hint: t('manualModelsHint') },
+						h('textarea', {
+							id: `${fieldId}-manual-models`,
+							className: 'pa-input',
+							rows: 3,
+							value: customManualModels,
+							disabled: busy,
+							spellCheck: false,
+							placeholder: t('manualModelsPlaceholder'),
+							'data-custom-models': 'true',
+							onChange: (event) => setCustomManualModels(event.target.value),
+						}))),
+				customAdvanced)
+			const isAgentAdd = mode === 'catalog' && preset?.kind === 'agent'
+			return h('div', {
+				ref: panelRef,
+				className: 'pah-addCard',
+				'data-add-provider-panel': 'true',
+				role: 'region',
+				'aria-label': t('addProviderTitle'),
+				tabIndex: -1,
+				onKeyDown: (event) => {
+					if (event.key === 'Escape' && !busy) {
+						event.stopPropagation()
+						onClose()
+					}
+				},
 			},
-				h('div', { className: 'pa-tabs', role: 'tablist', 'aria-label': t('addProvider') },
-					h('button', {
-						type: 'button',
-						role: 'tab',
-						className: 'pa-tab',
-						'data-active': mode === 'catalog' ? 'true' : undefined,
-						'aria-selected': mode === 'catalog',
-						disabled: busy,
-						onClick: () => { setMode('catalog'); setError(null) },
-					}, t('modeCatalog')),
-					h('button', {
-						type: 'button',
-						role: 'tab',
-						className: 'pa-tab',
-						'data-active': mode === 'custom' ? 'true' : undefined,
-						'aria-selected': mode === 'custom',
-						disabled: busy,
-						onClick: () => { setMode('custom'); setError(null) },
-					}, t('modeCustom'))),
-				mode === 'catalog' ? catalogBody : customBody,
-				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
+				h('div', { className: 'pah-addModes' },
+					h('div', { className: 'pah-seg', role: 'tablist', 'aria-label': t('addProvider') },
+						h('button', {
+							type: 'button',
+							role: 'tab',
+							className: 'pah-segButton',
+							'aria-selected': mode === 'catalog',
+							disabled: busy,
+							onClick: () => { setMode('catalog'); setError(null) },
+						}, t('modeCatalog')),
+						h('button', {
+							type: 'button',
+							role: 'tab',
+							className: 'pah-segButton',
+							'aria-selected': mode === 'custom',
+							disabled: busy,
+							onClick: () => { setMode('custom'); setError(null) },
+						}, t('modeCustom'))),
+					h('p', { className: 'pah-addHint' }, t(mode === 'catalog' ? 'addCatalogHint' : 'addCustomHint'))),
+				[mode === 'catalog' ? catalogPanel : customPanel, error === null ? null : h('p', { key: 'error', className: 'pah-error', role: 'alert' }, error)],
+				h('div', { className: 'pah-editorFooter' },
+					isAgentAdd
+						? h('button', { type: 'button', className: 'pa-btnSecondary', disabled: busy, onClick: onClose }, t('cancel'))
+						: h(DialogActions, {
+							t,
+							busy,
+							confirmLabel: 'createProvider',
+							busyLabel: 'creating',
+							onCancel: onClose,
+							onConfirm: submit,
+							confirmDisabled: state.status !== 'ready' || state.writable !== true,
+						})))
 		}
 		//#endregion
 
@@ -3632,6 +4385,11 @@ function usageSlice(data, providerId, account) {
 		function AccountRow({ t, provider, providerIndex, account, accountIndex, active, configured, disabled, testState, onAction, onTest, onProbe, native, grok, onGrokLogin, onGrokLogout, usage }) {
 			const key = `account:${providerIndex}:${accountIndex}`
 			const chatgptNative = native === true && provider.id === CHATGPT_PROVIDER
+			const geminiNative = native === true && provider.id === GEMINI_PROVIDER
+			const nativeAccountKey = geminiNative ? 'geminiAccount' : chatgptNative ? 'chatgptAccount' : 'grokAccount'
+			const nativeSignedInKey = geminiNative ? 'geminiSignedIn' : chatgptNative ? 'chatgptSignedIn' : 'grokSignedIn'
+			const nativeSignedOutKey = geminiNative ? 'geminiSignedOut' : chatgptNative ? 'chatgptSignedOut' : 'grokSignedOut'
+			const nativeLoginFailedKey = geminiNative ? 'geminiLoginFailed' : chatgptNative ? 'chatgptLoginFailed' : 'grokLoginFailed'
 			const meters = usage?.balance === undefined || (usage.balance.ok !== true && usage.balance.stale !== true) ? [] : usage.balance.meters
 			const totals = usage?.totals
 			const balanceFailure = usage?.balance !== undefined && usage.balance.ok !== true ? usage.balance : undefined
@@ -3652,12 +4410,12 @@ function usageSlice(data, providerId, account) {
 			const grokDetail = native === true
 				? h('span', { className: 'pa-grokDetail' },
 					h('span', { className: cx('pa-grokStatus', grok?.status === 'failed' && 'pa-error') }, grok?.status === 'signedIn'
-						? copy(t(chatgptNative ? 'chatgptSignedIn' : 'grokSignedIn'), { account: grok.email ?? grok.displayLabel ?? t(chatgptNative ? 'chatgptAccount' : 'grokAccount') })
+						? copy(t(nativeSignedInKey), { account: grok.email ?? grok.displayLabel ?? t(nativeAccountKey) })
 						: grok?.status === 'waiting'
 							? t('grokWaiting')
 							: grok?.status === 'failed'
-								? grok.message ?? t(chatgptNative ? 'chatgptLoginFailed' : 'grokLoginFailed')
-								: t(chatgptNative ? 'chatgptSignedOut' : 'grokSignedOut')),
+								? grok.message ?? t(nativeLoginFailedKey)
+								: t(nativeSignedOutKey)),
 					grok?.device === null || grok?.device === undefined ? null : h('span', { className: 'pa-grokCode' },
 						h('span', { className: 'pa-grokCodeValue' }, grok.device.userCode),
 						h('a', {
@@ -3676,7 +4434,7 @@ function usageSlice(data, providerId, account) {
 				? t(configured ? 'accountCardSignedIn' : 'accountCardSignedOut')
 				: t(configured ? 'accountStatusReady' : 'accountStatusMissing')
 			const accountRows = [[t('accountRef'), account.ref]]
-			for (const meter of meters) accountRows.push([t(GAUGE_LABEL_KEYS[meter.id]), meterDetailSegments(t, meter)])
+			for (const meter of meters) accountRows.push([gaugeLabel(t, meter), meterDetailSegments(t, meter)])
 			if (totals !== undefined) {
 				accountRows.push(
 					[t('detailsTokensToday'), formatCount(totals.tokens)],
@@ -3755,7 +4513,7 @@ function usageSlice(data, providerId, account) {
 		function ProviderCard({ t, state, provider, providerIndex, disabled, testState, onAction, onTest, onProbe, onAddAccount, grok, onGrokLogin, onGrokLogout, usageData }) {
 			const route = state.routes[provider.id]
 			// Providers this plugin serves itself have no pi-ai route by design.
-			const native = provider.id === GROK_PROVIDER || provider.id === CHATGPT_PROVIDER
+			const native = isNativeProvider(provider.id)
 			const activeRef = asString(route?.apiKeyEnv)
 			const active = provider.accounts.find((account) => account.ref === activeRef) ?? provider.accounts[0]
 			const activeConfigured = active === undefined ? false : credentialConfigured(state.credentials, active.ref)
@@ -3769,6 +4527,9 @@ function usageSlice(data, providerId, account) {
 				[t('providerCardAccounts'), formatCount(provider.accounts.length)],
 				[t('providerCardActive'), active === undefined ? t('providerStatusNoAccount') : active.label],
 			]
+			const customDraft = !native && provider.catalog === false
+			const customModelCount = Array.isArray(provider.models) ? provider.models.length : 0
+			if (customDraft) providerRows.push([t('providerCardModels'), formatCount(customModelCount)])
 			if (active !== undefined) providerRows.push([t('accountRef'), active.ref])
 			const head = h('div', { className: 'pa-cardHead' },
 					h('span', { className: 'pa-name' }, provider.name),
@@ -3833,17 +4594,37 @@ function usageSlice(data, providerId, account) {
 						h('span', { className: 'pa-switcherHint' }, t('switchHint'))),
 				native
 					? h('div', { className: 'pa-routeRepair' },
-						h('p', { className: 'pa-hint' }, t(native && provider.id === CHATGPT_PROVIDER ? 'chatgptNativeHint' : 'nativeProviderHint')))
+						h('p', { className: 'pa-hint' }, t(native && provider.id === CHATGPT_PROVIDER ? 'chatgptNativeHint' : native && provider.id === GEMINI_PROVIDER ? 'geminiNativeHint' : 'nativeProviderHint')))
 					: route === undefined
 					? h('div', { className: 'pa-routeRepair' },
-						h('p', { className: 'pa-hint' }, t('providerRouteMissing')),
-						provider.accounts.length === 0 || disabled
-							? null
-							: h('button', {
+						h('p', { className: 'pa-hint' }, t(customDraft && customModelCount === 0 ? 'providerNeedsModels' : 'providerRouteMissing')),
+						h('div', { className: 'pa-rowActions' },
+							customDraft ? h('button', {
+								type: 'button',
+								className: 'pa-btnSecondary pa-btnSmall',
+								disabled,
+								'data-edit-provider-models': 'true',
+								onClick: () => onAction({ kind: 'provider-models', providerIndex, provider }),
+							}, t('editModels')) : null,
+							provider.accounts.length === 0 || disabled || (customDraft && customModelCount === 0)
+								? null
+								: h('button', {
 								type: 'button',
 								className: 'pa-btnSecondary pa-btnSmall',
 								onClick: () => onAction({ kind: 'activate', providerIndex, provider, account: provider.accounts[0] }),
-							}, t('createRoute')))
+							}, t('createRoute'))))
+					: customDraft
+					? h('div', { className: 'pa-routeRepair' },
+						customModelCount === 0
+							? h('p', { className: 'pa-hint' }, t('providerNeedsModels'))
+							: h('span', { className: 'pa-hint' }, `${t('providerCardModels')} · ${formatCount(customModelCount)}`),
+						h('button', {
+							type: 'button',
+							className: 'pa-btnSecondary pa-btnSmall',
+							disabled,
+							'data-edit-provider-models': 'true',
+							onClick: () => onAction({ kind: 'provider-models', providerIndex, provider }),
+						}, t('editModels')))
 					: null,
 				provider.accounts.length === 0
 					? h('p', { className: 'pa-hint' }, t('noAccounts'))
@@ -3904,7 +4685,6 @@ function usageSlice(data, providerId, account) {
 						h('button', { type: 'button', className: 'pa-btnSecondary', disabled: disabled || importing, onClick: onImport }, t(importing ? 'importing' : 'importAction')))))
 		}
 
-		/** The failover footer card. */
 		function FailoverCard({ t, state, disabled, busy, onToggle }) {
 			const failover = state.failover ?? { enabled: false, codes: [], maxHops: undefined }
 			return h('div', { className: 'pa-failoverCard' },
@@ -3994,6 +4774,324 @@ function usageSlice(data, providerId, account) {
 			} catch (error) {
 				return { kind: 'failed', message: messageOf(error) }
 			}
+		}
+
+		const googleAccountsUiCache = { at: 0, accounts: [], auth: null }
+		function GoogleAiPlanCard({ t }) {
+			const [load, setLoad] = React.useState(() => googleAccountsUiCache.at > 0
+				? { status: 'ready', accounts: googleAccountsUiCache.accounts, auth: googleAccountsUiCache.auth }
+				: { status: 'loading', accounts: [], auth: null })
+			const [open, setOpen] = React.useState(false)
+			const [busy, setBusy] = React.useState(false)
+			const [notice, setNotice] = React.useState(null)
+			const [alias, setAlias] = React.useState('')
+			const [code, setCode] = React.useState('')
+			const refresh = React.useCallback(async (force = false) => {
+				if (!force && googleAccountsUiCache.at > 0 && Date.now() - googleAccountsUiCache.at < 5000) return
+				try {
+					const r = await fetch('/api/provider-google-accounts', { credentials: 'same-origin' })
+					const b = await r.json(); if (!b.ok) throw new Error(b.error || `HTTP ${r.status}`)
+					const next = { accounts: b.accounts || [], auth: b.auth || null }
+					Object.assign(googleAccountsUiCache, next, { at: Date.now() })
+					setLoad({ status: 'ready', ...next })
+				} catch (e) {
+					if (googleAccountsUiCache.at > 0) setLoad({ status: 'ready', accounts: googleAccountsUiCache.accounts, auth: googleAccountsUiCache.auth })
+					else setLoad({ status: 'unavailable', accounts: [], auth: null })
+					setNotice({ ok: false, text: String(e.message || e) })
+				}
+			}, [])
+			React.useEffect(() => { void refresh() }, [refresh])
+			const act = async (input, okText) => {
+				if (busy) return undefined
+				setBusy(true); setNotice(null)
+				try {
+					const r = await fetch('/api/provider-google-accounts', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })
+					const b = await r.json()
+					if (b.auth) {
+						const accounts = b.accounts || load.accounts
+						Object.assign(googleAccountsUiCache, { at: Date.now(), accounts, auth: b.auth })
+						setLoad({ status: 'ready', accounts, auth: b.auth })
+					} else if (b.accounts) {
+						Object.assign(googleAccountsUiCache, { at: Date.now(), accounts: b.accounts, auth: null })
+						setLoad({ status: 'ready', accounts: b.accounts, auth: null })
+					}
+					if (!b.ok) throw new Error(b.error || `HTTP ${r.status}`)
+					if (okText) setNotice({ ok: true, text: okText })
+					return b
+				}
+				catch (e) { setNotice({ ok: false, text: String(e.message || e) }); return undefined }
+				finally { setBusy(false) }
+			}
+			const accounts = load.accounts
+			const waiting = load.auth?.phase === 'waiting'
+			const row = h('div', { className: 'ps-row', 'data-provider-id': 'google-ai-plan' },
+				h('div', { className: 'ps-identity' }, h('span', { className: 'ps-name' }, 'Google AI Plan'), h('span', { className: 'ps-tag' }, '智能体'), accounts.some(a => a.ready) ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null, load.status === 'ready' ? h('span', { className: 'ps-count' }, `${accounts.length} 个账号`) : null),
+				h('div', { className: 'ps-rowActions' }, h('button', { type: 'button', className: 'ps-textBtn accent', onClick: () => { setNotice(null); setOpen(true); void refresh(true) } }, '管理账号')))
+			const rows = accounts.map(a => h('div', { key: a.id, className: 'ps-accountRow' },
+				h('div', { className: 'ps-accountIdentity' }, h('span', { className: 'ps-accountName' }, a.email || a.label), a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null, a.system ? h('span', { className: 'ps-tag' }, '系统') : null, a.ready ? null : h('span', { className: 'ps-tag' }, '未登录')),
+				h('div', { className: 'ps-rowActions' }, !a.active ? h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy, onClick: () => void act({ action: 'activate', id: a.id }, '已切换账号。') }, '设为当前') : null, !a.system ? h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, onClick: () => void act({ action: 'remove', id: a.id }, '账号已移除。') }, '移除') : null)))
+			const login = waiting
+				? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } }, load.auth.url ? h('a', { href: load.auth.url, target: '_blank', rel: 'noopener noreferrer' }, '打开 Google 授权页') : null, h('div', { style: { display: 'flex', gap: '6px' } }, h('input', { className: 'pa-input', value: code, placeholder: '粘贴授权码', style: { flex: 1, minWidth: 0 }, onChange: e => setCode(e.target.value) }), h('button', { type: 'button', className: 'ps-add', disabled: busy || !code.trim(), onClick: async () => { if (await act({ action: 'login-submit', code: code.trim(), alias: alias.trim() })) { setCode(''); setAlias(''); await refresh() } } }, '提交授权码'), h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, onClick: async () => { await act({ action: 'login-cancel' }); setCode('') } }, '取消')))
+				: h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, h('input', { className: 'pa-input', value: alias, placeholder: '账号备注（可选）', style: { flex: 1, minWidth: 0 }, onChange: e => setAlias(e.target.value) }), h('button', { type: 'button', className: 'ps-add', disabled: busy, onClick: () => void act({ action: 'login-start' }) }, '添加登录账号'))
+			const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, notice ? h('p', { className: notice.ok ? 'pa-hint' : 'pa-error', style: { margin: 0 } }, notice.text) : null, login, h('div', { className: 'ps-accountsDialog' }, rows))
+			return h(React.Fragment, null, row, open ? h(Modal, { t, title: 'Google AI Plan 账号', onClose: () => { if (!busy) setOpen(false) }, busy }, body) : null)
+		}
+
+		function AgentProvidersCard({ t, embedded = false, manage = true }) {
+			const [load, setLoad] = React.useState({ status: 'loading', agents: [] })
+			const [catalogOpen, setCatalogOpen] = React.useState(false)
+			const [testing, setTesting] = React.useState(false)
+			const [result, setResult] = React.useState(null)
+			const [accountBusy, setAccountBusy] = React.useState(false)
+			const [accountMessage, setAccountMessage] = React.useState(null)
+			const [renamingId, setRenamingId] = React.useState(null)
+			const [renameValue, setRenameValue] = React.useState('')
+			const [accountsOpen, setAccountsOpen] = React.useState(false)
+			const [accountFormOpen, setAccountFormOpen] = React.useState(false)
+			const [newAccountLabel, setNewAccountLabel] = React.useState('')
+			const [newAccountId, setNewAccountId] = React.useState('')
+			const [newAccountHome, setNewAccountHome] = React.useState('')
+			const mounted = React.useRef(true)
+			const loginPoll = React.useRef(null)
+			React.useEffect(() => {
+				mounted.current = true
+				return () => { mounted.current = false; if (loginPoll.current !== null) clearTimeout(loginPoll.current) }
+			}, [])
+			const refresh = React.useCallback(async () => {
+				try {
+					const response = await fetch('/api/provider-agents-status', { credentials: 'same-origin' })
+					if (!response.ok) throw new Error(`HTTP ${response.status}`)
+					const body = await response.json()
+					if (body?.ok !== true || !Array.isArray(body.agents)) throw new Error('invalid Agent Provider status response')
+					if (mounted.current) setLoad({ status: 'ready', agents: body.agents, accounts: Array.isArray(body.accounts) ? body.accounts : [] })
+				} catch (error) {
+					if (mounted.current) setLoad({ status: 'unavailable', agents: [], message: messageOf(error) })
+				}
+			}, [])
+			React.useEffect(() => {
+				void refresh()
+				return () => {}
+			}, [refresh])
+			const runTest = async () => {
+				if (testing) return
+				setTesting(true)
+				setResult(null)
+				try {
+					const response = await fetch('/api/provider-agents-test', {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'content-type': 'application/json' },
+						body: '{}',
+					})
+					const body = await response.json()
+					if (body?.ok === true) {
+						setResult({ ok: true, text: copy(t('agentProviderTestOk'), { ms: body.elapsedMs, text: body.output || 'OK' }) })
+					} else {
+						setResult({ ok: false, text: copy(t('agentProviderTestFailed'), { error: body?.error ?? body?.diagnostic ?? body?.stopReason ?? `HTTP ${response.status}` }) })
+					}
+				} catch (error) {
+					setResult({ ok: false, text: copy(t('agentProviderTestFailed'), { error: messageOf(error) }) })
+				} finally {
+					if (mounted.current) setTesting(false)
+				}
+			}
+			const agents = load.agents ?? []
+			const agent = agents.find((candidate) => candidate.id === GROK_PROVIDER)
+			const accounts = load.accounts ?? []
+			const accountRequest = async (input, successText) => {
+				if (accountBusy) return
+				setAccountBusy(true)
+				setAccountMessage(null)
+				try {
+					const response = await fetch('/api/provider-agent-accounts', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })
+					const body = await response.json()
+					if (body?.ok !== true) throw new Error(body?.error ?? `HTTP ${response.status}`)
+					if (body.accounts) setLoad({ status: 'ready', agents, accounts: body.accounts })
+					setAccountMessage({ ok: true, text: successText ? successText(body) : '已保存' })
+					return body
+				} catch (error) { setAccountMessage({ ok: false, text: messageOf(error) }) }
+				finally { if (mounted.current) setAccountBusy(false) }
+			}
+			const pollAccountLogin = async () => {
+				if (!mounted.current) return
+				try {
+					const response = await fetch('/api/provider-agent-accounts', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'login-status' }) })
+					const body = await response.json()
+					if (!mounted.current) return
+					if (body?.ok === true && body.added === true) {
+						if (body.accounts) setLoad({ status: 'ready', agents, accounts: body.accounts })
+						setAccountMessage({ ok: true, text: '登录成功，已从官方 auth.json 自动添加账号。' })
+						return
+					}
+					if (body?.ok === true && body.login?.status === 'waiting') {
+						setAccountMessage({ ok: true, text: body.login.message ?? '等待官方登录完成…' })
+						loginPoll.current = setTimeout(() => { void pollAccountLogin() }, 1000)
+						return
+					}
+					setAccountMessage({ ok: false, text: body?.error ?? body?.login?.message ?? `HTTP ${response.status}` })
+				} catch (error) {
+					setAccountMessage({ ok: false, text: `登录状态回调失败：${messageOf(error)}` })
+				}
+			}
+			const startAccountLogin = async () => {
+				const body = await accountRequest({ action: 'login-start' }, b => b.login?.message ?? '已启动官方 Grok 登录，正在等待认证回调…')
+				if (body?.ok === true && body.login?.status === 'waiting') loginPoll.current = setTimeout(() => { void pollAccountLogin() }, 1000)
+			}
+			const statusText = load.status === 'loading'
+				? t('agentProviderLoading')
+				: load.status !== 'ready' || agent === undefined
+					? t('agentProviderUnavailable')
+					: !agent.registered
+						? t('agentProviderInactive')
+						: !agent.cliPresent
+							? t('agentProviderNoCli')
+							: agent.authFilePresent ? t('agentProviderReady') : t('agentProviderNoAuth')
+			if (embedded && !manage) {
+				return h(React.Fragment, null,
+					h('div', { 'data-agent-provider-section': 'true', className: 'ps-row', style: { padding: '8px 0' } },
+						h('div', { className: 'ps-identity' },
+							h('span', { className: 'ps-name' }, 'Grok Build'),
+							h('span', { className: 'ps-tag' }, '智能体'),
+							accounts.some(a => a.authFilePresent) ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null,
+							h('span', { className: 'ps-count' }, `${accounts.length} 个账号`)),
+						h('div', { className: 'ps-rowActions' },
+							h('button', { type: 'button', className: 'ps-textBtn accent', disabled: load.status !== 'ready', onClick: () => setAccountsOpen(true) }, '管理账号'))),
+					accountsOpen ? h(Modal, { t, title: 'Grok Build 账号', onClose: () => setAccountsOpen(false) },
+						h(AgentProvidersCard, { t, embedded: true, manage: true })) : null)
+			}
+			if (embedded) {
+				return h('div', { 'data-agent-accounts': 'true', 'data-agent-provider-section': 'true', style: { display: 'flex', flexDirection: 'column', gap: 0 } },
+					manage ? h('div', { key: 'login-head', style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '16px' } },
+						h('button', { type: 'button', className: 'ps-add', style: { flexShrink: 0 }, disabled: accountBusy || load.status !== 'ready', onClick: () => void startAccountLogin() }, accountBusy ? '启动登录…' : '登录并添加账号')) : null,
+					load.status === 'loading' || load.status === 'unavailable' ? h('p', { className: 'pa-hint', role: 'status' }, statusText) : null,
+					load.status === 'ready' && accounts.length === 0 ? h('p', { key: 'empty', className: 'pa-hint', style: { margin: 0 } }, manage ? '还没有账号。点击上方按钮，在浏览器完成官方登录。' : '还没有 Grok 账号。点击「添加提供商」登录。') : null,
+					...accounts.map(a => h('div', { key: a.id, 'data-agent-account': a.id, className: 'ps-row ps-accountRow' }, [
+						h('div', { key: 'row', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
+							h('div', { className: 'ps-identity', style: { minWidth: 0 } },
+								manage
+									? h(React.Fragment, null, h('span', { className: 'ps-name' }, a.label), a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null)
+									: h(React.Fragment, null,
+										h('span', { className: 'ps-name' }, 'Grok Build'),
+										h('span', { className: 'ps-tag' }, '智能体'),
+										a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null,
+										h('span', { className: 'ps-count' }, a.label)),
+								!a.authFilePresent ? h('p', { className: 'pa-error', style: { margin: 0 } }, '未检测到 auth.json') : null),
+							h('div', { className: 'ps-rowActions' },
+								!a.active ? h('button', { type: 'button', className: 'ps-textBtn accent', disabled: accountBusy, onClick: () => void accountRequest({ action: 'activate', id: a.id }, () => `已切换到 ${a.label}。`) }, '设为当前') : null,
+								h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, onClick: () => { setRenamingId(a.id); setRenameValue(a.label) } }, '重命名'),
+								h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, onClick: () => void accountRequest({ action: 'test', id: a.id }, b => `连接成功：${b.output}（${b.elapsedMs} ms）`) }, '测试'),
+								h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, onClick: () => void accountRequest({ action: 'remove', id: a.id }, () => '账号已移除。') }, '移除'))),
+						renamingId === a.id ? h('div', { key: 'rename', style: { display: 'flex', gap: '8px', marginTop: '8px' } },
+							h('input', { className: 'pa-input', value: renameValue, maxLength: 60, disabled: accountBusy, autoFocus: true, 'aria-label': '账号名称', onChange: e => setRenameValue(e.target.value) }),
+							h('button', { type: 'button', className: 'ps-textBtn accent', disabled: accountBusy || renameValue.trim().length === 0, onClick: () => void accountRequest({ action: 'rename', id: a.id, label: renameValue }, () => '账号名称已更新。').then((body) => { if (body?.ok === true) setRenamingId(null) }) }, '保存'),
+							h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, onClick: () => setRenamingId(null) }, '取消')) : null,
+					])),
+					accountMessage === null ? null : h('p', { className: accountMessage.ok ? 'pa-hint' : 'pa-error', role: accountMessage.ok ? 'status' : 'alert', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, accountMessage.text))
+			}
+			return h('div', { className: 'pa-failoverCard', 'data-agent-provider-section': 'true' },
+				h('div', { className: 'pa-switchRow' },
+					h('div', null,
+						h('p', { className: 'pa-cardTitle' }, embedded ? 'Grok Build 登录账号' : t('agentProvidersTitle')),
+						h('p', { className: 'pa-hint' }, t('agentProvidersHint'))),
+					embedded ? null : h('button', {
+						type: 'button',
+						className: 'pa-btnSecondary pa-btnSmall',
+						'aria-expanded': catalogOpen,
+						onClick: () => setCatalogOpen((open) => !open),
+					}, `+ ${t(catalogOpen ? 'agentProviderClose' : 'addAgentProvider')}`)),
+				catalogOpen ? h('div', { className: 'pa-notice', 'data-agent-provider-catalog': 'true' },
+					h('div', { className: 'pa-switchRow' },
+						h('div', null,
+							h('p', { className: 'pa-cardTitle' }, 'Grok Build'),
+							h('p', { className: 'pa-hint' }, t('agentProviderGrokDescription'))),
+						agents.length === 0
+							? null
+							: h('span', { className: 'pa-chip', 'data-agent-state': agent?.registered ? 'added' : 'inactive' }, t('agentProviderAdded'))),
+					h('p', { className: 'pa-hint' }, t('agentProviderCatalogNote'))) : null,
+				load.status === 'ready' && agent !== undefined ? h('div', { 'data-agent-provider': agent.id, 'data-agent-registered': agent.registered ? 'true' : 'false' },
+					h('div', { className: 'pa-switchRow' },
+						h('div', null,
+							h('span', { className: 'pa-name' }, 'Grok Build'),
+							' ',
+							h('span', { className: 'pa-chip' }, agent.id)),
+						h('button', {
+							type: 'button',
+							className: 'pa-btnSecondary pa-btnSmall',
+							disabled: !agent.registered || testing,
+							onClick: () => { void runTest() },
+						}, t(testing ? 'agentProviderTesting' : 'agentProviderTest'))),
+					h('p', { className: 'pa-hint', role: 'status' }, statusText),
+					h('p', { className: 'pa-hint' }, `${agent.level} · ${agent.permissionMode} · ${agent.toolName}`),
+					result === null ? null : h('p', { className: result.ok ? 'pa-hint' : 'pa-error', role: result.ok ? 'status' : 'alert' }, result.text)) : null,
+				load.status === 'ready' ? h('div', { 'data-agent-accounts': 'true', style: { marginTop: '12px' } }, [
+					h('div', { key: 'head', className: 'pa-switchRow' },
+						h('div', null, h('p', { className: 'pa-cardTitle' }, 'Grok Agent 账号'), h('p', { className: 'pa-hint' }, '每个账号使用独立 GROK_HOME。acp-grok 为活动账号路由。')),
+						h('button', { key: 'login', type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled: accountBusy, onClick: () => void startAccountLogin() }, accountBusy ? '启动登录…' : '登录并添加账号')),
+					accounts.length === 0 ? h('p', { key: 'empty', className: 'pa-hint' }, '尚未登录 Grok 账号。点击「登录并添加账号」完成官方认证；检测到 auth.json 后会自动添加账号并刷新列表，无需手工检查或保存。') : null,
+					...accounts.map(a => h('div', { key: a.id, 'data-agent-account': a.id, style: { padding: '8px 0', borderTop: '.5px solid var(--dsw-alias-border-l2)' } }, [
+						h('div', { key: 'row', className: 'pa-switchRow' },
+							h('div', null, h('span', { className: 'pa-name' }, a.label), ' ', a.active ? h('span', { className: 'pa-chip' }, '活动') : null, h('p', { className: 'pa-hint' }, a.route),
+								renamingId === a.id ? h('div', { key: 'rename', className: 'pa-notice' },
+									h('input', { value: renameValue, maxLength: 60, disabled: accountBusy, 'aria-label': '账号名称', onChange: e => setRenameValue(e.target.value) }), ' ',
+									h('button', { type: 'button', className: 'pa-btnPrimary pa-btnSmall', disabled: accountBusy || renameValue.trim().length === 0, onClick: () => void accountRequest({ action: 'rename', id: a.id, label: renameValue }, () => '账号名称已更新。').then((body) => { if (body?.ok === true) setRenamingId(null) }) }, '保存名称'), ' ',
+									h('button', { type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled: accountBusy, onClick: () => setRenamingId(null) }, '取消')) : null),
+							h('div', null,
+								!a.active ? h('button', { type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled: accountBusy, onClick: () => void accountRequest({ action: 'activate', id: a.id }, () => `已将 ${a.label} 设为活动账号；新会话选择 acp-grok 即可使用。`) }, '设为活动') : null, ' ',
+								h('button', { type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled: accountBusy, onClick: () => void accountRequest({ action: 'test', id: a.id }, b => `连接成功：${b.route} 返回 ${b.output}（${b.elapsedMs} ms）`) }, '测试'), ' ',
+								h('button', { type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled: accountBusy, onClick: () => { setRenamingId(a.id); setRenameValue(a.label) } }, '重命名'), ' ',
+								h('button', { type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled: accountBusy, onClick: () => void accountRequest({ action: 'remove', id: a.id }, () => '账号条目已移除，官方登录目录保留。') }, '移除'))),
+						h('p', { key: 'hint', className: 'pa-hint' }, `${a.home} · ${a.authFilePresent ? '检测到 auth.json' : '未检测到 auth.json'}`),
+						!a.authFilePresent ? h('p', { key: 'login', className: 'pa-hint', style: { userSelect: 'all' } }, a.loginHint) : null,
+					])),
+					accountMessage === null ? null : h('p', { key: 'msg', className: accountMessage.ok ? 'pa-hint' : 'pa-error', role: accountMessage.ok ? 'status' : 'alert' }, accountMessage.text),
+				]) : null,
+				load.status === 'loading' ? h('p', { className: 'pa-hint', role: 'status' }, statusText) : null,
+				load.status === 'unavailable' ? h('p', { className: 'pa-hint', role: 'alert' }, statusText) : null)
+		}
+
+		function ModelAccountsDialog({ t, state, operations, controller, request, onClose, onNext }) {
+			const { providerIndex, provider } = request
+			const [busy, setBusy] = React.useState(false)
+			const [error, setError] = React.useState(null)
+			const accounts = provider.accounts ?? []
+			const route = state.routes?.[provider.id]
+			const activeRef = asString(route?.apiKeyEnv)
+			const active = accounts.find(account => account.ref === activeRef) ?? accounts[0]
+			const native = isNativeProvider(provider.id)
+			const activate = async (account, accountIndex) => {
+				if (busy) return
+				setBusy(true)
+				setError(null)
+				try {
+					const result = await operations.activateAccount({ providerIndex, provider, account })
+					if (result.kind === 'ok') await controller.load()
+					else setError(result.kind === 'conflict' ? t('conflict') : result.message ?? t('switchFailed'))
+				} catch (failure) { setError(messageOf(failure)) }
+				finally { if (typeof document !== 'undefined') setBusy(false) }
+			}
+			const openNext = (next) => { onClose(); onNext(next) }
+			return h(Modal, { t, title: `${displayProviderName(provider)} 账号`, onClose, busy: busy || false },
+				h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+					h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
+						h('span', { className: 'ps-count' }, `${accounts.length} 个账号`),
+						h('button', { type: 'button', className: 'ps-add', style: { height: '30px', fontSize: '12px' }, disabled: busy, onClick: () => openNext(native ? { kind: 'oauth-account', providerIndex, provider } : { kind: 'account-add', providerIndex, provider }) }, native ? '添加登录账号' : '添加账号')),
+					error === null ? null : h('p', { className: 'pa-error', role: 'alert', style: { margin: 0 } }, error),
+					accounts.length === 0 ? h('p', { className: 'pa-hint', style: { margin: '4px 0' } }, native ? '暂无登录账号' : '暂无账号') : null,
+					h('div', { className: 'ps-accountsDialog' }, accounts.map((account, accountIndex) => {
+						const isActive = account === active
+						const ready = credentialConfigured(state.credentials, account.ref)
+						return h('div', { key: `${account.ref}:${accountIndex}`, className: 'ps-accountRow' },
+							h('div', { className: 'ps-accountIdentity' },
+								h('span', { className: 'ps-accountName' }, account.label || account.ref),
+								isActive ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null,
+								ready ? null : h('span', { className: 'ps-tag' }, native ? '未登录' : '缺少密钥')),
+							h('div', { className: 'ps-rowActions' },
+								!isActive ? h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy, onClick: () => void activate(account, accountIndex) }, '设为当前') : null,
+								native
+									? h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, onClick: () => openNext({ kind: 'oauth-account', providerIndex, provider, account, accountIndex }) }, ready ? '重新登录' : '登录')
+									: h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, onClick: () => openNext({ kind: 'account-edit', providerIndex, provider, accountIndex, account }) }, '编辑'),
+								h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, onClick: () => openNext({ kind: 'account-delete', providerIndex, provider, accountIndex, account }) }, '移除')))
+					}))))
 		}
 
 		/** Native compaction threshold editor; dirty drafts stay local until Save. */
@@ -4246,6 +5344,7 @@ function usageSlice(data, providerId, account) {
 			const [notice, setNotice] = React.useState(null)
 			const [dialog, setDialog] = React.useState(null)
 			const [tests, setTests] = React.useState({})
+			const [providerFilter, setProviderFilter] = React.useState('all')
 			const [importing, setImporting] = React.useState(false)
 			const [importError, setImportError] = React.useState(null)
 			const [savingFailover, setSavingFailover] = React.useState(false)
@@ -4258,27 +5357,9 @@ function usageSlice(data, providerId, account) {
 			const [grokProbe, setGrokProbe] = React.useState(null)
 			const grokPollRef = React.useRef(null)
 			const loadGrok = React.useCallback(async () => {
-				try {
-					const response = await fetch(GROK_URL + '/status', { credentials: 'same-origin' })
-					const body = await response.json()
-					const next = body !== null && typeof body === 'object' && body.signedIn === true
-						? {
-							status: 'signedIn',
-							email: body.email,
-							userId: body.userId,
-							displayLabel: grokIdentityLabel(body.email, body.userId) ?? body.displayLabel,
-							plan: body.plan,
-							quota: body.quota,
-							expiresAt: body.expiresAt,
-						}
-						: { status: 'signedOut' }
-					setGrok(next)
-					return next
-				} catch {
-					const next = { status: 'unavailable' }
-					setGrok(next)
-					return next
-				}
+				const next = { status: 'unavailable' }
+				setGrok(next)
+				return next
 			}, [])
 			React.useEffect(() => {
 				void loadGrok()
@@ -4553,8 +5634,52 @@ function usageSlice(data, providerId, account) {
 				setChatgptBusy(false)
 				await loadChatGpt()
 			}
+			const [gemini, setGemini] = React.useState({ status: 'idle' })
+			const loadGemini = React.useCallback(async () => {
+				try {
+					const response = await fetch(GEMINI_URL + '/status', { credentials: 'same-origin' })
+					const body = await response.json()
+					const next = body !== null && typeof body === 'object' && body.signedIn === true
+						? {
+							status: 'signedIn',
+							email: body.email,
+							userId: body.userId,
+							displayLabel: geminiIdentityLabel(body.email, body.userId) ?? body.displayLabel,
+							plan: body.plan,
+							expiresAt: body.expiresAt,
+						}
+						: { status: 'signedOut' }
+					setGemini(next)
+					return next
+				} catch {
+					const next = { status: 'unavailable' }
+					setGemini(next)
+					return next
+				}
+			}, [])
+			React.useEffect(() => { void loadGemini() }, [loadGemini])
+			const runGeminiProbeFor = async (key, ref) => {
+				setTests((previous) => ({ ...previous, [key]: { status: 'running', message: t('grokProbing') } }))
+				try {
+					const response = await fetch(GEMINI_URL + '/probe', {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify(ref === undefined ? {} : { ref }),
+					})
+					const body = await response.json()
+					const probe = body?.probe
+					const message = probe?.ok === true
+						? copy(t('grokProbeOk'), { model: probe.model, count: probe.models, sample: probe.sample.length > 0 ? probe.sample : '—' })
+						: copy(t('grokProbeFailed'), { stage: probe?.stage ?? 'http', error: probe?.error ?? body?.error ?? '' })
+					setTests((previous) => ({ ...previous, [key]: { status: probe?.ok === true ? 'ok' : 'error', message } }))
+				} catch (error) {
+					setTests((previous) => ({ ...previous, [key]: { status: 'error', message: messageOf(error) } }))
+				}
+			}
 			React.useEffect(() => {
 				controller.markOpened()
+				return () => controller.markClosed()
 			}, [controller])
 			React.useEffect(() => {
 				if (usage === undefined) return undefined
@@ -4647,16 +5772,8 @@ function usageSlice(data, providerId, account) {
 				}
 				setImportError(result.key === undefined ? result.message ?? '' : t(result.key))
 			}
-			const header = h('div', { className: 'pa-head' },
-				h('div', { className: 'pa-headText' },
-					h('h2', { className: 'pa-title' }, t('title')),
-					h('p', { className: 'pa-intro' }, t('intro'))),
-				h('button', {
-					type: 'button',
-					className: 'pa-btnLink',
-					disabled: state.loading,
-					onClick: () => { void controller.load() },
-				}, t(state.loading ? 'refreshing' : 'refresh')))
+			const header = h('div', { className: 'ps-top' },
+				h('h2', { className: 'ps-title' }, '提供商'))
 			let body
 			if (state.status === 'error') {
 				body = h('div', { className: 'pa-emptyCard' },
@@ -4670,64 +5787,85 @@ function usageSlice(data, providerId, account) {
 			} else {
 				const readOnly = state.writable !== true
 				const disabled = readOnly
-				const testFor = (key) => tests[key]
-				body = h(React.Fragment, null,
+				const modelEntries = state.providers
+					.map((provider, providerIndex) => ({ provider, providerIndex }))
+					.filter(({ provider }) => !['grok-build', 'antigravity-acp', 'gemini-oauth'].includes(provider.id))
+					.sort((a, b) => compareProviderNames(a.provider, b.provider))
+				const visibleModels = providerFilter === 'agent' ? [] : modelEntries
+				const filterButton = (value, label) => h('button', {
+					key: value,
+					type: 'button',
+					role: 'tab',
+					'aria-selected': providerFilter === value,
+					onClick: () => setProviderFilter(value),
+				}, label)
+				const modelRows = visibleModels.map(({ provider, providerIndex }) => {
+					const route = state.routes?.[provider.id]
+					const activeRef = asString(route?.apiKeyEnv)
+					const active = provider.accounts.find(account => account.ref === activeRef) ?? provider.accounts[0]
+					const native = isNativeProvider(provider.id)
+					const anyConfigured = provider.accounts.some(account => credentialConfigured(state.credentials, account.ref))
+					const customDraft = !native && provider.catalog === false
+					const modelCount = Array.isArray(provider.models) ? provider.models.length : 0
+					const enabled = anyConfigured && (!customDraft || (modelCount > 0 && route !== undefined))
+					const addAccount = () => {
+						if (native) openDialog({ kind: 'oauth-account', providerIndex, provider })
+						else onAction({ kind: 'account-add', providerIndex, provider })
+					}
+					return h('div', { key: `${provider.id}:${providerIndex}`, className: 'ps-row', 'data-provider-id': provider.id },
+						h('div', { className: 'ps-identity' },
+							h('span', { className: 'ps-name' }, displayProviderName(provider)),
+							h('span', { className: 'ps-tag' }, customDraft && modelCount === 0 ? '待填模型' : '模型'),
+							enabled ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null,
+							customDraft ? h('span', { className: 'ps-count' }, `${modelCount} 个模型`) : null,
+							h('span', { className: 'ps-count' }, `${provider.accounts.length} 个账号`),
+							customDraft && modelCount === 0 ? h('span', { className: 'ps-count' }, '密钥已保存，未启用路由') : null),
+						h('div', { className: 'ps-rowActions' },
+							customDraft ? h('button', {
+								type: 'button',
+								className: 'ps-textBtn accent',
+								disabled,
+								'data-edit-provider-models': 'true',
+								onClick: () => openDialog({ kind: 'provider-models', providerIndex, provider }),
+							}, '编辑模型') : null,
+							h('button', { type: 'button', className: 'ps-textBtn accent', disabled, onClick: () => openDialog({ kind: 'provider-accounts', providerIndex, provider }) }, '管理账号')))
+				})
+				const redesignedBody = h(React.Fragment, null,
 					readOnly ? h('p', { className: 'pa-notice' }, t('readOnly')) : null,
 					state.error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, state.error),
-					notice === null ? null : h('p', {
-						className: notice.kind === 'success' ? 'pa-savedNotice' : 'pa-error',
-						role: notice.kind === 'success' ? 'status' : 'alert',
-						'aria-live': 'polite',
-					}, notice.text),
-					state.providers.length === 0
-						? h(EmptyState, { t, state, disabled, importing, importError, onAdd: () => openDialog({ kind: 'provider-add' }), onImport: importDetected })
-						: h('ul', { className: 'pa-list' },
-							state.providers
-								.map((provider, providerIndex) => ({ provider, providerIndex }))
-								.sort((a, b) => compareProviderNames(a.provider, b.provider))
-								.map(({ provider, providerIndex }) => h(ProviderCard, {
-								key: `${provider.id}:${providerIndex}`,
-								t,
-								state,
-								provider,
-								providerIndex,
-								disabled: disabled || activating !== undefined,
-								testState: testFor,
-								onAction,
-								onTest: runTest,
-								onProbe: provider.id === CHATGPT_PROVIDER ? runChatGptProbeFor : runGrokProbeFor,
-								usageData,
-								grok: provider.id === CHATGPT_PROVIDER
-									? { status: chatgpt.status, email: chatgpt.email, plan: chatgpt.plan, device: chatgptDevice, message: chatgpt.message }
-									: { status: grok.status, email: grok.email, plan: grok.plan, quota: grok.quota, device: grokDevice, message: grok.message },
-								onGrokLogin: (account, accountIndex) => openDialog({ kind: 'oauth-account', providerIndex, provider, account, accountIndex }),
-								onGrokLogout: async (account) => {
-									const endpoint = provider.id === CHATGPT_PROVIDER ? CHATGPT_URL : GROK_URL
-									try {
-										await fetch(endpoint + '/logout', {
-											method: 'POST',
-											credentials: 'same-origin',
-											headers: { 'content-type': 'application/json' },
-											body: JSON.stringify({ ref: account.ref }),
-										})
-									} catch {
-										// Local sign-out is best effort; reload reports the stored credential state.
-									}
-									await controller.load()
-								},
-								onAddAccount: (index, target) => openDialog(target.id === GROK_PROVIDER || target.id === CHATGPT_PROVIDER
-									? { kind: 'oauth-account', providerIndex: index, provider: target }
-									: { kind: 'account-add', providerIndex: index, provider: target }),
-							}))),
-					state.providers.length === 0 ? null : h('div', { className: 'pa-cardActions' },
-						h('button', { type: 'button', className: 'pa-btnSecondary', disabled, onClick: () => openDialog({ kind: 'provider-add' }) }, t('addProvider'))),
-					h(FailoverCard, { t, state, disabled, busy: savingFailover, onToggle: toggleFailover }),
-					h(CompactionCard, {
-						t, state, controller, operations, disabled: readOnly,
-						onSaved: () => saved(t('compactionSaved')),
-					}),
-					dialog === null ? null : renderDialog())
-			return h('div', { className: 'pa-section' }, header, body)
+					notice === null ? null : h('p', { role: notice.kind === 'success' ? 'status' : 'alert', className: notice.kind === 'success' ? 'pa-savedNotice' : 'pa-error', 'aria-live': 'polite' }, notice.text),
+					h('div', { className: 'ps-surface' },
+						h('div', { className: 'ps-toolbar' },
+							h('div', { className: 'ps-seg', role: 'tablist', 'aria-label': '提供商类型' },
+								filterButton('all', '全部'), filterButton('model', '模型'), filterButton('agent', '智能体')),
+							h('span', { className: 'ps-count' }, providerFilter === 'agent' ? '智能体' : providerFilter === 'model' ? `${modelRows.length} 个模型` : `${modelRows.length} 个模型`)),
+						providerFilter !== 'agent' ? h('div', { key: 'models' },
+							h('div', { className: 'ps-label' }, '模型'),
+							modelRows.length === 0 ? h('div', { className: 'ps-rows ps-empty' }, '还没有模型提供商') : h('div', { className: 'ps-rows' }, modelRows)) : null,
+						providerFilter !== 'model' ? h('div', { key: 'agents' },
+							h('div', { className: 'ps-label' }, '智能体'),
+							h('div', { className: 'ps-rows' }, [
+								h(AgentProvidersCard, { key: 'grok', t, embedded: true, manage: false }),
+								h(GoogleAiPlanCard, { key: 'google-ai-plan', t, operations }),
+							])) : null),
+					dialog?.kind === 'provider-add'
+						? renderDialog()
+						: dialog === null
+							? h('div', { key: 'add-block', className: 'pah-addBlock' },
+								h('button', {
+									type: 'button',
+									className: 'pah-addTrigger',
+									'data-add-provider-trigger': 'true',
+									disabled: state.writable !== true,
+									onClick: () => openDialog({ kind: 'provider-add' }),
+								}, `＋ ${t('addProvider')}`))
+							: null,
+					h('details', { className: 'ps-advanced' },
+						h('summary', null, '高级设置'),
+						h(FailoverCard, { t, state, disabled, busy: savingFailover, onToggle: toggleFailover }),
+						h(CompactionCard, { t, state, controller, operations, disabled: readOnly, onSaved: () => saved(t('compactionSaved')) })),
+					dialog === null || dialog.kind === 'provider-add' ? null : renderDialog())
+				return h('div', { className: 'pa-section', 'data-provider-hub': 'redesigned' }, header, redesignedBody)
 			}
 			/** Render whichever dialog is open; each owns its own draft and busy state. */
 			function renderDialog() {
@@ -4735,9 +5873,15 @@ function usageSlice(data, providerId, account) {
 				if (request === null) return null
 				const shared = { t, state, operations, controller, request, onClose: () => setDialog(null), onSaved: saved }
 				if (request.kind === 'account-add' || request.kind === 'account-edit') return h(AccountDialog, { key: 'account', ...shared })
-				if (request.kind === 'oauth-account') return h(OAuthAccountDialog, { key: 'oauth-account', ...shared })
+				if (request.kind === 'oauth-account') {
+					const target = state.providers?.[request.providerIndex]
+					if (target?.id === GEMINI_PROVIDER) return h(GeminiAccountDialog, { key: 'gemini-account', ...shared })
+					return h(OAuthAccountDialog, { key: 'oauth-account', ...shared })
+				}
 				if (request.kind === 'account-delete') return h(DeleteAccountDialog, { key: 'account-delete', t, operations, controller, request, onClose: shared.onClose, onSaved: saved })
+				if (request.kind === 'provider-accounts') return h(ModelAccountsDialog, { key: 'provider-accounts', ...shared, onNext: (next) => setDialog(next) })
 				if (request.kind === 'provider-add') return h(AddProviderDialog, { key: 'provider-add', ...shared })
+				if (request.kind === 'provider-models') return h(EditModelsDialog, { key: 'provider-models', ...shared })
 				return h(DeleteProviderDialog, { key: 'provider-delete', t, operations, controller, request, onClose: shared.onClose, onSaved: saved })
 			}
 
@@ -4954,7 +6098,8 @@ function providerIdentity(id, name) {
 				strokeLinecap: 'round',
 				strokeLinejoin: 'round',
 			}
-			if (kind === 'clock' || kind === 'fiveHour') {
+			const period = typeof kind === 'string' && kind.includes(':') ? kind.slice(kind.lastIndexOf(':') + 1) : kind
+			if (kind === 'clock' || period === 'fiveHour') {
 				return h('svg', base,
 					h('circle', { cx: 8, cy: 8, r: 6.5, vectorEffect: 'non-scaling-stroke' }),
 					h('path', { d: 'M8 4V8.5L11 10', vectorEffect: 'non-scaling-stroke' }))
@@ -4970,11 +6115,11 @@ function providerIdentity(id, name) {
 				h('path', { key: 'header', d: 'M2.25 6.5h11.5', vectorEffect: 'non-scaling-stroke' }),
 				h('path', { key: 'rings', d: 'M5.25 1.75v2.5M10.75 1.75v2.5', vectorEffect: 'non-scaling-stroke' }),
 			]
-			if (kind === 'weekly') {
+			if (period === 'weekly') {
 				return h('svg', base, calendar,
 					h('path', { key: 'week', d: 'M5.1 10.1h5.8', strokeWidth: 1.4, vectorEffect: 'non-scaling-stroke' }))
 			}
-			if (kind === 'monthly') {
+			if (period === 'monthly') {
 				return h('svg', base, calendar,
 					[8.95, 11.6].flatMap((y) => [5.35, 8, 10.65].map((x) =>
 						h('circle', { key: `date-${x}-${y}`, cx: x, cy: y, r: 0.68, fill: 'currentColor', stroke: 'none' }))))
@@ -5019,6 +6164,18 @@ function providerIdentity(id, name) {
 				glyph.paths.map((d, index) => h('path', { key: index, d })))
 		}
 
+		/** A model-specific Gemini quota keeps its upstream label; fixed windows use localized names. */
+		function gaugeLabel(t, meter) {
+			const googleKey = {
+				'google:gemini:weekly': 'gaugeGoogleGeminiWeekly',
+				'google:gemini:fiveHour': 'gaugeGoogleGeminiFiveHour',
+				'google:thirdparty:weekly': 'gaugeGoogleThirdPartyWeekly',
+				'google:thirdparty:fiveHour': 'gaugeGoogleThirdPartyFiveHour',
+			}[meter.id]
+			if (googleKey !== undefined) return t(googleKey)
+			return typeof meter.label === 'string' && meter.label.length > 0 ? meter.label : t(GAUGE_LABEL_KEYS[meter.id])
+		}
+
 		/** One quota window as a compact inline meter (period icon + tone-filled bar). */
 		function CompactMeter({ t, meter }) {
 			const percent = Math.round(meter.percent)
@@ -5031,7 +6188,7 @@ function providerIdentity(id, name) {
 					'aria-valuemin': '0',
 					'aria-valuemax': '100',
 					'aria-valuenow': String(percent),
-					'aria-label': t(GAUGE_LABEL_KEYS[meter.id]),
+					'aria-label': gaugeLabel(t, meter),
 					'aria-valuetext': dollars === undefined ? percent + '%' : percent + '% · ' + dollars,
 				},
 					h('span', {
@@ -5167,7 +6324,7 @@ function providerIdentity(id, name) {
 			}
 			const detailRows = [
 				...(prepaid === undefined ? [] : [[t('balanceChip'), prepaid.value]]),
-				...meters.map((meter) => [t(GAUGE_LABEL_KEYS[meter.id]), meterDetailSegments(t, meter)]),
+				...meters.map((meter) => [gaugeLabel(t, meter), meterDetailSegments(t, meter)]),
 				[t('detailsTokensToday'), formatCount(tokensToday)],
 				[t('detailsInputToday'), formatCount(inputToday)],
 				[t('detailsOutputToday'), formatCount(outputToday)],

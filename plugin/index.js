@@ -24,21 +24,6 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
-import {
-  GROK_REF,
-  GROK_PROVIDER,
-  bindGrokAdapter,
-  clearGrokTokens,
-  createGrokAdapter,
-  enrichGrokIdentity,
-  ensureGrokTokens,
-  grokAccountIdentity,
-  grokBillingFromBundle,
-  pollGrokDevice,
-  probeGrok,
-  readGrokTokens,
-  startGrokDevice,
-} from './grok.js'
 import { installCompaction } from './compaction.js'
 import {
   CHATGPT_PROVIDER,
@@ -55,7 +40,31 @@ import {
   readChatGptTokens,
   startChatGptDevice,
 } from './chatgpt.js'
-
+import {
+  GEMINI_PROVIDER,
+  GEMINI_REF,
+  bindGeminiAdapter,
+  clearGeminiTokens,
+  completeGeminiLogin,
+  createGeminiAdapter,
+  enrichGeminiIdentity,
+  ensureGeminiTokens,
+  geminiAccountIdentity,
+  probeGemini,
+  queryGeminiQuota,
+  readGeminiTokens,
+  startGeminiLogin,
+} from './gemini.js'
+import { loadStore as loadGrokUsageStore } from './agent-accounts.js'
+import {
+  GOOGLE_AGENT_PROVIDER,
+  listGoogleUsageAccounts,
+  projectGoogleAcp,
+  queryGoogleUsage,
+} from './google-agent.js'
+import { installUsageHooks } from './usage-hooks.js'
+import { installHandoffTitles } from './handoff-title.js'
+import { installHandoffPermissions } from './handoff-permissions.js'
 /** Cordis plugin name used by Loader diagnostics. */
 export const name = 'providerAccounts'
 
@@ -93,9 +102,12 @@ const DEFAULT_FAILOVER = Object.freeze({
 const USAGE_ROUTE = '/api/provider-accounts-usage'
 const BALANCE_ROUTE = '/api/provider-accounts-balance'
 const TEST_ROUTE = '/api/provider-accounts-test'
-const GROK_ROUTE = '/api/provider-accounts-grok'
 const CHATGPT_ROUTE = '/api/provider-accounts-chatgpt'
+const GEMINI_ROUTE = '/api/provider-accounts-gemini'
 const MODEL_LIMITS_ROUTE = '/api/provider-accounts-model-limits'
+
+export const RETIRED_MODEL_PROVIDERS = Object.freeze(['grok-build', 'antigravity-acp', 'gemini-oauth'])
+export const CANONICAL_PROVIDER_NAMES = Object.freeze({ google: 'Gemini API', chatgpt: 'ChatGPT Subscription' })
 
 /** How often a dirty ledger is flushed to disk. */
 const USAGE_FLUSH_MS = 10_000
@@ -169,6 +181,17 @@ export const Config = z.object({
       thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).required(),
     })).max(64).default([]),
   }).volatile(),
+  antigravity: z.object({
+    enabled: z.boolean().default(false),
+    agyPath: z.string().default(''),
+    workingDirectory: z.string().default(''),
+    idleMinutes: z.natural().min(0).max(1440).default(60),
+    batchWindowMs: z.natural().min(0).max(500).default(25),
+    startupTimeoutMs: z.natural().min(3000).max(120000).default(30000),
+    maxToolOutputBytes: z.natural().min(4096).max(1048576).default(180000),
+    resumeSessions: z.boolean().default(true),
+    forwardContextUpdates: z.boolean().default(true),
+  }).default({}).volatile(),
 })
 
 /**
@@ -211,7 +234,130 @@ function liveValue(value, fallback) {
 function configuredProviders(config) {
   const value = liveValue(config?.providers, [])
   if (!Array.isArray(value)) return []
-  return value.filter((provider) => typeof provider?.id === 'string' && provider.id.length > 0)
+  return value.filter((provider) => typeof provider?.id === 'string'
+    && provider.id.length > 0
+    && !RETIRED_MODEL_PROVIDERS.includes(provider.id))
+}
+
+/** Provider rows visible only to the usage surface, backed by Agent account stores. */
+function agentUsageProviders() {
+  const providers = []
+  try {
+    const accounts = listGoogleUsageAccounts()
+    const activeRef = (accounts.find(account => account.active) ?? accounts[0])?.ref
+    if (activeRef !== undefined) providers.push({
+      id: GOOGLE_AGENT_PROVIDER,
+      name: 'Google AI Plan',
+      catalog: false,
+      balanceKind: GOOGLE_AGENT_PROVIDER,
+      activeRef,
+      accounts,
+      usageOnly: true,
+    })
+  } catch {
+  }
+  try {
+    const store = loadGrokUsageStore()
+    const active = store.accounts.find(account => account.active) ?? store.accounts[0]
+    if (active !== undefined) {
+      const accounts = store.accounts.map(account => ({
+        id: account.id,
+        ref: account.usageRef,
+        label: account.label,
+        active: account === active,
+      }))
+      providers.push({
+        id: 'grok-build',
+        name: 'Grok Build',
+        catalog: false,
+        balanceKind: 'grok-build',
+        activeRef: active.usageRef,
+        accounts,
+        usageOnly: true,
+      })
+    }
+  } catch {
+  }
+  return providers
+}
+
+function usageProviders(config) {
+  return [...configuredProviders(config), ...agentUsageProviders()]
+}
+
+export async function retireModelProviderEntries(ctx) {
+  const editor = optionalService(ctx, 'configEditor')
+  if (typeof editor?.edit !== 'function' || typeof editor?.entries !== 'function') return 0
+  const rows = editor.entries()
+  const findRow = (id) => rows.find((row) => row?.options?.id === id || row?.options?.id === `include:${id}`)
+  const entry = findRow('provider-accounts')
+  let removed = 0
+  const ownProviders = liveValue(entry?.options?.config?.providers, [])
+  if (entry !== undefined && Array.isArray(ownProviders) && ownProviders.some((provider) => RETIRED_MODEL_PROVIDERS.includes(provider?.id))) {
+    await editor.edit(entry, (current) => {
+      const list = Array.isArray(current?.providers) ? current.providers : []
+      const kept = list.filter((provider) => !RETIRED_MODEL_PROVIDERS.includes(provider?.id)).map((provider) => CANONICAL_PROVIDER_NAMES[provider?.id] && provider.name !== CANONICAL_PROVIDER_NAMES[provider.id] ? { ...provider, name: CANONICAL_PROVIDER_NAMES[provider.id] } : provider)
+      removed = list.length - kept.length
+      return removed === 0 ? current : { ...current, providers: kept }
+    })
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+
+  // The chat model picker reads llm-pi-ai's persisted displayName and our own
+  // settings rows retain provider.name. Rename both product labels in place;
+  // provider ids, credential references and accounts stay unchanged.
+  let renamed = 0
+  const llmRow = findRow('llm-pi-ai')
+  const llmProviders = liveValue(llmRow?.options?.config?.providers, {})
+  if (llmRow !== undefined && llmProviders !== null && typeof llmProviders === 'object' && Object.entries(CANONICAL_PROVIDER_NAMES).some(([id, name]) => llmProviders[id] !== undefined && llmProviders[id]?.displayName !== name)) {
+    await editor.edit(llmRow, (current) => {
+      const providers = { ...(current?.providers ?? {}) }
+      for (const [id, name] of Object.entries(CANONICAL_PROVIDER_NAMES)) {
+        const provider = providers[id]
+        if (provider !== undefined && typeof provider === 'object' && provider.displayName !== name) {
+          providers[id] = { ...provider, displayName: name }
+          renamed += 1
+        }
+      }
+      return { ...current, providers }
+    })
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  const latestEntry = findRow('provider-accounts')
+  const latestOwn = liveValue(latestEntry?.options?.config?.providers, [])
+  if (latestEntry !== undefined && Array.isArray(latestOwn) && latestOwn.some((provider) => CANONICAL_PROVIDER_NAMES[provider?.id] && provider.name !== CANONICAL_PROVIDER_NAMES[provider.id])) {
+    await editor.edit(latestEntry, (current) => {
+      const providers = (Array.isArray(current?.providers) ? current.providers : []).map((provider) => {
+        const name = CANONICAL_PROVIDER_NAMES[provider?.id]
+        if (!name || provider.name === name) return provider
+        renamed += 1
+        return { ...provider, name }
+      })
+      return { ...current, providers }
+    })
+  }
+  if (renamed > 0) ctx.logger?.info?.(`provider-accounts: normalized ${renamed} persisted provider display name(s)`)
+
+  let selectorCleaned = 0
+  const selector = findRow('subagent-model-selection-settings')
+  const selectorConfig = selector?.options?.config
+  const hasRetiredChoice = Array.isArray(selectorConfig?.allowedModels)
+    && selectorConfig.allowedModels.some((choice) => RETIRED_MODEL_PROVIDERS.includes(choice?.provider))
+  if (selector !== undefined && (hasRetiredChoice || RETIRED_MODEL_PROVIDERS.includes(selectorConfig?.defaultModel?.provider))) {
+    await editor.edit(selector, (current) => {
+      const allowed = Array.isArray(current?.allowedModels) ? current.allowedModels : []
+      const kept = allowed.filter((choice) => !RETIRED_MODEL_PROVIDERS.includes(choice?.provider))
+      const oldDefault = current?.defaultModel
+      const defaultModel = RETIRED_MODEL_PROVIDERS.includes(oldDefault?.provider) ? kept[0] : oldDefault
+      selectorCleaned = allowed.length - kept.length
+      return selectorCleaned === 0 && defaultModel === oldDefault
+        ? current
+        : { ...current, allowedModels: kept, ...(defaultModel === undefined ? {} : { defaultModel }) }
+    })
+  }
+  const total = removed + selectorCleaned
+  if (total > 0) ctx.logger?.info?.(`provider-accounts: retired ${total} model reference(s) from settings; stored credentials and historical usage were kept`)
+  return total
 }
 
 /**
@@ -430,8 +576,9 @@ function pruneUsage() {
         : [],
       meters: Array.isArray(raw.meters)
         ? raw.meters.filter((meter) => meter !== null && typeof meter === 'object').slice(0, 8).map((meter) => ({
-            id: String(meter.id ?? ''),
-            percent: typeof meter.percent === 'number' && Number.isFinite(meter.percent) ? Math.min(100, Math.max(0, meter.percent)) : undefined,
+          id: String(meter.id ?? ''),
+          label: typeof meter.label === 'string' && meter.label.trim().length > 0 ? meter.label.trim().slice(0, 120) : undefined,
+          percent: typeof meter.percent === 'number' && Number.isFinite(meter.percent) ? Math.min(100, Math.max(0, meter.percent)) : undefined,
             usedUSD: typeof meter.usedUSD === 'number' && Number.isFinite(meter.usedUSD) ? meter.usedUSD : undefined,
             limitUSD: typeof meter.limitUSD === 'number' && Number.isFinite(meter.limitUSD) ? meter.limitUSD : undefined,
             resetsAt: typeof meter.resetsAt === 'string' ? meter.resetsAt : undefined,
@@ -588,10 +735,12 @@ function nativeAccountLabel(ref, rawLabel, identity) {
     || rawLabel === ref
     || rawLabel === 'Grok Build'
     || rawLabel === 'ChatGPT'
+    || rawLabel === 'Gemini'
     || /^Grok Build(?: 账号| account)$/i.test(rawLabel)
     || /^ChatGPT(?: 账号| account)$/i.test(rawLabel)
     || /^Grok Build · [0-9a-f]{8}$/i.test(rawLabel)
     || /^ChatGPT · [0-9a-f]{8}$/i.test(rawLabel)
+    || /^Gemini(?: · [0-9a-f]{8}|(?: 账号| account))$/i.test(rawLabel)
   return generic ? identity : rawLabel
 }
 
@@ -603,7 +752,7 @@ function balanceSnapshot(entry) {
 }
 
 /** Render one account row of the snapshot the page consumes. */
-function accountSnapshot(provider, account, entry, active, grokIdentities, chatgptIdentities) {
+function accountSnapshot(provider, account, entry, active, chatgptIdentities, geminiIdentities) {
   const row = entry ?? {}
   const storedLabel = typeof account.label === 'string' && account.label.length > 0 ? account.label : account.ref
   // The ledger retains raw failure text for local diagnosis, but the page only
@@ -615,9 +764,15 @@ function accountSnapshot(provider, account, entry, active, grokIdentities, chatg
     providerId: provider.id,
     providerName: typeof provider.name === 'string' && provider.name.length > 0 ? provider.name : provider.id,
     ref: account.ref,
-    label: provider.id === GROK_PROVIDER
-      ? nativeAccountLabel(account.ref, storedLabel, grokIdentities.get(account.ref))
-      : provider.id === CHATGPT_PROVIDER ? nativeAccountLabel(account.ref, storedLabel, chatgptIdentities.get(account.ref)) : storedLabel,
+    label: nativeAccountLabel(
+      account.ref,
+      storedLabel,
+      provider.id === CHATGPT_PROVIDER
+        ? chatgptIdentities.get(account.ref)
+        : provider.id === GEMINI_PROVIDER
+          ? geminiIdentities.get(account.ref)
+          : undefined,
+    ),
     active: active === true,
     requests: count(row.requests),
     failures: count(row.failures),
@@ -640,11 +795,11 @@ function accountSnapshot(provider, account, entry, active, grokIdentities, chatg
  * @param {object} config - this plugin's configuration.
  * @returns {object} JSON-safe snapshot of providers, per-account usage and balances.
  */
-function usageSnapshot(ctx, config, grokIdentity, chatgptIdentity) {
+function usageSnapshot(ctx, config, chatgptIdentity, geminiIdentity) {
   const providers = []
   const accounts = []
-  for (const provider of configuredProviders(config)) {
-    const activeRef = currentRef(ctx, provider)
+  for (const provider of usageProviders(config)) {
+    const activeRef = provider.activeRef ?? currentRef(ctx, provider)
     providers.push({
       id: provider.id,
       name: typeof provider.name === 'string' && provider.name.length > 0 ? provider.name : provider.id,
@@ -654,7 +809,7 @@ function usageSnapshot(ctx, config, grokIdentity, chatgptIdentity) {
     })
     for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
       if (typeof account?.ref !== 'string' || account.ref.length === 0) continue
-      accounts.push(accountSnapshot(provider, account, usage.accounts[usageKey(provider.id, account.ref)], account.ref === activeRef, grokIdentity, chatgptIdentity))
+      accounts.push(accountSnapshot(provider, account, usage.accounts[usageKey(provider.id, account.ref)], account.ref === activeRef, chatgptIdentity, geminiIdentity))
     }
   }
   return {
@@ -667,27 +822,25 @@ function usageSnapshot(ctx, config, grokIdentity, chatgptIdentity) {
 
 /** Read-model snapshot with the verified OAuth email applied to placeholder labels. */
 async function usageSnapshotLive(ctx, config) {
-  const grokIdentities = new Map()
   const chatgptIdentities = new Map()
+  const geminiIdentities = new Map()
   for (const provider of configuredProviders(config)) {
-    if (provider.id !== GROK_PROVIDER && provider.id !== CHATGPT_PROVIDER) continue
+    if (provider.id !== CHATGPT_PROVIDER && provider.id !== GEMINI_PROVIDER) continue
     for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
       const ref = account?.ref
       if (typeof ref !== 'string' || ref.length === 0) continue
       try {
-        if (provider.id === GROK_PROVIDER) {
-          let tokens = await readGrokTokens(ctx, ref)
-          if (tokens !== undefined) tokens = await enrichGrokIdentity(ctx, tokens, ref)
-          grokIdentities.set(ref, grokAccountIdentity(tokens))
-        } else {
+        if (provider.id === CHATGPT_PROVIDER) {
           chatgptIdentities.set(ref, chatgptAccountIdentity(await readChatGptTokens(ctx, ref)))
+        } else {
+          geminiIdentities.set(ref, geminiAccountIdentity(await readGeminiTokens(ctx, ref)))
         }
       } catch {
         // An unreadable credential leaves its configured label in place.
       }
     }
   }
-  return usageSnapshot(ctx, config, grokIdentities, chatgptIdentities)
+  return usageSnapshot(ctx, config, chatgptIdentities, geminiIdentities)
 }
 
 // ---------------------------------------------------------------------------
@@ -926,33 +1079,29 @@ BALANCE_ADAPTERS.set('xai', async ({ key }) => {
   return { fields, meters: [] }
 })
 
-/**
- * Grok Build billing: the OAuth bundle is the "key", and `/billing?format=credits`
- * reports the plan and the monthly quota window.
- */
-BALANCE_ADAPTERS.set(GROK_PROVIDER, async ({ key }) => {
-  const billing = await grokBillingFromBundle(key)
-  const fields = []
-  if (billing.plan !== undefined) fields.push({ key: 'plan', value: billing.plan })
-  const resetKey = billing.periodKind === 'weekly' ? 'weeklyReset' : billing.periodKind === 'fiveHour' ? 'rollingReset' : 'monthlyReset'
-  if (billing.periodEnd !== undefined) fields.push({ key: resetKey, value: billing.periodEnd })
-  if (billing.prepaid > 0) fields.push({ key: 'toppedUp', value: billing.prepaid.toFixed(2) })
-  // The Build plan meters a rolling period percentage, not dollars of budget.
-  const meters = [{
-    id: billing.periodKind,
-    percent: billing.percent,
-    resetsAt: billing.periodEnd,
-    status: billing.percent >= 100 ? 'rate-limited' : 'ok',
-  }]
-  return { fields, meters }
-})
-
 /** ChatGPT subscription quota: the Codex usage endpoint supplies the rolling and weekly windows. */
 BALANCE_ADAPTERS.set(CHATGPT_PROVIDER, async ({ key, ctx, account }) => {
   const billing = await queryChatGptUsage(key, ctx, account?.ref)
   const fields = billing.plan === undefined ? [] : [{ key: 'plan', value: billing.plan }]
   return { fields, meters: billing.meters }
 })
+
+/** Google account quota: Code Assist reports remaining fractions per Gemini model. */
+BALANCE_ADAPTERS.set(GEMINI_PROVIDER, async ({ key, ctx, account }) => {
+  const billing = await queryGeminiQuota(key, ctx, account?.ref)
+  const fields = billing.plan === undefined ? [] : [{ key: 'plan', value: billing.plan }]
+  return { fields, meters: billing.meters }
+})
+
+/** Google AI Plan subscription quota: official `agy usage --json`, no API key required. */
+BALANCE_ADAPTERS.set(GOOGLE_AGENT_PROVIDER, async ({ account }) => queryGoogleUsage(undefined, account?.ref))
+
+BALANCE_ADAPTERS.set('grok-build', async () => {
+  throw new Error("grok usage: this CLI route cannot read the plan limit; retained the last cached reading")
+})
+
+/** Agent adapters authenticate through their own official CLI, not a stored key. */
+const KEYLESS_BALANCE_KINDS = new Set([GOOGLE_AGENT_PROVIDER, 'grok-build'])
 
 /**
  * Balance adapters inferred from a route id when the provider entry predates the
@@ -964,8 +1113,8 @@ const BALANCE_KIND_BY_ROUTE = new Map([
   ['deepseek', 'deepseek'],
   ['openrouter', 'openrouter'],
   ['xai', 'xai'],
-  ['grok-build', 'grok-build'],
   ['chatgpt', 'chatgpt'],
+  [GEMINI_PROVIDER, GEMINI_PROVIDER],
 ])
 
 /**
@@ -1182,7 +1331,7 @@ async function testAccountKey(ctx, config, providerId, ref) {
  * staleness window before it can show a quota.
  */
 function hasUnprobedAccount(config) {
-  for (const provider of configuredProviders(config)) {
+  for (const provider of usageProviders(config)) {
     if (!BALANCE_ADAPTERS.has(balanceKindFor(provider))) continue
     for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
       if (typeof account?.ref !== 'string' || account.ref.length === 0) continue
@@ -1225,7 +1374,7 @@ async function refreshBalances(ctx, config) {
   const credentials = optionalService(ctx, 'credentials')
   let probed = 0
   lastBalanceProbeFailed = false
-  for (const provider of configuredProviders(config)) {
+  for (const provider of usageProviders(config)) {
     const kind = balanceKindFor(provider)
     if (!BALANCE_ADAPTERS.has(kind)) continue
     for (const account of Array.isArray(provider.accounts) ? provider.accounts : []) {
@@ -1234,11 +1383,14 @@ async function refreshBalances(ctx, config) {
       const startedAt = Date.now()
       let outcome
       try {
-        const resolved = credentials !== undefined && typeof credentials.resolve === 'function'
-          ? await credentials.resolve(account.ref)
-          : undefined
-        const value = typeof resolved?.value === 'string' ? resolved.value : ''
-        if (value.length === 0) throw new Error(`credential "${account.ref}" is not configured`)
+        let value = ''
+        if (!KEYLESS_BALANCE_KINDS.has(kind)) {
+          const resolved = credentials !== undefined && typeof credentials.resolve === 'function'
+            ? await credentials.resolve(account.ref)
+            : undefined
+          value = typeof resolved?.value === 'string' ? resolved.value : ''
+          if (value.length === 0) throw new Error(`credential "${account.ref}" is not configured`)
+        }
         const result = await probeProviderBalance({ key: value, provider, account, ctx })
         outcome = { kind, ok: true, version: BALANCE_SHAPE_VERSION, fetchedAt: Date.now(), fields: result.fields ?? [], meters: result.meters ?? [], error: undefined }
       } catch (error) {
@@ -1373,10 +1525,14 @@ async function ensureManagedRoutes(ctx, config) {
   for (const provider of configuredProviders(config)) {
     // This provider is served by our own adapter, so it must not gain a
     // pi-ai route: registering both would be a DUPLICATE_ADAPTER conflict.
-    if (provider.id === GROK_PROVIDER || provider.id === CHATGPT_PROVIDER) continue
+    if (provider.id === CHATGPT_PROVIDER || provider.id === GEMINI_PROVIDER) continue
     const accounts = (Array.isArray(provider.accounts) ? provider.accounts : [])
       .filter((account) => typeof account?.ref === 'string' && account.ref.length > 0)
     if (accounts.length === 0) continue
+    // A hand-declared provider saved without model IDs is a deliberate draft:
+    // llm-pi-ai strict validation refuses a custom route that resolves no
+    // models, so do not attempt to recreate one until models are added.
+    if (provider.catalog === false && (!Array.isArray(provider.models) || provider.models.length === 0)) continue
     const route = currentRouteProfile(entry.options?.config, provider)
     const ref = typeof route?.apiKeyEnv === 'string' && route.apiKeyEnv.length > 0 ? route.apiKeyEnv : undefined
     if (route === undefined) {
@@ -1652,6 +1808,18 @@ export function modelLimitsFromInfo(provider, model, info) {
  * @param {object} config - validated {@link Config} value holding volatile references.
  */
 export function apply(ctx, config) {
+  installHandoffTitles(ctx, (message, error) => warn(ctx, message, error))
+  installHandoffPermissions(ctx, (message, error) => warn(ctx, message, error))
+  installUsageHooks({
+    attempt: recordAttempt,
+    outcome: (providerId, ref, outcome) => recordOutcome(
+      providerId,
+      ref,
+      outcome?.usage ?? null,
+      outcome?.failure ?? null,
+      outcome?.completed === true,
+    ),
+  })
   const providers = configuredProviders(config)
   const accountCount = providers.reduce(
     (total, provider) => total + (Array.isArray(provider.accounts) ? provider.accounts.length : 0),
@@ -1661,6 +1829,33 @@ export function apply(ctx, config) {
     `provider-accounts: ${providers.length} provider(s), ${accountCount} account(s); `
     + `automatic failover ${failoverPolicy(config).enabled ? 'enabled' : 'disabled'}`,
   )
+
+  ctx.inject(['configEditor'], (child) => {
+    let timer
+    let attempts = 0
+    let disposed = false
+    const attempt = () => {
+      timer = setTimeout(async () => {
+        if (disposed) return
+        try {
+          await retireModelProviderEntries(child, config)
+          await projectGoogleAcp(child)
+        } catch (error) {
+          if (!disposed && /HMR transactions cannot be nested/i.test(String(error?.message ?? error)) && attempts < 20) {
+            attempts += 1
+            attempt()
+            return
+          }
+          warn(ctx, 'retired model provider settings cleanup failed', error)
+        }
+      }, attempts === 0 ? 250 : 1000)
+    }
+    attempt()
+    child.effect(() => () => {
+      disposed = true
+      clearTimeout(timer)
+    }, 'provider-accounts: retired model settings cleanup')
+  })
 
   ctx.effect(() => installCompaction(ctx, config, (message, error) => {
     warn(ctx, `automatic compaction thresholds: ${message}`, error)
@@ -1703,19 +1898,6 @@ export function apply(ctx, config) {
     if (reconcileTimer !== null) clearTimeout(reconcileTimer)
     reconcileTimer = null
   }, 'provider-accounts: route repair timer')
-  // Native Grok Build: the plugin owns the OAuth session and the protocol, so
-  // the route exists as long as this plugin is mounted.
-  ctx.effect(() => {
-    // A stale route with the same name (an older hand-declared `grok-build` route)
-    // would make registration throw; keep the rest of the plugin alive and say so.
-    try {
-      return ctx.llm.registerAdapter([GROK_PROVIDER], bindGrokAdapter(createGrokAdapter(), ctx, () => activeOAuthRef(config, GROK_PROVIDER, GROK_REF)))
-    } catch (error) {
-      warn(ctx, 'grok build adapter registration failed', error)
-      return () => {}
-    }
-  }, 'provider-accounts: grok build adapter')
-
   // Native ChatGPT subscription: OAuth device login and the Codex backend are
   // also owned by this plugin, so no llm-pi-ai route is created for it.
   ctx.effect(() => {
@@ -1726,6 +1908,7 @@ export function apply(ctx, config) {
       return () => {}
     }
   }, 'provider-accounts: chatgpt adapter')
+
 
   ctx.inject(['connection'], (child) => {
     if (typeof child.connection?.fetch?.register !== 'function') return
@@ -1766,8 +1949,8 @@ export function apply(ctx, config) {
         return { ok: true, resolved: false, error: messageOf(error).slice(0, 300) }
       }
     })
-    const grokRefPattern = /^GROK_BUILD_OAUTH(?:_\d+)?$/
     const chatgptRefPattern = /^CHATGPT_OAUTH(?:_\d+)?$/
+    const geminiRefPattern = /^GEMINI_OAUTH(?:_\d+)?$/
     const oauthRef = (value, pattern, fallback) => {
       if (value === undefined || value === null || value === '') return fallback
       if (typeof value !== 'string' || !pattern.test(value)) throw new Error('invalid OAuth account reference')
@@ -1778,50 +1961,6 @@ export function apply(ctx, config) {
       try { value = new URL(request.url).searchParams.get('ref') ?? undefined } catch { value = undefined }
       return oauthRef(value, pattern, fallback)
     }
-    route(GROK_ROUTE + '/start', ['POST'], async () => ({ ok: true, device: await startGrokDevice() }))
-    route(GROK_ROUTE + '/poll', ['POST'], async (request) => {
-      const input = await body(request)
-      const deviceCode = typeof input.deviceCode === 'string' ? input.deviceCode : ''
-      if (deviceCode.length === 0) return { ok: false, error: 'missing deviceCode' }
-      const result = await pollGrokDevice(ctx, deviceCode, oauthRef(input.ref, grokRefPattern, GROK_REF))
-      return { ok: true, ...result }
-    })
-		route(GROK_ROUTE + '/status', ['GET'], async (request) => {
-			const ref = queryRef(request, grokRefPattern, GROK_REF)
-			const tokens = await readGrokTokens(ctx, ref)
-			if (tokens === undefined) return { ok: true, signedIn: false }
-			const fresh = await ensureGrokTokens(ctx, ref)
-			const active = await enrichGrokIdentity(ctx, fresh ?? tokens, ref)
-			let billing
-      try {
-        billing = await grokBillingFromBundle(JSON.stringify(fresh ?? tokens))
-      } catch {
-        billing = undefined
-      }
-      return {
-        ok: true,
-        signedIn: true,
-				email: active.email,
-				userId: active.userId,
-				displayLabel: grokAccountIdentity(active),
-				expiresAt: active.expiresAt,
-        plan: billing?.plan,
-        quota: billing === undefined ? undefined : {
-          percent: billing.percent,
-          period: billing.periodKind,
-          periodEnd: billing.periodEnd,
-        },
-      }
-    })
-    route(GROK_ROUTE + '/probe', ['POST'], async (request) => {
-      const input = await body(request)
-      return { ok: true, probe: await probeGrok(ctx, oauthRef(input.ref, grokRefPattern, GROK_REF)) }
-    })
-    route(GROK_ROUTE + '/logout', ['POST'], async (request) => {
-      const input = await body(request)
-      await clearGrokTokens(ctx, oauthRef(input.ref, grokRefPattern, GROK_REF))
-      return { ok: true }
-    })
     route(CHATGPT_ROUTE + '/start', ['POST'], async () => ({ ok: true, device: await startChatGptDevice() }))
     route(CHATGPT_ROUTE + '/poll', ['POST'], async (request) => {
       const input = await body(request)
@@ -1854,6 +1993,43 @@ export function apply(ctx, config) {
     route(CHATGPT_ROUTE + '/logout', ['POST'], async (request) => {
       const input = await body(request)
       await clearChatGptTokens(ctx, oauthRef(input.ref, chatgptRefPattern, CHATGPT_REF))
+      return { ok: true }
+    })
+    route(GEMINI_ROUTE + '/start', ['POST'], async () => ({ ok: true, login: startGeminiLogin() }))
+    route(GEMINI_ROUTE + '/complete', ['POST'], async (request) => {
+      const input = await body(request)
+      const ref = oauthRef(input.ref, geminiRefPattern, GEMINI_REF)
+      try {
+        const tokens = await completeGeminiLogin(ctx, input.flowId, input.code, ref)
+        return { ok: true, tokens: { email: tokens.email, userId: tokens.userId, expiresAt: tokens.expiresAt } }
+      } catch (error) {
+        return { ok: false, error: String(error?.message ?? error).slice(0, 300) }
+      }
+    })
+    route(GEMINI_ROUTE + '/status', ['GET'], async (request) => {
+      const ref = queryRef(request, geminiRefPattern, GEMINI_REF)
+      const tokens = await readGeminiTokens(ctx, ref)
+      if (tokens === undefined) return { ok: true, signedIn: false }
+      let active = tokens
+      try { active = (await ensureGeminiTokens(ctx, ref)) ?? tokens } catch {}
+      try { active = await enrichGeminiIdentity(ctx, active, ref) } catch {}
+      return {
+        ok: true,
+        signedIn: true,
+        email: active.email,
+        userId: active.userId,
+        displayLabel: geminiAccountIdentity(active),
+        expiresAt: active.expiresAt,
+        plan: active.plan,
+      }
+    })
+    route(GEMINI_ROUTE + '/probe', ['POST'], async (request) => {
+      const input = await body(request)
+      return { ok: true, probe: await probeGemini(ctx, oauthRef(input.ref, geminiRefPattern, GEMINI_REF)) }
+    })
+    route(GEMINI_ROUTE + '/logout', ['POST'], async (request) => {
+      const input = await body(request)
+      await clearGeminiTokens(ctx, oauthRef(input.ref, geminiRefPattern, GEMINI_REF))
       return { ok: true }
     })
   })

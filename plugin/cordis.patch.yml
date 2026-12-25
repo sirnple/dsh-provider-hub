@@ -1,5 +1,37 @@
-# Provider & account manager. Inserts only our own row; every existing DSH
-# component keeps its own configuration and lifecycle.
 - insert:
     - id: provider-accounts
       name: "@sirnple/dsh-provider-hub"
+    - id: provider-agents
+      name: "@sirnple/dsh-provider-hub/agent"
+      config:
+        enabled: true
+        # Official Grok Build CLI only. Empty command auto-discovers the CLI;
+        # it never reads the DSH credential store or GROK_BUILD_OAUTH.
+        providerName: grok-build
+        command: ""
+        model: ""
+        effort: ""
+        permissionMode: acceptEdits
+        alwaysApprove: false
+        noSubagents: true
+        noAutoUpdate: true
+    - id: tool-provider-agents-grok
+      name: "@deepseek-ai/dsh-tool-subagent"
+      config:
+        # Keep the established tool name. This row is one-shot only and
+        # advertises no parent-history, schema, persona or depth capabilities.
+        provider: grok-build
+        toolName: grok_subagent
+        maxDepth: provider-managed
+        backgroundMode: one-shot
+        modelSelectionSettings: false
+        enableRunInBackground: true
+    - id: tool-provider-agents-google
+      name: "@deepseek-ai/dsh-tool-subagent"
+      config:
+        provider: google-ai-plan
+        toolName: google_ai_plan_subagent
+        maxDepth: provider-managed
+        backgroundMode: one-shot
+        modelSelectionSettings: false
+        enableRunInBackground: true

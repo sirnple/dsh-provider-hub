@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "providers": [
+    {
+      "id": "opencode-go",
+      "name": "OpenCode Go",
+      "env": "OPENCODE_API_KEY",
+      "balanceKind": "opencode-zen",
+      "kind": "model"
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI API",
+      "env": "OPENAI_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "anthropic",
+      "name": "Claude Platform",
+      "env": "ANTHROPIC_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek API",
+      "env": "DEEPSEEK_API_KEY",
+      "balanceKind": "deepseek",
+      "kind": "model"
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter API",
+      "env": "OPENROUTER_API_KEY",
+      "balanceKind": "openrouter",
+      "kind": "model"
+    },
+    {
+      "id": "google",
+      "name": "Gemini API",
+      "env": "GEMINI_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "groq",
+      "name": "Groq API",
+      "env": "GROQ_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral AI Studio",
+      "env": "MISTRAL_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "xai",
+      "name": "xAI API",
+      "env": "XAI_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT Subscription",
+      "env": "CHATGPT_OAUTH",
+      "oauth": true,
+      "kind": "model"
+    },
+    {
+      "id": "huawei-maas",
+      "name": "华为云 MaaS",
+      "env": "HUAWEI_MAAS_API_KEY",
+      "baseURL": "https://api.modelarts-maas.com/openai/v1",
+      "api": "openai-completions",
+      "models": [
+        "glm-5.3",
+        "deepseek-v4.1-flash-1017",
+        "DeepSeek-V4.1-Flash-1214"
+      ],
+      "hintKey": "presetHuaweiMaasHint",
+      "kind": "model"
+    },
+    {
+      "id": "workbuddy",
+      "name": "WorkBuddy（网关）",
+      "env": "WORKBUDDY_API_KEY",
+      "baseURL": "http://127.0.0.1:8000/v1",
+      "api": "openai-completions",
+      "hintKey": "presetWorkbuddyHint",
+      "kind": "model"
+    },
+    {
+      "id": "zai",
+      "name": "Z.AI API",
+      "env": "ZAI_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "zai-coding-cn",
+      "name": "Z.AI Coding CN",
+      "env": "ZAI_CODING_CN_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "moonshotai",
+      "name": "Moonshot AI API",
+      "env": "MOONSHOT_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "kimi-coding",
+      "name": "Kimi For Coding",
+      "env": "KIMI_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "qwen-token-plan",
+      "name": "Qwen Token Plan",
+      "env": "QWEN_TOKEN_PLAN_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax API",
+      "env": "MINIMAX_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "cerebras",
+      "name": "Cerebras Inference",
+      "env": "CEREBRAS_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "together",
+      "name": "Together AI",
+      "env": "TOGETHER_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "fireworks",
+      "name": "Fireworks AI",
+      "env": "FIREWORKS_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA API Catalog",
+      "env": "NVIDIA_API_KEY",
+      "kind": "model"
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face Inference Providers",
+      "env": "HF_TOKEN",
+      "kind": "model"
+    },
+    {
+      "id": "grok-build",
+      "name": "Grok Build",
+      "kind": "agent",
+      "runtime": "grok-acp",
+      "route": "acp-grok",
+      "login": "official-cli"
+    },
+    {
+      "id": "google-ai-plan",
+      "name": "Google AI Plan",
+      "kind": "agent",
+      "runtime": "agy-acp",
+      "login": "official-agy"
+    }
+  ]
+}

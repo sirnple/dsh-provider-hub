@@ -60,11 +60,11 @@ key 今天用了多少、哪个账号还有额度。这个插件把「提供商 
 
 华为云的模型服务有两层，只有其中一层能接进 DSH：
 
-- **MaaS（ModelArts 模型即服务）** —— 官方 OpenAI 兼容端点 + API Key，按 token 计费。插件里已经预置厂商模板：**添加提供商 → 自定义端点 → 厂商模板 → 华为云 MaaS**，会填好端点
-  `https://api-ap-southeast-1.modelarts-maas.com/v1`、协议 `openai-completions`、凭据引用 `HUAWEI_MAAS_API_KEY`，你只需把区域段换成控制台里的那个（如 `cn-north-4`）并粘 API Key，然后「探测模型」。
+- **MaaS（ModelArts 模型即服务）** —— 官方 OpenAI 兼容端点 + API Key，按 token 计费。在 **添加提供商 → 华为云 MaaS** 中选择即可，协议为 `openai-completions`，凭据引用为 `HUAWEI_MAAS_API_KEY`。端点按控制台站点填写：中国站（西南-贵阳一）为 `https://api.modelarts-maas.com/openai/v1`，国际站（中国-香港）为 `https://api-ap-southeast-1.modelarts-maas.com/openai/v1`；页面预填中国站端点并允许修改，同时预填 `glm-5.3`、`deepseek-v4.1-flash-1017`、`DeepSeek-V4.1-Flash-1214` 三个模型 ID，模型列表也可手工编辑。
+- **API Key 按区域创建且不支持跨区域使用**，新建后通常需要等待几分钟生效。探测模型是可选操作：不探测或探测返回 401 时，页面会显示失败原因，但仍可使用预填、手工填写甚至留空的模型 ID 列表保存提供商和密钥。没有模型 ID 时不会写入空的 `llm-pi-ai` 路由，卡片显示「待填模型 / 密钥已保存，未启用路由」；点击卡片上的 **编辑模型** 补填至少一个 ID 后才会创建生效路由，清空模型会移除路由但保留提供商、账号和密钥。保存不代表凭据已通过验证，实际请求仍由服务端鉴权。
 - **码道（CodeArts Agent）** —— 订阅制 IDE 产品（个人体验版免费，可升级套餐），登录走华为云账号浏览器 SSO。它**没有公开 API**：模型调用由本地 AgentKernel 经 `snapengine-apig.cn-north-7.myhuaweicloud.com` 用 `X-Auth-Token`（IAM 临时令牌）发起。要把它接进来只能复制官方客户端的请求，令牌约 24 小时过期且没有免密的刷新路径——插件不会存你的账号密码，所以这条路目前不做内置适配。
 
-实测记录（2026-11）：`GET https://api-ap-southeast-1.modelarts-maas.com/v1/models` 返回 401（端点存在，缺 Key）；`cn-north-4` / `cn-south-1` 域名在本机不解析，按控制台给的区域域名填写即可。
+说明（2026-12）：OpenAI SDK 的 `base_url` 需要带 `/openai/v1` 路径，原先预填的 `/v1` 不是文档中的兼容接口基址。对 `…/v1/models`、`…/openai/v1/models`、`…/v1/chat/completions`、`…/openai/v1/chat/completions` 和 `…/v2/chat/completions` 发送占位 Bearer Key 时，五个地址都返回 HTTP 401 与 `ModelArts.81003`，因此单看 401 无法区分是密钥、区域还是路径问题；插件会同时修正预填基址并允许跳过探测保存。参考：[华为云 OpenAI 兼容接口（中国站）](https://support.huaweicloud.com/model-call-maas/model-call-021.html)、[首次调用大模型 API（国际站）](https://support.huaweicloud.com/intl/zh-cn/qs-maas/qs-maas-0001.html)。
 
 ## WorkBuddy（腾讯）
 
@@ -115,7 +115,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 **设置 → 模型提供商与账号**
 
 - 提供商卡片：id、是否目录提供商、当前活跃账号；每行一个账号，含凭据引用、配额条、今日用量
-- 添加提供商：目录提供商（列表可选，选中后填 key）、自定义端点（协议 + 端点 + 探测模型）、Grok Build（直接登录）
+- 添加提供商：列表底部的内联表单参考原生模型设置；第三方模型提供商（下拉选择后填 API Key）、自定义模型 API（协议 + 地址 + 探测或手填模型）、Grok Build（直接登录）
 - 自动换号开关：错误码可勾选，显示「每个请求最多切换几次」
 - 自动压缩阈值：窗口百分比 / 固定 token 预算切换、按模型覆盖（官方 `Menu` 搜索式下拉框从当前 DSH 模型目录选择并按提供商分组，选择后即检测模型的上下文窗口、输出预留与可用输入上限，容量、不可用原因与截断后的实际触发值全部就地显示）；保存后下一次原生压力检查即生效，无需重启。已安装的 `dsh-context` 侧栏“自动压缩触发线”和保留区图形会显示实际生效的百分比、全局 token 预算或模型覆盖预算；这需要其本机客户端安装配套的只读桥接补丁，见 [插件开发文档](plugin/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](plugin/README.md)。
 - 目录导入：把已在 `llm-pi-ai` 里手配的路由纳管，不改动密钥与模型

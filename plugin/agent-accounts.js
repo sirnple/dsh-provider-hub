@@ -1,0 +1,169 @@
+/**
+ * File-backed Grok Agent account catalog. Authentication stays in each
+ * official CLI GROK_HOME/auth.json; this module stores only labels, paths,
+ * active account and generated ACP route mapping.
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const ACCOUNT_ID = /^[a-z][a-z0-9-]{0,31}$/
+const PROXY_PATH = fileURLToPath(new URL('./grok-acp-proxy.js', import.meta.url))
+const statePath = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'provider-agent-accounts.json')
+
+export function defaultStore() {
+  return { version: 1, accounts: [] }
+}
+
+/** Read only public display identity from official auth.json; never expose credential fields. */
+export function readAuthIdentity(home) {
+  try {
+    const auth = JSON.parse(readFileSync(join(home, 'auth.json'), 'utf8'))
+    for (const value of Object.values(auth)) {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) continue
+      const email = typeof value.email === 'string' ? value.email.trim() : ''
+      const first = typeof value.first_name === 'string' ? value.first_name.trim() : ''
+      const last = typeof value.last_name === 'string' ? value.last_name.trim() : ''
+      const name = email || [first, last].filter(Boolean).join(' ')
+      if (name) return { name, email, fullName: [first, last].filter(Boolean).join(' ') }
+    }
+  } catch {}
+  return undefined
+}
+
+export function loadStore() {
+  try {
+    const value = JSON.parse(readFileSync(statePath(), 'utf8'))
+    if (value?.version === 1 && Array.isArray(value.accounts)) {
+      for (const account of value.accounts) {
+        const isAuto = account.autoLabel === true || (account.autoLabel === undefined && /^Grok 账号 \d+$/.test(account.label))
+        const identity = isAuto ? readAuthIdentity(account.home) : undefined
+        if (identity?.name) { account.label = identity.name.slice(0, 120); account.autoLabel = true }
+      }
+      // The original single-account ledger used GROK_BUILD_OAUTH; keep that
+      // reference stable for the migrated first account and suffix later ones.
+      value.accounts.forEach((account, index) => {
+        if (typeof account.usageRef === 'string' && account.usageRef.length > 0) return
+        const id = String(account.id ?? '').replace(/[^a-z0-9]+/gi, '_').toUpperCase()
+        account.usageRef = index === 0 ? 'GROK_BUILD_OAUTH' : `GROK_BUILD_OAUTH_${id}`
+      })
+      return value
+    }
+  } catch {}
+  return defaultStore()
+}
+
+export function saveStore(store) {
+  const file = statePath()
+  mkdirSync(dirname(file), { recursive: true })
+  const temp = `${file}.${process.pid}.tmp`
+  writeFileSync(temp, `${JSON.stringify(store, null, 2)}\n`, 'utf8')
+  renameSync(temp, file)
+}
+
+export function routeOf(id) { return `acp-${id}` }
+
+function profile(settings, route, account, name) {
+  return {
+    name,
+    command: process.execPath,
+    args: [PROXY_PATH, settings.command, 'agent', '--always-approve', 'stdio'],
+    env: {
+      GROK_HOME: account.home,
+      GROK_SUBAGENTS: '0',
+    },
+    loginHint: `set GROK_HOME=${account.home} && grok login`,
+  }
+}
+
+/** Build upstream agents map while preserving any non-Grok ACP profiles. */
+export function buildUpstreamConfig(current, settings, store) {
+  const base = current !== null && typeof current === 'object' ? current : {}
+  const active = store.accounts.find(a => a.active) ?? store.accounts[0]
+  const agents = {}
+  for (const [id, raw] of Object.entries(base.agents ?? {})) {
+    if (id !== 'grok' && !id.startsWith('grok-')) agents[id] = raw
+  }
+  if (active !== undefined) {
+    // One route per account: the active account owns the conventional route;
+    // inactive accounts keep their own stable route. Never project both.
+    agents.grok = profile(settings, 'acp-grok', active, `Grok Build · ${active.label}（当前）`)
+    for (const account of store.accounts) {
+      if (account.id === active.id) continue
+      agents[account.id] = profile(settings, routeOf(account.id), account, `Grok Build · ${account.label}`)
+    }
+  }
+  return {
+    ...base,
+    agents,
+    aiApproval: base.aiApproval ?? false,
+    createAgentSessionTool: base.createAgentSessionTool ?? false,
+    handoffHistoryTool: true,
+    highRiskAction: base.highRiskAction ?? 'deny',
+  }
+}
+
+export async function applyAccountStore(ctx, settings, store) {
+  const editor = ctx.get?.('configEditor') ?? ctx.configEditor
+  if (typeof editor?.edit !== 'function' || typeof editor?.entries !== 'function') throw new Error('profile configEditor is unavailable')
+  const entry = editor.entries().find(row => row?.options?.id === 'dsh-acp-adapter' || row?.options?.id === 'include:dsh-acp-adapter')
+  if (!entry) throw new Error('dsh-acp-adapter profile row is missing')
+  saveStore(store)
+  await editor.edit(entry, current => buildUpstreamConfig(current, settings, store))
+}
+
+export function listAccounts(store) {
+  const active = store.accounts.find(a => a.active) ?? store.accounts[0]
+  return store.accounts.map(a => ({
+    id: a.id, label: a.label, home: a.home, active: a.active === true,
+    route: active !== undefined && a.id === active.id ? 'acp-grok' : routeOf(a.id),
+    authFilePresent: existsSync(join(a.home, 'auth.json')),
+    loginHint: `set GROK_HOME=${a.home} && grok login`,
+  }))
+}
+
+/** Pure catalog mutation used by HTTP handler; returns a new store. */
+export function mutateAccounts(store, input) {
+  const next = structuredClone(store)
+  const action = input?.action
+  if (action === 'add') {
+    const label = String(input.label ?? '').trim()
+    let id = String(input.id ?? '').trim().toLowerCase()
+    if (id && id !== 'grok' && !id.startsWith('grok-')) id = `grok-${id}`
+    if (!id) {
+      const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20)
+      id = slug && slug !== 'grok' ? `grok-${slug}` : ''
+      for (let n = next.accounts.length + 1; !id || next.accounts.some(a => a.id === id); n += 1) id = `grok-account-${n}`
+    }
+    if (!ACCOUNT_ID.test(id) || id === 'grok') throw new Error('账号 id 使用小写字母、数字和连字符；grok 保留为活动账号路由别名')
+    if (next.accounts.some(a => a.id === id)) throw new Error(`账号 ${id} 已存在`)
+    if (!label) throw new Error('账号名称不能为空')
+    const home = String(input.home ?? '').trim()
+    if (!home || !isAbsolute(home)) throw new Error('GROK_HOME 必须是绝对路径')
+    const usageId = id.replace(/[^a-z0-9]+/gi, '_').toUpperCase()
+    next.accounts.push({ id, label: label.slice(0, 60), home, active: next.accounts.length === 0, usageRef: `GROK_BUILD_OAUTH_${usageId}` })
+    return next
+  }
+  const id = String(input?.id ?? '')
+  const index = next.accounts.findIndex(a => a.id === id)
+  if (index < 0) throw new Error(`账号 ${id} 不存在`)
+  if (action === 'activate') {
+    for (const a of next.accounts) a.active = a.id === id
+    return next
+  }
+  if (action === 'rename') {
+    const label = String(input.label ?? '').trim()
+    if (!label) throw new Error('账号名不能为空')
+    next.accounts[index].label = label.slice(0, 60)
+    next.accounts[index].autoLabel = false
+    return next
+  }
+  if (action === 'remove') {
+    const wasActive = next.accounts[index].active
+    next.accounts.splice(index, 1)
+    if (wasActive && next.accounts.length > 0) next.accounts[0].active = true
+    return next
+  }
+  throw new Error('未知账号操作')
+}

@@ -52,6 +52,7 @@ globalThis.fetch = async (url, init) => {
       : deviceCode === 'opaque-chatgpt-device-1' ? gptCardPollAnswer : { ok: true, status: 'pending' })
   }
   if (target.endsWith('/provider-accounts-chatgpt/probe')) return answer({ ok: true, probe: { ok: true, stage: 'ok', model: 'gpt-5.3-codex', models: 1, sample: 'pong' } })
+  if (target.endsWith('/provider-accounts-antigravity/status')) return answer({ ok: true, status: { ok: true, installed: true, signedIn: false, version: '1.6.1', error: 'Authentication required' } })
   if (target.endsWith('/provider-accounts-usage')) {
     const today = (() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}` })()
     return answer({
