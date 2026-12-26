@@ -26,6 +26,11 @@ import { dirname, join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { installCompaction } from './compaction.js'
 import {
+  bindExternalCompactionPolicy,
+  notifyExternalCompactionChanged,
+  scheduleOutsideHotReload,
+} from './external-compaction.js'
+import {
   CHATGPT_PROVIDER,
   CHATGPT_REF,
   bindChatGptAdapter,
@@ -1821,6 +1826,12 @@ export function modelLimitsFromInfo(provider, model, info) {
  * @param {object} config - validated {@link Config} value holding volatile references.
  */
 export function apply(ctx, config) {
+  bindExternalCompactionPolicy(config.compaction)
+  ctx.on('loader/volatile-update', (paths) => {
+    if (Array.isArray(paths) && paths.some(path => Array.isArray(path) && path[0] === 'compaction')) {
+      notifyExternalCompactionChanged()
+    }
+  })
   installHandoffTitles(ctx, (message, error) => warn(ctx, message, error))
   installHandoffPermissions(ctx, (message, error) => warn(ctx, message, error))
   installUsageHooks({
@@ -1848,11 +1859,11 @@ export function apply(ctx, config) {
     let attempts = 0
     let disposed = false
     const attempt = () => {
-      timer = setTimeout(async () => {
+      timer = scheduleOutsideHotReload(child, async () => {
         if (disposed) return
         try {
           await retireModelProviderEntries(child, config)
-          await projectGoogleAcp(child)
+          await projectGoogleAcp(child, undefined, config.compaction)
         } catch (error) {
           if (!disposed && /HMR transactions cannot be nested/i.test(String(error?.message ?? error)) && attempts < 20) {
             attempts += 1

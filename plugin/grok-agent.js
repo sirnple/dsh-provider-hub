@@ -9,6 +9,7 @@ import z from '@deepseek-ai/schemastery'
 import { applyAccountStore, listAccounts, loadStore, mutateAccounts, readAuthIdentity, routeOf } from './agent-accounts.js'
 import { registerGoogleAgent } from './google-agent.js'
 import { normalizedTokenUsage, usageAttempt, usageOutcome } from './usage-hooks.js'
+import { scheduleOutsideHotReload, subscribeExternalCompaction } from './external-compaction.js'
 
 /** Cordis 插件名（cordis.patch.yml 里条目的 name）。 */
 export const name = 'providerAgentsGrok'
@@ -570,7 +571,7 @@ export function apply(ctx, config) {
 		let disposed = false
 		let attempts = 0
 		const project = () => {
-			timer = setTimeout(async () => {
+			timer = scheduleOutsideHotReload(child, async () => {
 				if (disposed) return
 				const store = loadStore()
 				if (store.accounts.length === 0) return
@@ -587,8 +588,14 @@ export function apply(ctx, config) {
 			}, attempts === 0 ? 700 : 1000)
 		}
 		project()
+		const unsubscribe = subscribeExternalCompaction(() => {
+			if (disposed) return
+			clearTimeout(timer)
+			project()
+		})
 		child.effect(() => () => {
 			disposed = true
+			unsubscribe()
 			clearTimeout(timer)
 		}, 'provider-agents: project saved Grok ACP profiles')
 	})

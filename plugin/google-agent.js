@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizedTokenUsage, usageAttempt, usageOutcome } from './usage-hooks.js'
 import { USAGE_ENV, usageSpoolDir } from './usage-spool.js'
+import { AGY_COMPACTION_ENV, antigravityCompactionValue } from './external-compaction.js'
 
 export const GOOGLE_AGENT_PROVIDER = 'google-ai-plan'
 const GOOGLE_SYSTEM_USAGE_REF = 'GOOGLE_AI_PLAN_SYSTEM'
@@ -136,7 +137,7 @@ export async function queryGoogleUsage(command = resolveAgy(), ref) {
 }
 
 /** Project the active Google AI Plan account into the ACP adapter's model-menu profiles. */
-export async function projectGoogleAcp(ctx, command = resolveAgy()) {
+export async function projectGoogleAcp(ctx, command = resolveAgy(), compaction) {
   const editor = typeof ctx?.get === 'function' ? (ctx.get('configEditor') ?? ctx.configEditor) : ctx?.configEditor
   if (typeof editor?.edit !== 'function' || typeof editor?.entries !== 'function') return false
   const entry = editor.entries().find(row => row?.options?.id === 'dsh-acp-adapter' || row?.options?.id === 'include:dsh-acp-adapter')
@@ -148,7 +149,7 @@ export async function projectGoogleAcp(ctx, command = resolveAgy()) {
   if (!account) { const statusResult = await status(command, null); if (statusResult.email) label = statusResult.email }
   const env = {
     AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
-    AGY_CLI_AUTO_COMPACT_OVERRIDE: '100%',
+    [AGY_COMPACTION_ENV]: antigravityCompactionValue(compaction),
     [USAGE_ENV.provider]: GOOGLE_AGENT_PROVIDER,
     [USAGE_ENV.ref]: googleUsageRef(activeId),
     [USAGE_ENV.spool]: usageSpoolDir(),

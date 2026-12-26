@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { withExternalCompaction } from './external-compaction.js'
 
 export const ACCOUNT_ID = /^[a-z][a-z0-9-]{0,31}$/
 const PROXY_PATH = fileURLToPath(new URL('./grok-acp-proxy.js', import.meta.url))
@@ -66,7 +67,7 @@ export function saveStore(store) {
 
 export function routeOf(id) { return `acp-${id}` }
 
-function profile(settings, route, account, name) {
+function profile(settings, route, account, name, compaction) {
   return {
     name,
     runtime: 'grok',
@@ -74,16 +75,16 @@ function profile(settings, route, account, name) {
     // Only server-qualified tools on the DSH bridge server prefix are allowed
     // at launch. Grok's own tools and other MCP servers keep their own rules.
     args: [PROXY_PATH, settings.command, '--allow', GROK_DSH_ALLOW_RULE, 'agent', '--no-leader', 'stdio'],
-    env: {
+    env: withExternalCompaction({
       GROK_HOME: account.home,
       GROK_SUBAGENTS: '0',
-    },
+    }, compaction),
     loginHint: `set GROK_HOME=${account.home} && grok login`,
   }
 }
 
 /** Build upstream agents map while preserving any non-Grok ACP profiles. */
-export function buildUpstreamConfig(current, settings, store) {
+export function buildUpstreamConfig(current, settings, store, compaction) {
   const base = current !== null && typeof current === 'object' ? current : {}
   const active = store.accounts.find(a => a.active) ?? store.accounts[0]
   const agents = {}
@@ -93,10 +94,10 @@ export function buildUpstreamConfig(current, settings, store) {
   if (active !== undefined) {
     // One route per account: the active account owns the conventional route;
     // inactive accounts keep their own stable route. Never project both.
-    agents.grok = profile(settings, 'acp-grok', active, `Grok Build · ${active.label}（当前）`)
+    agents.grok = profile(settings, 'acp-grok', active, `Grok Build · ${active.label}（当前）`, compaction)
     for (const account of store.accounts) {
       if (account.id === active.id) continue
-      agents[account.id] = profile(settings, routeOf(account.id), account, `Grok Build · ${account.label}`)
+      agents[account.id] = profile(settings, routeOf(account.id), account, `Grok Build · ${account.label}`, compaction)
     }
   }
   return {
@@ -109,13 +110,13 @@ export function buildUpstreamConfig(current, settings, store) {
   }
 }
 
-export async function applyAccountStore(ctx, settings, store) {
+export async function applyAccountStore(ctx, settings, store, compaction) {
   const editor = ctx.get?.('configEditor') ?? ctx.configEditor
   if (typeof editor?.edit !== 'function' || typeof editor?.entries !== 'function') throw new Error('profile configEditor is unavailable')
   const entry = editor.entries().find(row => row?.options?.id === 'dsh-acp-adapter' || row?.options?.id === 'include:dsh-acp-adapter')
   if (!entry) throw new Error('dsh-acp-adapter profile row is missing')
   saveStore(store)
-  await editor.edit(entry, current => buildUpstreamConfig(current, settings, store))
+  await editor.edit(entry, current => buildUpstreamConfig(current, settings, store, compaction))
 }
 
 export function listAccounts(store) {
