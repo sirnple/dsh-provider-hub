@@ -37,7 +37,7 @@
 - 修复 Provider Hub 热重载后原生压缩策略未重新接管实时引擎的问题。
 - Antigravity 与 Grok Build 各自增加默认关闭的「覆盖外部 Agent 默认阈值」开关。关闭时不发送 DSH 全局或提供商百分比，并由启动代理删除可能从 Host 继承的同名变量；开启后提供商单独百分比优先，未设置时继承全局百分比。外部 Agent 关闭覆盖时，Provider Hub 也不让原生压缩 wrapper 对该路由施加 DSH 全局阈值。
 - 移除未获 dsh-context 上游读取的私有全局估算器与本地兼容补丁；dsh-context 库存版仍显示其自身按 `80%` 计算的估算线，实际压缩策略不受影响。
-- `plugin/README.md`、根 `README.md`、`plugin/DEVELOPMENT.md`、`plugin/locale/zh.json`、`plugin/locale/en.json` 已同步上述行为；`plugin/package.json` 版本为 `0.4.2`。`v0.4.1` 标签已先建立在 `f19ccb2`，但该版本未发布；按根 `AGENTS.md` 标签不可移动，因此市场说明与 locale 补全后升为 `0.4.2` 并在新的发布提交打 `v0.4.2`，npm 只发布 `0.4.2`。
+- `plugin/README.md`、根 `README.md`、`plugin/DEVELOPMENT.md`、`plugin/locale/zh.json`、`plugin/locale/en.json` 已同步上述行为；`plugin/package.json` 版本为 `0.4.2`。`v0.4.1` 标签与已发布的 npm `0.4.1` 对应 `f19ccb2`；该包内 locale 摘要与市场维护文档仍是旧文案。按根 `AGENTS.md` 标签不可移动，因此补全 locale 摘要和本指南后升为 `0.4.2`，在新的发布提交 `c92ab37` 打 `v0.4.2`。npm 只应再发布 `0.4.2`，不得重新发布或覆盖 `0.4.1`。
 
 `dsh-acp-adapter` 的后续用量投影修复属于另一个仓库，未包含在 Provider Hub `0.4.2`：本版本依赖仍是已发布的 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6`。
 
@@ -45,9 +45,9 @@
 
 2026-12-27 核对到的状态：
 
-- `npm view @sirnple/dsh-provider-hub version dist-tags --json --registry=https://registry.npmjs.org/`：npm 上最新版本为 **`0.4.0`**，`latest` 为 `0.4.0`；`0.4.1` 与 `0.4.2` 都尚未发布，本仓库 `plugin/package.json` 已准备为 `0.4.2`。npm 账号启用一次性验证码，发布必须由维护者完成 OTP，不能通过非交互脚本绕过。
+- `npm view @sirnple/dsh-provider-hub version dist-tags --json --registry=https://registry.npmjs.org/`：npm 上最新版本为 **`0.4.1`**，`latest` 为 `0.4.1`，该版本于 `2026-12-26T19:12:45.764Z` 被接受，`gitHead` 为 `f19ccb2df896c9f124b951b63841d655be00387a`，与 `v0.4.1` 标签一致；其 integrity 为 `sha512-sG3SnNs3tkli60JGQAi58MnBZzcSEpNfXABWv/F+a+umu65PXfFk7uV/ZHvrZgij8wc4ztvIpA3FQqM7UdDp0Q==`。`0.4.2` 尚未发布，本仓库 `plugin/package.json` 已准备为 `0.4.2`。npm 账号启用一次性验证码，发布必须由维护者完成 OTP，不能通过非交互脚本绕过。
 - `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 是 Provider Hub 的必需 npm 依赖，已可从 npm 解析；本地开发 profile 仍可用指向 `dsh-acp-adapter` 仓库的 junction，但 npm 安装路径使用已发布的 `.6`。
-- `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json` 的条目摘要与版本来自目录索引和已发布 npm 元数据。2026-12-27 核对时目录仍只列出 `0.3.6`；npm 接受 `0.4.2`、目录重建并收录之前，市场详情不会自动替换为 `0.4.2` 包内的 README 与 locale 摘要。
+- `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json` 的条目摘要与版本来自目录索引和已发布 npm 元数据。2026-12-27 核对时目录仍只列出 `0.3.6`，尚未收录已发布的 `0.4.1`；npm 接受 `0.4.2`、目录重建并收录之前，市场详情不会自动替换为 `0.4.2` 包内的 README 与 locale 摘要。`v0.4.1` 与 `v0.4.2` 当前均未创建 GitHub Release；发布 `0.4.2` 后需按仓库发布流程补齐 Release 与附件，不得伪造 `v0.4.1` 的附件。
 
 所以在 npm 发布和目录构建完成前，市场详情保持旧状是预期行为；GitHub 已推送和已建 Release 都不会自动替代 npm 版本的 README。
 
