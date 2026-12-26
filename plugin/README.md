@@ -1,4 +1,4 @@
-# dsh-provider-hub · 模型提供商与账号
+# dsh-provider-hub · 提供商
 
 给 DeepSeek Harness（DSH）用户用的提供商管理插件：把多个模型服务商、多个账号、用量与订阅登录放到一个地方。
 
@@ -43,7 +43,7 @@ ChatGPT 可以添加多个账号，每个账号单独保存和刷新自己的登
 
 除了目录里的提供商，你可能还有自建的兼容端点、公司网关，或以前手工写好的提供商路由。
 
-插件把这些入口放在「设置 → 模型提供商与账号」：
+插件把这些入口放在「设置 → 提供商」：
 
 - 从 DSH 内置目录添加提供商，模型列表与能力来自目录本身；
 - 添加自定义端点，填写 API 协议、端点地址和要使用的模型；
@@ -55,8 +55,7 @@ ChatGPT 可以添加多个账号，每个账号单独保存和刷新自己的登
 上下文快满时，DSH 会自动压缩较早的对话，给新内容腾位置。如果默认触发点不合适，可以在高级设置里只按百分比调整自动压缩阈值：
 
 - **全局触发比例**：模型上下文窗口的 1–100%，默认 80%。DSH 原生压缩器和外部 Agent Provider 缺省都使用该比例。
-- **模型提供商独立阈值**：为 `chatgpt`、`opencode-go` 等由 DSH 直接调用的模型提供商单独开启一个百分比，作用于经该提供商路由的所有模型。未开启的提供商沿用全局比例。
-- **外部 Agent Provider 独立阈值**：Google AI Plan / Antigravity 与 Grok Build 各有独立开关，可分别设置整数百分比。未开启时跟随全局比例。
+- **提供商阈值**：所有提供商共用同一个列表，每行一个独立开关和整数百分比输入。ChatGPT、OpenCode Go 等 DSH 原生提供商按整个提供商覆盖，作用于经该提供商路由的所有模型；Google AI Plan / Antigravity 与 Grok Build 也在同一列表中。关闭的行继承全局比例。
 
 原来的固定 token 模式、`thresholdTokens` 与按单个模型覆盖的 `modelOverrides` 已移除；仅含数字的旧配置不会换算成百分比，而会在插件加载时迁移为只保留百分比的策略。模型提供商的阈值只控制 DSH 原生压缩；外部 Agent Provider 的阈值投影到各自启动环境，由 CLI 控制自己的内部压缩：
 
@@ -84,7 +83,7 @@ ChatGPT 可以添加多个账号，每个账号单独保存和刷新自己的登
 
 ### 从插件市场安装
 
-在 DSH 的插件发现页搜索 `dsh-provider-hub` 或 `模型提供商与账号`，进入插件详情后安装。发现页的索引更新可能晚于本仓库的 Release；如果发现页显示的版本较旧，以下面的 Release 安装包为准。
+在 DSH 的插件发现页搜索 `dsh-provider-hub` 或 `提供商`，进入插件详情后安装。发现页的索引更新可能晚于本仓库的 Release；如果发现页显示的版本较旧，以下面的 Release 安装包为准。
 
 ### 从 Release 安装或更新
 
@@ -98,7 +97,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 安装后在 DSH 设置中可以找到两个页面：
 
-- **设置 → 模型提供商与账号**：添加、编辑、切换账号；
+- **设置 → 提供商**：添加、编辑、切换账号；
 - **设置 → 用量与余额**：集中查看各提供商和账号的用量。
 
 Grok Build 原生模式还要求官方 `grok` 已在本机登录，并单独安装与当前 DSH 匹配的 `@zaimokuza/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` fork。本包的 `grok-acp-proxy.js` 是该 peer 的 stdio 兼容传输，不是第二个 ACP 实现；peer 缺失时只保留本包的一次性 `grok_subagent` 后备。原生模式的 profile 配置与七条真机验收记录见仓库 `docs/reviews/agent-provider-r6/r7-native-agent-proof.md`。
@@ -107,7 +106,7 @@ Grok Build 原生模式还要求官方 `grok` 已在本机登录，并单独安�
 
 ### 第一步：添加一个 API Key 提供商
 
-1. 打开 **设置 → 模型提供商与账号**。
+1. 打开 **设置 → 提供商**。
 2. 点击提供商列表底部的虚线按钮 **＋ 添加提供商**。表单会直接展开在列表下方，与原生模型设置一样使用内联浅灰卡片；顶部可以切换 **第三方模型提供商** 和 **自定义模型 API**。
 3. 在 **第三方模型提供商** 的 **提供商** 下拉框中选择服务商，例如 OpenCode Go、OpenAI 或 Anthropic，再填写 **API 密钥**。它的模型由 DSH 内置目录提供，不需要手工抄模型 ID。显示名称、账号标签和凭据引用名收在折叠的 **高级选项** 中，可按需修改。
 4. 点击表单右下角的 **添加提供商** 保存。目录提供商的模型来自内置目录，保存后可以直接使用。
@@ -152,7 +151,7 @@ Google 验证码只用于当次登录，令牌只保存在 DSH 的 credential st
 **Grok Build Agent：使用内置的 `provider-agents` 组件**
 
 1. 安装官方 Grok Build CLI 并用它自己的 `grok login`（按 CLI 当前帮助选择登录方式）完成登录。只需确认 `grok --version` 可运行；插件自动发现 `~/.grok/bin/grok.exe`（POSIX 为 `~/.grok/bin/grok`），也可用组件配置 `command` 或 `GROK_BUILD_AGENT_COMMAND` 指定。
-2. 安装后 `provider-agents` 和 `tool-provider-agents-grok` 两行默认随包启用；若手工停用，在「插件 → 本插件 → 包含的组件」同时启用两行。只启用一行不会得到另一个功能。`provider-accounts` 可独立运行。打开 **设置 → 模型提供商与账号**，页面底部 **Agent 提供商** 区会列出 Grok Build；点击 **添加 Agent 提供商** 可查看已添加目录，点击 **测试 Grok Build** 会通过官方 CLI 实际运行一次最小回复。
+2. 安装后 `provider-agents` 和 `tool-provider-agents-grok` 两行默认随包启用；若手工停用，在「插件 → 本插件 → 包含的组件」同时启用两行。只启用一行不会得到另一个功能。`provider-accounts` 可独立运行。打开 **设置 → 提供商**，页面底部 **Agent 提供商** 区会列出 Grok Build；点击 **添加 Agent 提供商** 可查看已添加目录，点击 **测试 Grok Build** 会通过官方 CLI 实际运行一次最小回复。
 3. 在新会话中让 DSH 调用 `grok_subagent`。DSH 把提示写入临时文件，由官方 CLI `--output-format streaming-json` 返回最终文本、停止原因与有限诊断。provider 名为 `grok-build`，不会出现在普通模型选择器。
 4. 每次调用是独立一次性运行，不继承父上下文，工具调用明细和精确用量不进入模型账本。`--no-subagents` 默认阻止再派生下一层；单次默认超时 1800000 ms。官方 CLI 的修改是否经审批取决于它自己的权限模式，本组件默认 `acceptEdits`；需要更严格行为时在组件配置里改 `permissionMode` 或 `allow`/`deny`，不要假定 DSH 审批会拦截自带工具。
 

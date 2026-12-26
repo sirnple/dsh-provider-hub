@@ -1,5 +1,5 @@
 /**
- * Host half of the `dsh-provider-hub` bundle — "模型提供商与账号".
+ * Host half of the `dsh-provider-hub` bundle — "提供商".
  *
  * The browser page keeps providers and their accounts in this plugin's settings
  * namespace; here we declare that namespace, keep the generic settings form off,

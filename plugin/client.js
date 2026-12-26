@@ -1,5 +1,5 @@
 /**
- * Browser half of the "Model Providers & Accounts" settings pages.
+ * Browser half of the "Providers" settings page.
  *
  * The first page is a `settings.section` list entry: it reads the profile
  * settings namespaces `provider-accounts` (this bundle's own Host Config) and
@@ -947,9 +947,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 		//#region locales
 		/** English strings (the key-set source of truth for this pair). */
 		const en = {
-			nav: 'Model providers',
-			title: 'Model providers and accounts',
-			intro: 'Manage the model providers this profile can use, store one API key per account, and choose the account in use.',
+			nav: 'Providers',
+			title: 'Providers',
+			intro: 'Manage the providers this profile can use, store one API key per account, and choose the account in use.',
 			refresh: 'Refresh',
 			refreshing: 'Refreshing…',
 			loading: 'Loading…',
@@ -1230,7 +1230,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			gaugeGroupLabel: 'Quota · {account}',
 			balanceChip: 'Prepaid balance',
 			usageNoAccounts: 'No account data for this provider.',
-			usageEmptyDescription: 'Usage is counted only for the providers managed on the "Model providers and accounts" page. Requests made before this plugin was installed are not counted.',
+			usageEmptyDescription: 'Usage is counted only for the providers managed on the "Providers" page. Requests made before this plugin was installed are not counted.',
 			agentProvidersTitle: 'Agent providers',
 			agentProvidersHint: 'External agents use the official CLI as their execution backend. They are separate from model routes and do not appear in the model picker.',
 			addAgentProvider: 'Add Agent provider',
@@ -1249,34 +1249,27 @@ select.pa-input{cursor:pointer;max-width:240px}
 			agentProviderTestOk: 'Completed in {ms} ms: {text}',
 			agentProviderTestFailed: 'Check failed: {error}',
 			compactionTitle: 'Automatic compaction thresholds',
-			compactionHint: 'Choose the global trigger percentage of the model context window. A model provider can override that percentage for its DSH native route; external Agent Providers have their own switches below. Every threshold is a percentage; fixed token budgets and per-model overrides are no longer supported.',
+			compactionHint: 'Set the global trigger percentage of the model context window. Override it for any provider in the list below; disabled rows inherit the global rule. Every threshold is a percentage; fixed token budgets and per-model overrides are not supported.',
 			compactionPercent: 'Global trigger ratio',
 			compactionPercentHint: '1–100%, default 80%. Lower values trigger compaction sooner and also reduce the retained history tail.',
 			compactionErrorPercent: 'The percentage must be an integer from 1 to 100.',
-			compactionProviderOverrides: 'Model provider overrides',
-			compactionProviderOverridesHint: 'Each model provider can override the global percentage for its DSH native route. Disabled rows follow the global rule. These rows do not control external Agent Providers.',
+			compactionProviderOverrides: 'Provider thresholds',
+			compactionProviderOverridesHint: 'Each provider can override the global percentage. Disabled rows inherit it. Native DSH providers apply their percentage at the next pressure check; external Agent Providers receive it when a new session starts.',
 			compactionProviderUse: 'Custom threshold for {provider}',
 			compactionProviderInherit: 'Following the global rule ({value}).',
 			compactionProviderPercentLabel: '{provider} trigger ratio',
-			compactionProviderPercentHint: '1–100%. Applies to every model routed through this provider.',
-			compactionProviderErrorPercent: 'The model provider percentage must be an integer from 1 to 100.',
-			compactionErrorDuplicateProvider: 'Each model provider may appear only once.',
-			compactionErrorMaxProviders: 'At most 64 model provider overrides are allowed.',
-			compactionCatalogFailed: 'The model provider catalog is unavailable: {message}',
-			compactionCatalogEmpty: 'No model providers are available to configure.',
+			compactionProviderPercentHint: '1–100%. Applies to the whole provider, not to individual models.',
+			compactionProviderErrorPercent: 'The provider percentage must be an integer from 1 to 100.',
+			compactionErrorDuplicateProvider: 'Each provider may appear only once.',
+			compactionErrorMaxProviders: 'At most 64 provider overrides are allowed.',
+			compactionCatalogFailed: 'The provider catalog is unavailable: {message}',
+			compactionCatalogEmpty: 'No additional providers are listed in the catalog.',
 			compactionSave: 'Save threshold settings',
 			compactionSaving: 'Saving…',
 			compactionReset: 'Restore defaults',
 			compactionSaved: 'Compaction percentages saved. Native checks use them from the next pressure check; external Agents at their next launch.',
-			compactionAgentOverrides: 'External Agent Providers',
-			compactionAgentOverridesHint: 'Each external Agent Provider has its own process-wide percentage. Disabled rows follow the global rule above; enabled rows override it for that Agent Provider, not for individual models.',
 			compactionAgentGoogle: 'Google AI Plan / Antigravity',
 			compactionAgentGrok: 'Grok Build',
-			compactionAgentUse: 'Custom percentage for {provider}',
-			compactionAgentInherit: 'Following the global rule ({value}).',
-			compactionAgentPercentLabel: '{provider} trigger ratio',
-			compactionAgentPercentHint: '1–100%. The CLI applies this percentage to its active model.',
-			compactionAgentErrorPercent: 'The Agent Provider percentage must be an integer from 1 to 100.',
 			compactionInvalid: 'Fix the highlighted fields before saving.',
 			compactionUnsaved: 'Unsaved changes',
 			compactionPercentValue: '{n}%',
@@ -1306,9 +1299,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 		}
 		/** Simplified Chinese strings (same keys as {@link en}). */
 		const zh = {
-			nav: '模型提供商与账号',
-			title: '模型提供商与账号',
-			intro: '管理此配置可使用的模型提供商，为每个账号保存一个 API 密钥，并选择当前使用的账号。',
+			nav: '提供商',
+			title: '提供商',
+			intro: '管理此配置可使用的提供商，为每个账号保存一个 API 密钥，并选择当前使用的账号。',
 			refresh: '刷新',
 			refreshing: '刷新中…',
 			loading: '载入中…',
@@ -1589,7 +1582,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			gaugeGroupLabel: '额度 · {account}',
 			balanceChip: '预付余额',
 			usageNoAccounts: '该提供商暂无账号数据。',
-			usageEmptyDescription: '用量仅统计「模型提供商与账号」页中管理的提供商。安装本插件之前的请求不会被计入。',
+			usageEmptyDescription: '用量仅统计「提供商」页中管理的提供商。安装本插件之前的请求不会被计入。',
 			agentProvidersTitle: 'Agent 提供商',
 			agentProvidersHint: '外部 Agent 由官方 CLI 自己执行推理与自带工具；它不属于普通模型路由，不会出现在模型选择器。',
 			addAgentProvider: '添加 Agent 提供商',
@@ -1608,34 +1601,27 @@ select.pa-input{cursor:pointer;max-width:240px}
 			agentProviderTestOk: '耗时 {ms} ms，返回：{text}',
 			agentProviderTestFailed: '检测未通过：{error}',
 			compactionTitle: '自动压缩阈值',
-			compactionHint: '按模型上下文窗口设置全局触发百分比。模型提供商可为自己的 DSH 原生路由覆盖该百分比；外部 Agent Provider 使用下方独立开关。所有阈值均为百分比，不再支持固定 token 预算或按模型覆盖。',
+			compactionHint: '按模型上下文窗口设置全局触发百分比。可在下方为任意提供商单独覆盖；关闭的行继承全局规则。所有阈值均为百分比，不支持固定 token 预算或按模型覆盖。',
 			compactionPercent: '全局触发比例',
 			compactionPercentHint: '范围 1–100%，默认 80%。阈值越低，压缩触发越早，同时会相应缩小最近历史的保留尾部。',
 			compactionErrorPercent: '百分比必须是 1 至 100 的整数。',
-			compactionProviderOverrides: '模型提供商独立阈值',
-			compactionProviderOverridesHint: '每个模型提供商可为自己的 DSH 原生路由覆盖全局百分比。关闭的行跟随全局规则；这些开关不控制外部 Agent Provider。',
+			compactionProviderOverrides: '提供商阈值',
+			compactionProviderOverridesHint: '每个提供商都可覆盖全局百分比，关闭的行继承全局规则。DSH 原生提供商在下一次压力检查时使用新比例；外部 Agent Provider 在新会话启动或恢复时接收新比例。',
 			compactionProviderUse: '为 {provider} 设置独立百分比',
 			compactionProviderInherit: '当前跟随全局规则（{value}）。',
 			compactionProviderPercentLabel: '{provider} 触发比例',
-			compactionProviderPercentHint: '范围 1–100%，适用于经该提供商路由的所有模型。',
-			compactionProviderErrorPercent: '模型提供商百分比必须是 1 至 100 的整数。',
-			compactionErrorDuplicateProvider: '每个模型提供商只能配置一次。',
-			compactionErrorMaxProviders: '模型提供商覆盖最多允许 64 条。',
-			compactionCatalogFailed: '模型提供商目录暂不可用：{message}',
-			compactionCatalogEmpty: '当前没有可配置的模型提供商。',
+			compactionProviderPercentHint: '范围 1–100%，作用于整个提供商，不按单个模型分别配置。',
+			compactionProviderErrorPercent: '提供商百分比必须是 1 至 100 的整数。',
+			compactionErrorDuplicateProvider: '每个提供商只能配置一次。',
+			compactionErrorMaxProviders: '提供商覆盖最多允许 64 条。',
+			compactionCatalogFailed: '提供商目录暂不可用：{message}',
+			compactionCatalogEmpty: '目录中暂未列出其他提供商。',
 			compactionSave: '保存阈值设置',
 			compactionSaving: '正在保存…',
 			compactionReset: '恢复默认设置',
 			compactionSaved: '自动压缩百分比已保存：DSH 原生压缩从下一次压力检查起生效，外部 Agent 从下一次启动或恢复会话起生效。',
-			compactionAgentOverrides: '外部 Agent Provider 独立阈值',
-			compactionAgentOverridesHint: '每个外部 Agent Provider 可单独设置自己的进程级百分比。关闭时沿用上方全局规则；开启后覆盖该 Agent Provider 内的所有模型，不按单个模型分别生效。',
 			compactionAgentGoogle: 'Google AI Plan / Antigravity',
 			compactionAgentGrok: 'Grok Build',
-			compactionAgentUse: '为 {provider} 设置独立百分比',
-			compactionAgentInherit: '当前跟随全局规则（{value}）。',
-			compactionAgentPercentLabel: '{provider} 触发比例',
-			compactionAgentPercentHint: '范围 1–100%，CLI 按当前使用的模型解释该百分比。',
-			compactionAgentErrorPercent: 'Agent Provider 百分比必须是 1 至 100 的整数。',
 			compactionInvalid: '请修正标出的输入后再保存。',
 			compactionUnsaved: '有未保存的修改',
 			compactionPercentValue: '{n}%',
@@ -4224,7 +4210,7 @@ function usageSlice(data, providerId, account) {
 						? h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-oauthBox' }, h(AgentProvidersCard, { t, embedded: true }))
 						: h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-oauthBox' },
 							h('div', { className: 'ps-identity' }, h('span', { className: 'ps-name' }, 'Google AI Plan'), h('span', { className: 'ps-tag' }, '智能体'), h('span', { className: 'ps-tag ps-ok' }, 'agy ACP')),
-							h('span', { className: 'ps-count' }, '在「模型提供商与账号」的智能体列表里点击「管理账号」登录')))
+							h('span', { className: 'ps-count' }, '在「提供商」的智能体列表里点击「管理账号」登录')))
 					: h(React.Fragment, null,
 						oauthSection,
 						declaredEndpoint,
@@ -4736,7 +4722,7 @@ function usageSlice(data, providerId, account) {
 				const definition = EXTERNAL_AGENT_COMPACTION.find((item) => item.id === row.provider)
 				const enabled = row.enabled === true && definition !== undefined
 				const thresholdPercent = positiveCompactionPercent(row.percentText)
-				const rowErrors = enabled && thresholdPercent === undefined ? [t('compactionAgentErrorPercent')] : []
+				const rowErrors = enabled && thresholdPercent === undefined ? [t('compactionProviderErrorPercent')] : []
 				return { row, provider: row.provider, enabled, thresholdPercent, rowErrors }
 			})
 			const valid = errors.length === 0 && checkedProviders.every((item) => item.rowErrors.length === 0)
@@ -5173,9 +5159,12 @@ function usageSlice(data, providerId, account) {
 				h('div', { className: 'pa-compactionOverrides pa-providerCompaction' },
 					h('p', { className: 'pa-cardTitle' }, t('compactionProviderOverrides')),
 					h('p', { className: 'pa-hint' }, t('compactionProviderOverridesHint')),
-					availableProviders.length === 0
-						? h('p', { className: 'pa-hint' }, t('compactionCatalogEmpty'))
-						: h('div', { className: 'pa-compactionRows' }, availableProviders.map((provider) => {
+					state.modelCatalogError === null || state.modelCatalogError === undefined
+						? null
+						: h('p', { className: 'pa-error', role: 'alert' }, copy(t('compactionCatalogFailed'), { message: state.modelCatalogError })),
+					h('div', { className: 'pa-compactionRows' },
+						availableProviders.length === 0 ? h('p', { className: 'pa-hint' }, t('compactionCatalogEmpty')) : null,
+						availableProviders.map((provider) => {
 							const draftRow = providerRows.find((row) => row.provider === provider.id)
 							const enabled = draftRow !== undefined
 							const checked = enabled ? validation.checkedProviders[providerRows.findIndex((row) => row.provider === provider.id)] : undefined
@@ -5197,36 +5186,30 @@ function usageSlice(data, providerId, account) {
 										h('p', { className: 'pa-hint' }, t('compactionProviderPercentHint')))
 									: h('p', { className: 'pa-hint' }, copy(t('compactionProviderInherit'), { value: `${accepted.thresholdPercent}%` })),
 								invalid ? h('p', { className: 'pa-error pa-compactionRowError', role: 'alert' }, checked.rowErrors.join(' ')) : null)
-						})),
-					state.modelCatalogError === null || state.modelCatalogError === undefined
-						? null
-						: h('p', { className: 'pa-error', role: 'alert' }, copy(t('compactionCatalogFailed'), { message: state.modelCatalogError }))),
-				h('div', { className: 'pa-compactionOverrides pa-agentCompaction' },
-					h('p', { className: 'pa-cardTitle' }, t('compactionAgentOverrides')),
-					h('p', { className: 'pa-hint' }, t('compactionAgentOverridesHint')),
-					h('div', { className: 'pa-compactionRows' }, agentRows.map((row, index) => {
-						const definition = EXTERNAL_AGENT_COMPACTION.find((item) => item.id === row.provider)
-						const checked = validation.checkedAgents[index]
-						const label = t(definition.labelKey)
-						const invalid = row.enabled && checked.thresholdPercent === undefined
-						const inputLabel = copy(t('compactionAgentPercentLabel'), { provider: label })
-						return h('div', { className: 'pa-compactionRow pa-agentCompactionRow', role: 'group', 'aria-label': label, 'data-provider-id': row.provider, key: row.provider },
-							h('div', { className: 'pa-agentCompactionHead' },
-								h('span', { className: 'pa-cardTitle' }, label),
-								h(Switch, { checked: row.enabled, disabled: unavailable, label: copy(t('compactionAgentUse'), { provider: label }), onChange: (next) => toggleAgent(row.provider, next) })),
-							row.enabled
-								? h('label', { className: 'pa-field' },
-									h('span', { className: 'pa-hint' }, inputLabel),
-									h(DshInput, {
-										id: `pa-agent-percent-${row.provider}`, className: 'pa-compactionNumberInput',
-										type: 'text', inputMode: 'numeric', pattern: '[0-9]*', value: row.percentText, disabled: unavailable,
-										'aria-label': inputLabel, 'aria-invalid': invalid ? 'true' : 'false',
-										onChange: (event) => updateAgent(row.provider, event.target.value),
-									}),
-									h('p', { className: 'pa-hint' }, t('compactionAgentPercentHint')))
-								: h('p', { className: 'pa-hint' }, copy(t('compactionAgentInherit'), { value: `${accepted.thresholdPercent}%` })),
-							invalid ? h('p', { className: 'pa-error pa-compactionRowError', role: 'alert' }, checked.rowErrors.join(' ')) : null)
-					}))),
+						}),
+						agentRows.map((row, index) => {
+							const definition = EXTERNAL_AGENT_COMPACTION.find((item) => item.id === row.provider)
+							const checked = validation.checkedAgents[index]
+							const label = t(definition.labelKey)
+							const invalid = row.enabled && checked.thresholdPercent === undefined
+							const inputLabel = copy(t('compactionProviderPercentLabel'), { provider: label })
+							return h('div', { className: 'pa-compactionRow pa-agentCompactionRow', role: 'group', 'aria-label': label, 'data-provider-id': row.provider, key: row.provider },
+								h('div', { className: 'pa-agentCompactionHead' },
+									h('span', { className: 'pa-cardTitle' }, label),
+									h(Switch, { checked: row.enabled, disabled: unavailable, label: copy(t('compactionProviderUse'), { provider: label }), onChange: (next) => toggleAgent(row.provider, next) })),
+								row.enabled
+									? h('label', { className: 'pa-field' },
+										h('span', { className: 'pa-hint' }, inputLabel),
+										h(DshInput, {
+											id: `pa-agent-percent-${row.provider}`, className: 'pa-compactionNumberInput',
+											type: 'text', inputMode: 'numeric', pattern: '[0-9]*', value: row.percentText, disabled: unavailable,
+											'aria-label': inputLabel, 'aria-invalid': invalid ? 'true' : 'false',
+											onChange: (event) => updateAgent(row.provider, event.target.value),
+										}),
+										h('p', { className: 'pa-hint' }, t('compactionProviderPercentHint')))
+									: h('p', { className: 'pa-hint' }, copy(t('compactionProviderInherit'), { value: `${accepted.thresholdPercent}%` })),
+								invalid ? h('p', { className: 'pa-error pa-compactionRowError', role: 'alert' }, checked.rowErrors.join(' ')) : null)
+						}))),
 				validation.errors.length === 0 ? null : h('div', { className: 'pa-compactionErrors' }, validation.errors.map((message) => h('p', { className: 'pa-error', role: 'alert', key: message }, message))),
 				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error),
 				h('div', { className: 'pa-compactionFooter' },

@@ -2,14 +2,14 @@
 
 A DeepSeek Harness bundle that adds two pages to Settings:
 
-- **模型提供商与账号 / Model providers** — onboard third-party model providers and keep several
+- **提供商 / Providers** — onboard third-party model providers and keep several
   API-key accounts for one provider, switch the account a request uses, and fail over automatically
   when an account cannot serve a request.
 - **用量与余额 / Usage & balance** — per-account token/request accounting from the harness itself,
   plus provider-reported quota percentages, spend meters and prepaid balance where the provider
   exposes them (OpenCode Go/Zen, DeepSeek, OpenRouter).
 
-## 模型提供商与账号
+## 提供商
 
 - **接入第三方提供商** — onboard any provider the installed pi-ai catalog ships (OpenCode Go,
   OpenAI, Anthropic, DeepSeek, OpenRouter, Z.AI, Kimi, Qwen, MiniMax, …) with just an API key, or
@@ -51,7 +51,7 @@ A DeepSeek Harness bundle that adds two pages to Settings:
 
 The model picker lists **pi-ai routes**, not accounts: one provider route is one group of models
 (`opencode-go` → its catalog models). Account switching is a separate action: **使用** on the
-**模型提供商与账号** page repoints the route's `apiKeyEnv`, and automatic failover does the same when
+**提供商** page repoints the route's `apiKeyEnv`, and automatic failover does the same when
 a request hits a quota/credential failure. If you want every account to appear separately in the
 picker, that needs one route per account — and because `opencode-go` speaks three protocols
 (anthropic-messages, openai-completions, openai-responses), each account would become three declared
@@ -250,7 +250,7 @@ service, only requests to x.ai:
 Grok Build is an ordinary catalog preset, listed next to xAI — the only difference is that its
 credential is a sign-in instead of a key:
 
-1. **Model providers and accounts → Add provider → From the catalog → Grok Build (OAuth)**.
+1. **Providers → Add provider → From the catalog → Grok Build (OAuth)**.
 2. The form asks for no API key; press **Sign in**, open the shown link, enter the device code.
    The dialog polls until the token lands, then **Add provider** becomes usable.
 3. On the saved account row: the sign-in identity, the monthly quota meter and **Sign in again** /
@@ -323,7 +323,7 @@ authorization as the official Codex CLI; it never asks for an API key or API cre
 
 ### Steps
 
-1. **Model providers and accounts → Add provider → From the catalog → ChatGPT (OAuth)**.
+1. **Providers → Add provider → From the catalog → ChatGPT (OAuth)**.
 2. Press **Sign in**, open `https://auth.openai.com/codex/device`, enter the displayed one-time
    code and finish in the browser. The dialog polls until tokens land, then registers the native
    ChatGPT provider automatically with the verified email (or stable OAuth subject), closes, and
@@ -469,13 +469,13 @@ does not override pi-ai's Google provider or send an OAuth token to
 
 ## 自动压缩阈值（百分比策略）
 
-「模型提供商与账号」页底部提供自动压缩阈值卡片，配置存于本插件自己的 `provider-accounts.compaction`，整块通过同一 settings revision 写入，无需重启。策略只包含百分比：
+「提供商」页底部提供自动压缩阈值卡片，配置存于本插件自己的 `provider-accounts.compaction`，整块通过同一 settings revision 写入，无需重启。策略只包含百分比：
 
 - `thresholdPercent`（整数 1–100，默认 80）是 DSH 原生模型提供商的全局触发比例。原生引擎使用 `thresholdRatio = thresholdPercent / 100`，并按上游规则同步缩小保留尾部。
 - `providerOverrides` 最多 64 条，每条形如 `{ provider, thresholdPercent }`。原生 `compactPressure` 读取 `header.config.provider`，精确匹配时以该提供商的百分比创建只读 `config` 视图；未匹配时使用全局比例。匹配不看 `/model` 的模型 ID，因此同一个模型提供商下切换模型不会改变阈值。
 - `agentProviderOverrides` 最多两条，只接受 `provider: 'google-ai-plan' | 'grok-build'` 与 `thresholdPercent`。缺省条目继承全局百分比；Google AI Plan / Antigravity 投影为 `AGY_CLI_AUTO_COMPACT_OVERRIDE: "<pct>%"`，Grok Build 投影为 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT: "<pct>"`。外部阈值作用于整个 Agent Provider 进程，不按 CLI 内部模型区分。Provider Hub 未保存过自己的策略时 Antigravity 仍为 `100%`、Grok 不增加环境变量。
 - `modelOverrides`、`thresholdTokens` 与 `mode` 已移除。旧策略中这些固定数字字段会被忽略；宿主在加载到旧字段时通过 `configEditor.edit` 自动写回仅含 `configured`、`thresholdPercent`、`providerOverrides`、`agentProviderOverrides` 的新形状，负载中的数值 token 预算和按模型条目不会转换成百分比。旧 `agentProviderOverrides` 中 `mode: 'tokens'` 的条目同样丢弃。
-- 设置页只有全局百分比滑块、模型提供商独立百分比开关和外部 Agent Provider 独立百分比开关。模型提供商列表来自 `ctx.remote.models.catalog()`，排除 `acp-*` 与外部 Agent 自身标识；已保存但不在当前目录中的提供商仍显示以允许关闭或修改。输入控件使用 DSH `Input` 原语，开关为带 `role="switch"` 的按钮；不再提供模式切换、数字预算、模型选择菜单或模型目录限制探测。
+- 设置页只有全局百分比滑块和一个统一的“提供商阈值”列表，原生模型提供商与外部 Agent Provider 的行使用同一标题、开关标签和百分比校验，不再分设区域。原生提供商的候选来自 `ctx.remote.models.catalog()`，排除 `acp-*` 与外部 Agent 自身标识；已保存但不在当前目录中的提供商仍显示以允许关闭或修改，Google AI Plan / Antigravity 与 Grok Build 则始终列出。输入控件使用 DSH `Input` 原语，开关为带 `role="switch"` 的按钮；不再提供模式切换、数字预算、模型选择菜单或模型目录限制探测。设置导航、页面标题及包元数据的标题统一为“提供商 / Providers”。
 - 插件只读包覆 `BasicCompactionEngine` 的 `config` 与单次 `compactPressure`，不替换测量、工具结果裁剪、摘要、锁、重试、失败路径或手动 `/compact`。所有新引擎实例与已挂载的隔离 preset 实例都会接入，停用插件后回退原生路径。
 - 升级自第三方 `dsh-compact-control` 时，本插件卡片尚未保存（`configured: false`）会沿用其当前百分比，不静默改阈值；第一次在卡片保存后由本插件接管。
 - `dsh-context@0.97.0` 的侧栏“自动压缩触发线”经 `Symbol.for('dsh-context.compaction-policy')` 发布只读 `resolve(request)` 估算器（保留旧键 `dsh-provider-hub.compaction.display`）。已配置时按 `request.provider` 选择全局或提供商百分比，返回与原生一致的 `min(floor(window × percent / 100), window - reservedOutput - 65536)`；未配置时返回 `undefined`，保留原计算。客户端本地桥接补丁仍由 `scripts/patch-dsh-context-display.mjs status|apply|restore` 管理。

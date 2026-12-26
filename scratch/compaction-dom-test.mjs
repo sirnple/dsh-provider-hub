@@ -141,6 +141,7 @@ const agentRow = (id) => container.querySelector(`.pa-compactionCard [data-provi
 const agentSwitch = (id) => agentRow(id)?.querySelector('button[role="switch"]')
 
 check(text().includes('Automatic compaction thresholds'), 'compaction card renders inside provider settings page')
+check(text().includes('Providers') && !text().includes('Model providers and accounts'), 'the settings item is named Providers rather than Model providers and accounts')
 check(container.querySelectorAll('input[type="range"]').length === 1 && container.querySelector('input[type="range"]')?.value === '80', 'only the global percentage slider remains and defaults to 80')
 check(container.querySelector('input[type="range"]')?.getAttribute('aria-label') === 'Global trigger ratio', 'global percentage uses the percentage-only label')
 check(!text().includes('Fixed token budget') && !text().includes('Per-model overrides') && !text().includes('Add model override'), 'fixed-token mode and per-model controls are absent from the editor')
@@ -151,6 +152,10 @@ check(providerRow('chatgpt') !== null && providerRow('opencode-go') !== null && 
 check(providerSwitch('chatgpt')?.getAttribute('aria-checked') === 'false' && providerSwitch('opencode-go')?.getAttribute('aria-checked') === 'false', 'model-provider overrides start disabled')
 check(agentRow('google-ai-plan') !== null && agentRow('grok-build') !== null && agentSwitch('google-ai-plan')?.getAttribute('aria-checked') === 'false' && agentSwitch('grok-build')?.getAttribute('aria-checked') === 'false', 'both external Agent Providers have separate disabled percentage switches')
 check(text().includes('Following the global rule (80%).'), 'disabled rows show the inherited global percentage')
+const thresholdGroups = [...container.querySelectorAll('.pa-compactionOverrides [role="group"]')]
+check(container.querySelectorAll('.pa-compactionOverrides').length === 1 && thresholdGroups.length === 4, 'all four providers render as one unified thresholds list')
+check(thresholdGroups.every((group) => group.querySelector('button[role="switch"]')?.getAttribute('aria-label')?.startsWith('Custom threshold for ')), 'native and external providers share the same per-provider threshold control naming')
+check([...container.querySelectorAll('p')].filter((element) => element.textContent === 'Provider thresholds').length === 1 && text().includes('Each provider can override the global percentage.') && !text().includes('Model provider overrides') && !text().includes('External Agent Providers'), 'the card has one Provider thresholds heading and no separate model/external sections')
 
 await setInput(container.querySelector('input[type="range"]'), '40')
 check(text().includes('40%'), 'global slider updates its output')
@@ -168,9 +173,9 @@ check(input('ChatGPT trigger ratio')?.closest('[data-dsh="Input"]') !== null, 'p
 await click(providerSwitch('opencode-go'), 'OpenCode Go model-provider switch')
 await setInput(input('OpenCode Go trigger ratio'), '30')
 await setInput(input('OpenCode Go trigger ratio'), '101')
-check(save()?.disabled === true && text().includes('The model provider percentage must be an integer from 1 to 100.'), 'out-of-range model-provider percentage is rejected inline')
+check(save()?.disabled === true && text().includes('The provider percentage must be an integer from 1 to 100.'), 'out-of-range provider percentage is rejected inline')
 await setInput(input('OpenCode Go trigger ratio'), '30.5')
-check(save()?.disabled === true && text().includes('The model provider percentage must be an integer from 1 to 100.'), 'fractional model-provider percentage is rejected')
+check(save()?.disabled === true && text().includes('The provider percentage must be an integer from 1 to 100.'), 'fractional provider percentage is rejected')
 await setInput(input('OpenCode Go trigger ratio'), '30')
 await click(save())
 saved = state.own.compaction
@@ -194,7 +199,7 @@ await click(agentSwitch('google-ai-plan'), 'Google AI Plan / Antigravity switch'
 await setInput(input('Google AI Plan / Antigravity trigger ratio'), '55')
 check(agentRow('google-ai-plan')?.querySelectorAll('[role="tablist"]').length === 0, 'Antigravity also exposes percentage only')
 await setInput(input('Grok Build trigger ratio'), '0')
-check(save()?.disabled === true && text().includes('The Agent Provider percentage must be an integer from 1 to 100.'), 'invalid external Agent Provider percentage is rejected inline')
+check(save()?.disabled === true && text().includes('The provider percentage must be an integer from 1 to 100.'), 'invalid external provider percentage uses the same inline validation')
 await setInput(input('Grok Build trigger ratio'), '65')
 await click(save())
 saved = state.own.compaction
