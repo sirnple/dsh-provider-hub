@@ -1,12 +1,10 @@
 /**
- * Project the Provider Hub compaction policy into external Agent launches.
+ * Project percentage-only compaction thresholds into external Agent launches.
  *
- * The native policy remains owned by compaction.js. External CLIs receive only
- * their measured launch controls: Antigravity resolves a percentage or token
- * budget per session, while Grok accepts an integer percentage environment
- * override. Each external Agent Provider may set one independent policy;
- * without one it follows the global policy. Native per-model overrides never
- * become launch settings.
+ * Each external Agent Provider may set one independent integer percentage;
+ * without one it follows the DSH global percentage. Antigravity and Grok each
+ * accept only their measured percentage launch control. There is no fixed
+ * token budget and no per-model external policy.
  */
 import { normalizeCompaction } from './compaction.js'
 
@@ -35,11 +33,7 @@ function activePolicy(raw = policySource) {
   }
 }
 
-function positiveInteger(value) {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined
-}
-
-/** Normalize one explicit policy per external Agent Provider; malformed or unknown entries are ignored. */
+/** One explicit percentage per external Agent Provider; unknown or malformed entries are ignored. */
 export function normalizeAgentProviderOverrides(raw) {
   const value = read(raw)
   if (!Array.isArray(value)) return Object.freeze([])
@@ -49,14 +43,13 @@ export function normalizeAgentProviderOverrides(raw) {
     if (rows.length >= MAX_AGENT_PROVIDER_OVERRIDES) break
     if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
     const provider = typeof item.provider === 'string' ? item.provider.trim() : ''
+    const thresholdPercent = item.thresholdPercent
     if (!EXTERNAL_AGENT_PROVIDERS.includes(provider) || seen.has(provider)) continue
-    if (item.mode !== 'percent' && item.mode !== 'tokens') continue
-    if (provider === 'grok-build' && item.mode === 'tokens') continue
-    const thresholdPercent = positiveInteger(item.thresholdPercent)
-    const thresholdTokens = positiveInteger(item.thresholdTokens)
-    if (thresholdPercent === undefined || thresholdPercent > 100 || thresholdTokens === undefined) continue
+    // Retired numeric policies, including token-mode rows, never turn into percentages.
+    if (item.mode === 'tokens') continue
+    if (!Number.isInteger(thresholdPercent) || thresholdPercent < 1 || thresholdPercent > 100) continue
     seen.add(provider)
-    rows.push(Object.freeze({ provider, mode: item.mode, thresholdPercent, thresholdTokens }))
+    rows.push(Object.freeze({ provider, thresholdPercent }))
   }
   return Object.freeze(rows)
 }
@@ -94,22 +87,19 @@ export function scheduleOutsideHotReload(ctx, task, delay) {
   return typeof executing?.exit === 'function' ? executing.exit(start) : start()
 }
 
-/** Antigravity 1.6.4 accepts a percentage or absolute token budget (710000, 800K, 0.5M, 80%). */
+/** Antigravity receives one process-wide percentage for its active model. */
 export function antigravityCompactionValue(raw = policySource) {
   const policy = activePolicy(raw)
   if (policy === undefined) return '100%'
-  const own = providerOverride('google-ai-plan', raw)
-  if (own !== undefined) return own.mode === 'percent' ? `${own.thresholdPercent}%` : String(own.thresholdTokens)
-  return policy.mode === 'percent' ? `${policy.thresholdPercent}%` : String(policy.thresholdTokens)
+  const percent = providerOverride('google-ai-plan', raw)?.thresholdPercent ?? policy.thresholdPercent
+  return `${percent}%`
 }
 
-/** Grok 1.0.116 accepts an integer percentage; it has no equivalent integer-token launch override. */
+/** Grok receives one process-wide integer percentage for its active model. */
 export function grokCompactionValue(raw = policySource) {
   const policy = activePolicy(raw)
   if (policy === undefined) return undefined
-  const own = providerOverride('grok-build', raw)
-  if (own !== undefined) return own.mode === 'percent' ? String(own.thresholdPercent) : undefined
-  return policy.mode === 'percent' ? String(policy.thresholdPercent) : undefined
+  return String(providerOverride('grok-build', raw)?.thresholdPercent ?? policy.thresholdPercent)
 }
 
 export function withExternalCompaction(env, raw = policySource) {

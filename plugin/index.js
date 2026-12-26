@@ -24,10 +24,11 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
-import { installCompaction } from './compaction.js'
+import { hasLegacyCompactionFields, installCompaction, MAX_PROVIDER_OVERRIDES, normalizeCompaction } from './compaction.js'
 import {
   MAX_AGENT_PROVIDER_OVERRIDES,
   bindExternalCompactionPolicy,
+  normalizeAgentProviderOverrides,
   notifyExternalCompactionChanged,
   scheduleOutsideHotReload,
 } from './external-compaction.js'
@@ -172,28 +173,23 @@ export const Config = z.object({
     maxHops: z.natural().default(2),
   }).default({}).volatile(),
   /**
-   * Native automatic compaction thresholds. Percentage mode is the historical
-   * default; token mode and exact provider/model overrides use absolute input
-   * budgets clamped by each model's safe input capacity. Read live per pressure
+   * Percentage-only automatic compaction thresholds. The global percentage
+   * applies by default; each model provider may override it, and each external
+   * Agent Provider has a separate optional percentage. Read live per pressure
    * check so page edits take effect without a restart.
    */
   compaction: z.object({
     /** Set by the hub's own editor on first save; until then an installed compact-control keeps its threshold. */
     configured: z.boolean().default(false),
-    mode: z.union([z.const('percent'), z.const('tokens')]).default('percent'),
     thresholdPercent: z.number().min(1).max(100).step(1).default(80),
-    thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).default(200000),
-    modelOverrides: z.array(z.object({
+    providerOverrides: z.array(z.object({
       provider: z.string().min(1).max(256).required(),
-      model: z.string().min(1).max(256).required(),
-      thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).required(),
-    })).max(64).default([]),
+      thresholdPercent: z.number().min(1).max(100).step(1).required(),
+    })).max(MAX_PROVIDER_OVERRIDES).default([]),
     /** One external Agent Provider policy each; an absent entry inherits the global rule above. */
     agentProviderOverrides: z.array(z.object({
       provider: z.union([z.const('google-ai-plan'), z.const('grok-build')]).required(),
-      mode: z.union([z.const('percent'), z.const('tokens')]).required(),
       thresholdPercent: z.number().min(1).max(100).step(1).required(),
-      thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).required(),
     })).max(MAX_AGENT_PROVIDER_OVERRIDES).default([]),
   }).volatile(),
   antigravity: z.object({
@@ -1822,6 +1818,37 @@ export function modelLimitsFromInfo(provider, model, info) {
 }
 
 /**
+ * Rewrite a policy saved by the retired token/mode editor into the percentage-only shape.
+ * Numeric budgets cannot be converted into percentages and are intentionally dropped.
+ */
+async function migrateLegacyCompactionPolicy(ctx) {
+  const editor = optionalService(ctx, 'configEditor')
+  if (typeof editor?.edit !== 'function' || typeof editor.entries !== 'function') return false
+  const entry = editor.entries().find(row =>
+    (row?.options?.id === 'provider-accounts' || row?.options?.id === 'include:provider-accounts')
+    && row?.options?.config?.compaction !== null
+    && typeof row?.options?.config?.compaction === 'object')
+  if (!entry || !hasLegacyCompactionFields(entry.options.config.compaction)) return false
+  let migrated = false
+  await editor.edit(entry, current => {
+    const raw = current?.compaction
+    if (!hasLegacyCompactionFields(raw)) return current
+    const policy = normalizeCompaction(raw)
+    migrated = true
+    return {
+      ...current,
+      compaction: {
+        configured: raw.configured === true,
+        thresholdPercent: policy.thresholdPercent,
+        providerOverrides: policy.providerOverrides,
+        agentProviderOverrides: normalizeAgentProviderOverrides(raw.agentProviderOverrides),
+      },
+    }
+  })
+  return migrated
+}
+
+/**
  * Plugin entry point.
  *
  * Registers the config schema, opts out of the auto-generated settings page,
@@ -1870,6 +1897,7 @@ export function apply(ctx, config) {
       timer = scheduleOutsideHotReload(child, async () => {
         if (disposed) return
         try {
+          if (await migrateLegacyCompactionPolicy(child)) return
           await retireModelProviderEntries(child, config)
           await projectGoogleAcp(child, undefined, config.compaction)
         } catch (error) {

@@ -82,7 +82,7 @@ const remote = {
       default: { provider: 'chatgpt', model: 'gpt-6.3-astra' },
       routableProviders: ['chatgpt', 'grok-build'],
       groups: [
-        { id: 'grok-build', name: 'Grok Build', models: [{ id: 'grok-4.7', name: 'grok-4.7' }] },
+        { id: 'opencode-go', name: 'OpenCode Go', models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }] },
         { id: 'chatgpt', name: 'ChatGPT', models: [{ id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' }, { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' }, { id: 'gpt-6.1-astra', name: 'GPT-6.1 Astra' }, { id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna' }] },
       ],
       failures: [],
@@ -117,22 +117,9 @@ const root = ReactDOMClient.createRoot(container)
 const flush = async (rounds = 8) => { for (let i = 0; i < rounds; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 await act(async () => { root.render(React.createElement(registered.component, props)) })
 await flush(14)
-const contextClientPath = 'C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-context\\lib\\client.js'
-const contextSource = fs.readFileSync(contextClientPath, 'utf8')
-const contextThresholdStart = contextSource.indexOf('function De(e,t,n)')
-const contextThresholdEnd = contextSource.indexOf('function Oe(', contextThresholdStart)
-const contextThreshold = contextThresholdStart >= 0 && contextThresholdEnd > contextThresholdStart
-  ? new Function('Ee', `${contextSource.slice(contextThresholdStart, contextThresholdEnd)}; return De`)(65536)
-  : undefined
-const displayBridge = () => globalThis[Symbol.for('dsh-context.compaction-policy')]
-const legacyDisplayBridge = () => globalThis[Symbol.for('dsh-provider-hub.compaction.display')]
-const contextLine = (provider, model) => contextThreshold?.(1_000_000, 65536, { provider, model })
-check(typeof displayBridge()?.estimate === 'function', 'provider-hub installs its read-only compaction display bridge')
-check(displayBridge().resolve === displayBridge().estimate && legacyDisplayBridge() === displayBridge(), 'provider-hub publishes the neutral dsh-context policy hook and keeps the local patch alias')
-check(contextLine('opencode-go', 'deepseek-v4.1-flash')?.threshold === 800000 && displayBridge().estimate({ contextWindow: 1_000_000 }) === undefined, 'unconfigured hub leaves the context plugin on its original 80 percent estimate')
 const text = () => container.textContent ?? ''
 const button = (label) => [...container.querySelectorAll('button')].find((element) => element.textContent.trim() === label)
-const click = async (element) => { check(element !== undefined, `control exists: ${element?.textContent}`); if (element) { await act(async () => { element.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) }); await flush(8) } }
+const click = async (element, expectedLabel) => { check(element !== undefined, `control exists: ${expectedLabel ?? element?.textContent}`); if (element) { await act(async () => { element.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) }); await flush(8) } }
 const setInput = async (element, value) => {
   check(element !== undefined, 'input exists')
   if (!element) return
@@ -145,150 +132,96 @@ const setInput = async (element, value) => {
   await flush(4)
 }
 const input = (label) => container.querySelector(`input[aria-label="${label}"]`)
-const modelTrigger = (number) => container.querySelector(`button[aria-label="Model ${number}"]`)
-const menuItems = () => [...container.querySelectorAll('[role="menuitemradio"]')]
-const chooseRowModel = async (number, label) => {
-  await click(modelTrigger(number))
-  await click(menuItems().find((item) => item.textContent.trim() === label))
-}
 const save = () => button('Save threshold settings')
+const displayBridge = () => globalThis[Symbol.for('dsh-context.compaction-policy')]
+const legacyDisplayBridge = () => globalThis[Symbol.for('dsh-provider-hub.compaction.display')]
+const providerRow = (id) => container.querySelector(`[data-model-provider-id="${id}"]`)
+const providerSwitch = (id) => providerRow(id)?.querySelector('button[role="switch"]')
+const agentRow = (id) => container.querySelector(`.pa-compactionCard [data-provider-id="${id}"]`)
+const agentSwitch = (id) => agentRow(id)?.querySelector('button[role="switch"]')
 
 check(text().includes('Automatic compaction thresholds'), 'compaction card renders inside provider settings page')
-check(container.querySelector('input[type="range"]')?.value === '80', 'old provider-accounts document defaults to percent 80')
-const modeControl = () => container.querySelector('[role="tablist"][aria-label="Threshold mode"]')
-check(modeControl()?.getAttribute('data-dsh') === 'SegmentedControl', 'mode switch uses the DSH SegmentedControl primitive')
-check([...modeControl().querySelectorAll('[role="tab"]')].map((tab) => `${tab.textContent}:${tab.getAttribute('aria-selected')}`).join('|') === 'Window percentage:true|Fixed token budget:false', 'DSH segmented control selects percent by default')
-check(container.querySelector('[role="tabpanel"][aria-labelledby="pa-compaction-mode-percent"]')?.id === 'pa-compaction-mode-percent-panel', 'active mode panel is connected to the primitive tab')
+check(container.querySelectorAll('input[type="range"]').length === 1 && container.querySelector('input[type="range"]')?.value === '80', 'only the global percentage slider remains and defaults to 80')
+check(container.querySelector('input[type="range"]')?.getAttribute('aria-label') === 'Global trigger ratio', 'global percentage uses the percentage-only label')
+check(!text().includes('Fixed token budget') && !text().includes('Per-model overrides') && !text().includes('Add model override'), 'fixed-token mode and per-model controls are absent from the editor')
+check(container.querySelector('input[aria-label="Global trigger input budget (tokens)"]') === null && container.querySelectorAll('.pa-compactionCard select').length === 0, 'no numeric budget input or native model selector is rendered')
+check(typeof displayBridge()?.estimate === 'function' && displayBridge().resolve === displayBridge().estimate && legacyDisplayBridge() === displayBridge(), 'read-only percentage estimator keeps its compatibility hooks')
+
+check(providerRow('chatgpt') !== null && providerRow('opencode-go') !== null && providerRow('grok-build') === null && providerRow('acp-grok') === null, 'model-provider rows list native providers and exclude external Agent routes')
+check(providerSwitch('chatgpt')?.getAttribute('aria-checked') === 'false' && providerSwitch('opencode-go')?.getAttribute('aria-checked') === 'false', 'model-provider overrides start disabled')
+check(agentRow('google-ai-plan') !== null && agentRow('grok-build') !== null && agentSwitch('google-ai-plan')?.getAttribute('aria-checked') === 'false' && agentSwitch('grok-build')?.getAttribute('aria-checked') === 'false', 'both external Agent Providers have separate disabled percentage switches')
+check(text().includes('Following the global rule (80%).'), 'disabled rows show the inherited global percentage')
+
 await setInput(container.querySelector('input[type="range"]'), '40')
-check(text().includes('40%'), 'percent slider updates its output')
+check(text().includes('40%'), 'global slider updates its output')
 await click(save())
-check(state.own.compaction.mode === 'percent' && state.own.compaction.thresholdPercent === 40 && state.own.compaction.thresholdTokens === 200000, 'percent save writes the complete compaction block')
+let saved = state.own.compaction
+check(saved.configured === true && saved.thresholdPercent === 40 && JSON.stringify(saved.providerOverrides) === '[]' && JSON.stringify(saved.agentProviderOverrides) === '[]', 'saving writes a percentage-only policy with empty override lists', JSON.stringify(saved))
+check(!('mode' in saved) && !('thresholdTokens' in saved) && !('modelOverrides' in saved), 'saved payload contains no fixed-token mode, numeric budget, or per-model array')
 check(calls.at(-1).ops[0].path.join('.') === 'compaction', 'save writes compaction in one namespace operation')
-check(text().includes('Compaction thresholds saved'), 'successful save announces next-pressure-check effect')
-check(contextLine('opencode-go', 'deepseek-v4.1-flash')?.threshold === 400000 && contextLine('opencode-go', 'deepseek-v4.1-flash')?.headroom === 65536, 'context overview resolves the saved 40 percent policy to a 400k token line')
+check(text().includes('Compaction percentages saved'), 'successful save announces percentage-only behavior')
+check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'opencode-go', model: 'any-model' })?.threshold === 400000, 'DSH native estimator applies the global 40 percent to an unconfigured provider')
 
-await click([...modeControl().querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === 'Fixed token budget'))
-check(container.querySelector('input[type="range"]') === null && input('Global trigger input budget (tokens)')?.value === '200000', 'token mode shows its global budget')
-check(input('Global trigger input budget (tokens)')?.closest('[data-dsh="Input"]') !== null, 'global token budget uses the DSH Input primitive')
-await setInput(input('Global trigger input budget (tokens)'), 'abc')
-check(save()?.disabled === true && save()?.getAttribute('data-dsh') === 'Button' && save()?.getAttribute('data-variant') === 'primary', 'non-numeric global budget disables the DSH primary Button')
-check(text().includes('global token budget must be a positive integer'), 'non-numeric global budget shows validation')
-await setInput(input('Global trigger input budget (tokens)'), '210000')
-await click(button('Add model override'))
-check(modelTrigger(1)?.classList.contains('pa-modelTrigger') && container.querySelectorAll('.pa-compactionCard select').length === 0 && input('Provider ID 1') === null && input('Model ID 1') === null, 'override uses the custom DSH trigger, with no native select or manual text inputs')
-check(modelTrigger(1)?.textContent === 'Choose a model' && modelTrigger(1)?.getAttribute('data-placeholder') === 'true' && modelTrigger(1)?.getAttribute('aria-expanded') === 'false', 'new override trigger shows placeholder and is collapsed')
-check(modelTrigger(1)?.querySelector('[data-dsh="IconChevronDownOutlineRegular"]')?.getAttribute('width') === '12', 'trigger renders the official 12px DSH chevron icon')
-await click(modelTrigger(1))
-check(modelTrigger(1)?.getAttribute('aria-expanded') === 'true' && container.querySelector('[data-dsh="Menu"] [data-dsh-menu="true"]') !== null, 'clicking trigger opens the official DSH Menu primitive')
-check([...container.querySelectorAll('[data-menu-label]')].map((node) => node.textContent).join(',') === 'Grok Build,ChatGPT', 'menu headings group choices by provider from the live catalog')
-check(menuItems().map((item) => item.textContent).join('|') === 'Choose a model|grok-4.7|GPT-6.3 Astra|GPT-6.2 Astra|GPT-6.1 Astra|GPT-5.6 Luna', 'menu rows show clean catalog model names')
-check(input('Search models') !== null, 'large model catalog enables the DSH menu search field')
-await setInput(input('Search models'), '6.2')
-check([...container.querySelectorAll('[data-menu-label]')].map((node) => node.textContent).join(',') === 'ChatGPT' && menuItems().map((item) => item.textContent).join('|') === 'GPT-6.2 Astra', 'search filters models and provider headings live')
-await setInput(input('Search models'), 'no-such-model')
-check(menuItems().length === 0 && text().includes('No matching models'), 'search shows the localized empty result')
-await setInput(input('Search models'), '')
-check(menuItems().length === 6, 'clearing search restores all model choices')
-await click(menuItems().find((item) => item.textContent.trim() === 'GPT-6.2 Astra'))
-check(container.querySelector('.pa-compactionRow .pa-compactionCapacity')?.textContent === 'Detected limits: 400,000 context window · 128,000 output reserve · 272,000 usable input.' && container.querySelector('.pa-compactionWarning') === null, 'choosing GPT-6.2 detects the native 400k window, 128k output reserve, and 272k usable input before save')
-check(modelTrigger(1)?.getAttribute('title') === null && modelTrigger(1)?.getAttribute('data-dsh-hovercard') === null && globalThis.__dshHoverCards.findLast((card) => card.title === 'GPT-6.2 Astra · ChatGPT') === undefined, 'the model trigger has neither a native title nor a popup covering the settings card; its detected limits stay inline')
-await click(modelTrigger(1))
-await click(menuItems().find((item) => item.textContent.trim() === 'GPT-6.1 Astra'))
-check(container.querySelector('.pa-compactionRow .pa-compactionCapacity')?.textContent === 'Model limits were not detected: the provider returned no context window for this model. Saving remains available.', 'missing provider metadata is reported without disabling the budget input')
-check(globalThis.__dshHoverCards.findLast((card) => card.title === 'GPT-6.1 Astra · ChatGPT') === undefined, 'unavailable model metadata stays in its inline status without inventing a popup or limit rows')
-await click(modelTrigger(1))
-await click(menuItems().find((item) => item.textContent.trim() === 'GPT-6.3 Astra'))
-check(modelTrigger(1)?.textContent === 'GPT-6.3 Astra · ChatGPT' && modelTrigger(1)?.getAttribute('data-placeholder') === 'false' && modelTrigger(1)?.getAttribute('aria-expanded') === 'false', 'choosing a row displays its model and provider on the trigger and closes the menu')
-check(menuItems().length === 0, 'dropdown list unmounts after selection')
-check(container.querySelector('.pa-compactionRow .pa-compactionCapacity')?.textContent.includes('500,000 context window · 320,000 output reserve · 180,000 usable input') === true, 'the selected model displays its detected context window, output reserve, and usable input')
-check(modelTrigger(1)?.getAttribute('data-dsh-hovercard') === null && globalThis.__dshHoverCards.findLast((card) => card.title === 'GPT-6.3 Astra · ChatGPT') === undefined, 'the selected model keeps its clamped limit inline without an overlaid HoverCard')
-const clamped = [...container.querySelectorAll('.pa-compactionRow .pa-compactionWarning')]
-check(clamped.length === 1 && clamped[0].textContent === 'Budget 210,000 exceeds usable input capacity; the effective trigger is clamped to 180,000.', 'a budget above the detected input capacity warns with the effective trigger before save', JSON.stringify(clamped.map((node) => node.textContent)))
-check(modelLimitCalls.length === 3 && modelLimitCalls.join(',') === 'chatgpt/gpt-6.2-astra,chatgpt/gpt-6.1-astra,chatgpt/gpt-6.3-astra', 'each selected model is resolved once without querying while its budget is edited')
-await setInput(input('Trigger input budget (tokens) 1'), '190000')
+await click(providerSwitch('chatgpt'), 'ChatGPT model-provider switch')
+await setInput(input('ChatGPT trigger ratio'), '55')
+check(input('ChatGPT trigger ratio')?.closest('[data-dsh="Input"]') !== null, 'provider override uses the DSH Input primitive')
+await click(providerSwitch('opencode-go'), 'OpenCode Go model-provider switch')
+await setInput(input('OpenCode Go trigger ratio'), '30')
+await setInput(input('OpenCode Go trigger ratio'), '101')
+check(save()?.disabled === true && text().includes('The model provider percentage must be an integer from 1 to 100.'), 'out-of-range model-provider percentage is rejected inline')
+await setInput(input('OpenCode Go trigger ratio'), '30.5')
+check(save()?.disabled === true && text().includes('The model provider percentage must be an integer from 1 to 100.'), 'fractional model-provider percentage is rejected')
+await setInput(input('OpenCode Go trigger ratio'), '30')
 await click(save())
-const saved = state.own.compaction
-check(saved.mode === 'tokens' && saved.thresholdTokens === 210000 && saved.modelOverrides.length === 1 && saved.modelOverrides[0].thresholdTokens === 190000, 'token mode and model override persist together')
-check(saved.modelOverrides[0].provider === 'chatgpt' && saved.modelOverrides[0].model === 'gpt-6.3-astra', 'override identifiers persist trimmed')
-check(modeControl()?.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Fixed token budget', 'mode remains token after reload')
-check(contextLine('opencode-go', 'deepseek-v4.1-flash')?.threshold === 210000, 'token mode exposes the global input budget as the context trigger')
-check(contextLine('chatgpt', 'gpt-6.3-astra')?.threshold === 190000 && contextLine('chatgpt', 'gpt-6.3-astra')?.headroom === 744464, 'exact provider/model override exposes its 190k threshold and matching headroom mask')
-await click(modelTrigger(1))
-check(menuItems().find((item) => item.textContent === 'GPT-6.3 Astra')?.getAttribute('aria-checked') === 'true', 'reopened modern menu marks the saved model with its selected check state')
-await click(modelTrigger(1))
-check(menuItems().length === 0, 'activating the trigger again closes the menu')
+saved = state.own.compaction
+check(saved.thresholdPercent === 40 && saved.providerOverrides.length === 2
+  && saved.providerOverrides.find((item) => item.provider === 'chatgpt')?.thresholdPercent === 55
+  && saved.providerOverrides.find((item) => item.provider === 'opencode-go')?.thresholdPercent === 30, 'different percentages persist independently for ChatGPT and OpenCode Go', JSON.stringify(saved.providerOverrides))
+check(saved.providerOverrides.every((item) => Object.keys(item).sort().join(',') === 'provider,thresholdPercent') && !('modelOverrides' in saved) && !('thresholdTokens' in saved), 'provider overrides persist identifiers and percentages only')
 
-await click(button('Add model override'))
-check(modelTrigger(2)?.textContent === 'Choose a model', 'a new override starts with the choose-a-model placeholder')
-await chooseRowModel(2, 'GPT-6.3 Astra')
-await setInput(input('Trigger input budget (tokens) 2'), '195000')
-check(save()?.disabled === true, 'duplicate provider/model disables save')
-check([...container.querySelectorAll('[role="alert"]')].filter((node) => node.textContent.includes('only once')).length === 2, 'duplicate provider/model is reported on both rows')
-await click(container.querySelector('button[aria-label="Delete 2"]'))
-await setInput(input('Trigger input budget (tokens) 1'), '0')
-check(save()?.disabled === true && text().includes('Each override budget must be a positive integer'), 'zero model budget is rejected inline')
-await setInput(input('Trigger input budget (tokens) 1'), '190000')
-check(save()?.disabled === true, 'returning to the accepted draft disables save again')
+const chatgptLine = displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'chatgpt', model: 'gpt-6.2-astra' })
+const chatgptOther = displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'chatgpt', model: 'another-chatgpt-model' })
+const opencodeLine = displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'opencode-go', model: 'deepseek-v4.1-flash' })
+check(chatgptLine?.threshold === 550000 && chatgptOther?.threshold === 550000 && opencodeLine?.threshold === 300000, 'native estimator resolves provider overrides by provider across every routed model, independent of model ID', JSON.stringify({ chatgpt: chatgptLine, other: chatgptOther, opencode: opencodeLine }))
+check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'google', model: 'gemini-any' })?.threshold === 400000, 'an unconfigured native provider keeps the global percentage')
+
+await click(agentSwitch('grok-build'), 'Grok Build switch')
+const grokInput = input('Grok Build trigger ratio')
+check(grokInput?.value === '40' && !('value' in (agentRow('grok-build')?.querySelector('input[type="checkbox"]') ?? {})), 'enabling Grok creates a percentage input seeded from the current global value')
+check(agentRow('grok-build')?.querySelectorAll('[role="tablist"]').length === 0 && !text().includes('Fixed token budget'), 'Grok exposes no numeric-mode or token-budget control')
+await setInput(grokInput, '65')
+await click(agentSwitch('google-ai-plan'), 'Google AI Plan / Antigravity switch')
+await setInput(input('Google AI Plan / Antigravity trigger ratio'), '55')
+check(agentRow('google-ai-plan')?.querySelectorAll('[role="tablist"]').length === 0, 'Antigravity also exposes percentage only')
+await setInput(input('Grok Build trigger ratio'), '0')
+check(save()?.disabled === true && text().includes('The Agent Provider percentage must be an integer from 1 to 100.'), 'invalid external Agent Provider percentage is rejected inline')
+await setInput(input('Grok Build trigger ratio'), '65')
+await click(save())
+saved = state.own.compaction
+check(saved.thresholdPercent === 40 && saved.providerOverrides.length === 2
+  && saved.agentProviderOverrides.length === 2
+  && saved.agentProviderOverrides.find((item) => item.provider === 'google-ai-plan')?.thresholdPercent === 55
+  && saved.agentProviderOverrides.find((item) => item.provider === 'grok-build')?.thresholdPercent === 65, 'model-provider and Agent Provider percentages persist independently in one revision', JSON.stringify(saved))
+check(saved.agentProviderOverrides.every((item) => Object.keys(item).sort().join(',') === 'provider,thresholdPercent'), 'Agent Provider entries persist only provider and percentage')
+check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' })?.threshold === 400000, 'native estimator does not borrow the external Agent Provider entry for DSH native providers')
 
 state.reject = 'settings/conflict'
-await setInput(input('Global trigger input budget (tokens)'), '220000')
+await setInput(container.querySelector('input[type="range"]'), '43')
 await click(save())
 check(text().includes('These settings were changed elsewhere'), 'conflict response is shown inline')
 state.reject = undefined
 await flush(8)
 
 await click(button('Restore defaults'))
-check(state.own.compaction.mode === 'percent' && state.own.compaction.thresholdPercent === 80 && state.own.compaction.thresholdTokens === 200000 && state.own.compaction.modelOverrides.length === 0, 'restore defaults clears token mode and overrides')
-check(container.querySelector('input[type="range"]')?.value === '80', 'restored editor shows percent 80')
-check(modeControl()?.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Window percentage', 'restored mode switch shows percent')
+saved = state.own.compaction
+check(saved.thresholdPercent === 80 && saved.providerOverrides.length === 0 && saved.agentProviderOverrides.length === 0, 'restore defaults clears all provider percentages and returns global to 80', JSON.stringify(saved))
+check(container.querySelector('input[type="range"]')?.value === '80' && providerSwitch('chatgpt')?.getAttribute('aria-checked') === 'false' && agentSwitch('grok-build')?.getAttribute('aria-checked') === 'false', 'restored editor shows 80 with every provider override disabled')
 check(button('Restore defaults')?.disabled === true, 'restore defaults is disabled when already default')
-check(contextLine('opencode-go', 'deepseek-v4.1-flash')?.threshold === 800000, 'restoring defaults returns the shared trigger line to 80 percent')
-
-// External Agent Provider thresholds are independent from native model overrides.
-const agentSwitch = (provider) => container.querySelector(`button[role="switch"][aria-label="Custom threshold for ${provider}"]`)
-const grokSwitch = agentSwitch('Grok Build')
-const googleSwitch = agentSwitch('Google AI Plan / Antigravity')
-check(grokSwitch?.getAttribute('aria-checked') === 'false' && googleSwitch?.getAttribute('aria-checked') === 'false', 'external Agent Provider controls start disabled and inherit the global rule')
-check(text().includes('Following the global rule (80%).'), 'disabled Agent Provider rows display the inherited global value')
-await click(grokSwitch)
-check(agentSwitch('Grok Build')?.getAttribute('aria-checked') === 'true', 'Grok Build can enable its own threshold')
-const grokPercent = input('Grok Build trigger ratio')
-check(grokPercent?.value === '80' && container.querySelector('#pa-agent-compaction-mode-grok-build') === null, 'Grok receives a percentage input without token-mode controls', JSON.stringify({ value: grokPercent?.value }))
-await setInput(grokPercent, '65')
-await click(googleSwitch)
-await setInput(input('Google AI Plan / Antigravity trigger ratio'), '55')
-check(text().includes('Grok Build accepts a percentage only'), 'Grok row explains its percentage-only boundary')
-await click(save())
-const independent = state.own.compaction.agentProviderOverrides
-check(independent.length === 2
-  && independent.find((item) => item.provider === 'google-ai-plan')?.mode === 'percent'
-  && independent.find((item) => item.provider === 'google-ai-plan')?.thresholdPercent === 55
-  && independent.find((item) => item.provider === 'grok-build')?.mode === 'percent'
-  && independent.find((item) => item.provider === 'grok-build')?.thresholdPercent === 65, 'save persists different percentages for Antigravity and Grok in one compaction revision', JSON.stringify(independent))
-check(state.own.compaction.thresholdPercent === 80 && state.own.compaction.modelOverrides.length === 0, 'Agent Provider thresholds do not change the native global rule or create model overrides')
-check(text().includes('external Agents at their next launch'), 'save notice distinguishes native pressure checks from external Agent launches')
-await setInput(input('Grok Build trigger ratio'), '101')
-check(save()?.disabled === true && text().includes('The Agent Provider percentage must be an integer from 1 to 100.'), 'invalid Agent Provider percentage is shown inline and disables save')
-await setInput(input('Grok Build trigger ratio'), '65')
-const googleModes = container.querySelector('[role="tablist"][aria-label="Google AI Plan / Antigravity Threshold mode"]')
-check(googleModes !== null, 'Antigravity exposes its own percentage/token mode selector')
-await click([...googleModes.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === 'Fixed token budget'))
-await setInput(input('Google AI Plan / Antigravity fixed input budget (tokens)'), 'abc')
-check(save()?.disabled === true && text().includes('The Agent Provider token budget must be a positive integer.'), 'invalid Antigravity token budget is shown inline')
-await setInput(input('Google AI Plan / Antigravity fixed input budget (tokens)'), '333000')
-await click(save())
-const tokenProvider = state.own.compaction.agentProviderOverrides.find((item) => item.provider === 'google-ai-plan')
-const percentProvider = state.own.compaction.agentProviderOverrides.find((item) => item.provider === 'grok-build')
-check(tokenProvider?.mode === 'tokens' && tokenProvider?.thresholdTokens === 333000 && percentProvider?.thresholdPercent === 65, 'Antigravity token budget and Grok percentage persist independently', JSON.stringify(state.own.compaction.agentProviderOverrides))
-await click(button('Restore defaults'))
-check(state.own.compaction.agentProviderOverrides.length === 0, 'restore defaults removes external Agent Provider overrides')
-check(agentSwitch('Grok Build')?.getAttribute('aria-checked') === 'false' && agentSwitch('Google AI Plan / Antigravity')?.getAttribute('aria-checked') === 'false', 'restored editor returns both Agent Providers to inherit global')
+check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'chatgpt', model: 'gpt-6.2-astra' })?.threshold === 800000, 'restoring defaults returns ChatGPT to the global 80 percent')
 
 await act(async () => { root.unmount() })
 for (const dispose of disposers.reverse()) dispose()
-check(displayBridge() === undefined, 'unmounting provider-hub removes its shared display bridge')
-check(legacyDisplayBridge() === undefined, 'unmounting provider-hub also removes the legacy local patch alias')
-check(contextLine('opencode-go', 'deepseek-v4.1-flash')?.threshold === 800000, 'after bridge removal the context estimator falls back to its original calculation')
+check(displayBridge() === undefined && legacyDisplayBridge() === undefined, 'unmounting provider-hub removes both shared display hooks')
 console.log(checks.length - failures.length + '/' + checks.length + ' checks passed')
 if (failures.length > 0) { console.log('FAILED: ' + failures.join(' | ')); process.exit(1) }
 console.log('COMPACTION DOM OK')

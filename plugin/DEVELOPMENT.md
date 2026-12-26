@@ -467,76 +467,34 @@ does not override pi-ai's Google provider or send an OAuth token to
   for supported tiers. The personal-account live probe on 2026-12-21 failed as
   recorded above; mocked transport coverage does not imply upstream availability.
 
-## 自动压缩阈值（原生压缩引擎）
+## 自动压缩阈值（百分比策略）
 
-「模型提供商与账号」页底部提供自动压缩阈值卡片，配置存于本插件自己的
-`provider-accounts.compaction`，整块通过同一 settings revision 写入，无需重启。
+「模型提供商与账号」页底部提供自动压缩阈值卡片，配置存于本插件自己的 `provider-accounts.compaction`，整块通过同一 settings revision 写入，无需重启。策略只包含百分比：
 
-- `mode: 'percent'`（默认）沿用 `thresholdPercent`（1–100，默认 80），触发点为原生
-  `thresholdRatio = percent / 100`，并按上游规则同步缩小保留尾部。
-- `mode: 'tokens'` 使用全局 `thresholdTokens`（正整数，默认 200000），输入估算达到预算时触发。
-- `modelOverrides` 最多 64 条，以 `provider + model` 精确匹配，为指定模型设置独立
-  `thresholdTokens`；覆盖在两种全局模式下都优先于全局规则。设置页不要求手填标识：
-  「添加模型覆盖」后的模型下拉框通过 `ctx.remote.models.catalog()` 读取当前可路由模型，
-  按提供商分组展示，选中后直接写入该模型的 `provider` 与 `model`。目录读取失败时显示错误，
-  已保存但当前目录未列出的覆盖保留为一个标记为“当前配置”的选项，可继续改预算或删除。
-- 卡片直接使用 DSH 客户端基线组件 `@deepseek-ai/dsh-client-ui-primitives` 的 `SegmentedControl`
-  （模式切换）、`Button`（保存、恢复默认、添加、删除）、`Input`（预算输入）、
-  `Menu`（模型选择浮层）和 `IconChevronDownOutlineRegular`（下拉箭头），不再手写这些
-  控件的外观。模型选择使用与 DSH「子智能体」默认模型设置相同的交互：34px 触发器沿用
-  `SubagentDefaultModelField` 的圆角、`.5px` 描边、`--dsw-alias-bg-layer-3` 底色、13px
-  标签和 12px 箭头；点击后由 `Menu` 以 portal 呈现 DSH 菜单材质，按提供商分组标题列出
-  模型显示名，当前值带选中勾，支持键盘走位、外点与 Escape 关闭。可路由模型超过 4 个时
-  菜单顶部显示搜索框，按模型名称、标识或提供商即时过滤，并显示无匹配结果提示。百分比
-  滑块保留原生 `<input type="range">`，使用 DSH 的品牌强调色。
-- 绝对预算换算为原生 `thresholdRatio: 1` 与 `headroomTokens = safeCapacity - budget`，
-  其中 `safeCapacity = contextWindow - reservedOutputTokens`。请求预算大于容量时自动截到容量。
-  如果原生保留尾部不小于绝对预算，则改用 `retainTokens = floor(budget / 5)`，满足原生校验。
-- 为模型覆盖选择或恢复模型后，设置页在同一次编辑中通过认证路由
-  `POST /api/provider-accounts-model-limits` 调用原生 `ctx.llm.resolveModelInfo(provider, model)`，
-  显示检测到的上下文窗口、默认输出预留和可用输入上限，不等待保存或切换会话。输入预算高于可用
-  输入上限时，行内提前提示实际触发值会截到该上限，仍允许把更大的数保存为上限；元数据缺失、
-  超时或响应异常只显示原因，不阻止编辑或保存。同一 `provider/model` 在卡片挂载期间只查询一次。
-- 插件只读包覆 `BasicCompactionEngine` 的 `config` 与单次 `compactPressure`，不替换测量、
-  工具结果裁剪、摘要、锁、重试、失败路径或手动 `/compact`。所有新引擎实例与已挂载的隔离
-  preset 实例都会接入，停用插件后回退原生路径。
-- `dsh-context@0.97.0` 的侧栏“自动压缩触发线”原本在客户端硬编码
-  `Math.min(floor(contextWindow × 0.8), contextWindow - output - 65536)`，不读取原生引擎或
-  任何压缩设置，所以实际阈值已是 40% 时它仍显示 80%。本插件在自己的设置快照就绪后，经
-  `Symbol.for('dsh-context.compaction-policy')` 发布只读 `resolve(request)` 估算器（上游
-  dsh-context 的兼容接口，并保留旧键 `dsh-provider-hub.compaction.display` 给本地补丁）；
-  已配置本插件策略时，
-  百分比模式返回与原生一致的 `min(floor(window × percent / 100), window - reservedOutput - 65536)`，
-  `tokens` 模式和精确 `provider/model` 覆盖返回截到 `window - reservedOutput` 的输入预算，
-  并让该插件在预算恰等于保留区边界时也显示触发线。未配置时估算器返回 `undefined`，保留
-  `dsh-context` 原计算；插件卸载时移除该共享对象。`dsh-context` 的客户端另做了可逆的本地
-  三处替换来消费估算器，未改其 Host、配置或会话数据；原文件备份在同目录
-  `client.js.provider-hub-orig-0.97.0`，可用仓库
-  `scripts/patch-dsh-context-display.mjs status|apply|restore` 检查、重施或还原。若更新或重装
-  `dsh-context` 覆盖了该文件，需要重新应用补丁；上游若改为读取实际策略即可移除本地补丁。
-- 升级自第三方 `dsh-compact-control` 时，本插件卡片尚未保存（`configured: false`）会沿用其
-  当前百分比，不静默改阈值；第一次在卡片保存后由本插件接管。手动在 profile patch 配置时：
+- `thresholdPercent`（整数 1–100，默认 80）是 DSH 原生模型提供商的全局触发比例。原生引擎使用 `thresholdRatio = thresholdPercent / 100`，并按上游规则同步缩小保留尾部。
+- `providerOverrides` 最多 64 条，每条形如 `{ provider, thresholdPercent }`。原生 `compactPressure` 读取 `header.config.provider`，精确匹配时以该提供商的百分比创建只读 `config` 视图；未匹配时使用全局比例。匹配不看 `/model` 的模型 ID，因此同一个模型提供商下切换模型不会改变阈值。
+- `agentProviderOverrides` 最多两条，只接受 `provider: 'google-ai-plan' | 'grok-build'` 与 `thresholdPercent`。缺省条目继承全局百分比；Google AI Plan / Antigravity 投影为 `AGY_CLI_AUTO_COMPACT_OVERRIDE: "<pct>%"`，Grok Build 投影为 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT: "<pct>"`。外部阈值作用于整个 Agent Provider 进程，不按 CLI 内部模型区分。Provider Hub 未保存过自己的策略时 Antigravity 仍为 `100%`、Grok 不增加环境变量。
+- `modelOverrides`、`thresholdTokens` 与 `mode` 已移除。旧策略中这些固定数字字段会被忽略；宿主在加载到旧字段时通过 `configEditor.edit` 自动写回仅含 `configured`、`thresholdPercent`、`providerOverrides`、`agentProviderOverrides` 的新形状，负载中的数值 token 预算和按模型条目不会转换成百分比。旧 `agentProviderOverrides` 中 `mode: 'tokens'` 的条目同样丢弃。
+- 设置页只有全局百分比滑块、模型提供商独立百分比开关和外部 Agent Provider 独立百分比开关。模型提供商列表来自 `ctx.remote.models.catalog()`，排除 `acp-*` 与外部 Agent 自身标识；已保存但不在当前目录中的提供商仍显示以允许关闭或修改。输入控件使用 DSH `Input` 原语，开关为带 `role="switch"` 的按钮；不再提供模式切换、数字预算、模型选择菜单或模型目录限制探测。
+- 插件只读包覆 `BasicCompactionEngine` 的 `config` 与单次 `compactPressure`，不替换测量、工具结果裁剪、摘要、锁、重试、失败路径或手动 `/compact`。所有新引擎实例与已挂载的隔离 preset 实例都会接入，停用插件后回退原生路径。
+- 升级自第三方 `dsh-compact-control` 时，本插件卡片尚未保存（`configured: false`）会沿用其当前百分比，不静默改阈值；第一次在卡片保存后由本插件接管。
+- `dsh-context@0.97.0` 的侧栏“自动压缩触发线”经 `Symbol.for('dsh-context.compaction-policy')` 发布只读 `resolve(request)` 估算器（保留旧键 `dsh-provider-hub.compaction.display`）。已配置时按 `request.provider` 选择全局或提供商百分比，返回与原生一致的 `min(floor(window × percent / 100), window - reservedOutput - 65536)`；未配置时返回 `undefined`，保留原计算。客户端本地桥接补丁仍由 `scripts/patch-dsh-context-display.mjs status|apply|restore` 管理。
+- 保存后原生压力检查立即读取新比例；外部 Agent 配置通过 `loader/volatile-update` 重新投影，新启动或恢复的 ACP 会话使用新环境，已运行进程保留启动值。投影定时器在 HMR 事务之外调度，避免 `HMR transactions cannot be nested`。
 
 ```yaml
 compaction:
   configured: true
-  mode: tokens
-  thresholdPercent: 80
-  thresholdTokens: 200000
-  modelOverrides:
+  thresholdPercent: 40
+  providerOverrides:
     - provider: chatgpt
-      model: gpt-6.3-astra
-      thresholdTokens: 190000
-  # 可选：每个外部 Agent Provider 独立策略；缺省项沿用上面的全局规则。
+      thresholdPercent: 55
+    - provider: opencode-go
+      thresholdPercent: 30
   agentProviderOverrides:
     - provider: google-ai-plan
-      mode: tokens
-      thresholdPercent: 80
-      thresholdTokens: 333000
+      thresholdPercent: 50
     - provider: grok-build
-      mode: percent
-      thresholdPercent: 60
-      thresholdTokens: 200000
+      thresholdPercent: 65
 ```
 
 该集成需要 DSH `@deepseek-ai/dsh-compaction-basic >= 0.2.2-rc.1`。缺少该引擎包时其余提供商

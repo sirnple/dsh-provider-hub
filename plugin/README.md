@@ -52,20 +52,18 @@ ChatGPT 可以添加多个账号，每个账号单独保存和刷新自己的登
 
 ### 场景五：长对话的自动压缩触发得不是时候
 
-上下文快满时，DSH 会自动压缩较早的对话，给新内容腾位置。如果你觉得默认触发点太晚容易失败，或太早丢掉细节，可以在插件里设置自动压缩阈值：
+上下文快满时，DSH 会自动压缩较早的对话，给新内容腾位置。如果默认触发点不合适，可以在高级设置里只按百分比调整自动压缩阈值：
 
-- 按可用窗口的百分比；
-- 按固定的 Token 预算；
-- 为某个模型单独覆盖全局设置。
+- **全局触发比例**：模型上下文窗口的 1–100%，默认 80%。DSH 原生压缩器和外部 Agent Provider 缺省都使用该比例。
+- **模型提供商独立阈值**：为 `chatgpt`、`opencode-go` 等由 DSH 直接调用的模型提供商单独开启一个百分比，作用于经该提供商路由的所有模型。未开启的提供商沿用全局比例。
+- **外部 Agent Provider 独立阈值**：Google AI Plan / Antigravity 与 Grok Build 各有独立开关，可分别设置整数百分比。未开启时跟随全局比例。
 
-选择模型时，页面会读取当前模型的上下文窗口、输出预留和可用输入上限，并显示实际生效的阈值。保存后从下一次原生压力检查开始生效，不需要重启。
+原来的固定 token 模式、`thresholdTokens` 与按单个模型覆盖的 `modelOverrides` 已移除；仅含数字的旧配置不会换算成百分比，而会在插件加载时迁移为只保留百分比的策略。模型提供商的阈值只控制 DSH 原生压缩；外部 Agent Provider 的阈值投影到各自启动环境，由 CLI 控制自己的内部压缩：
 
-高级设置还可为每个外部 Agent Provider 分别启用独立阈值；未启用的 Agent Provider 沿用 DSH 全局规则。外部阈值投影到启动环境，由厂商 CLI 执行各自的自动压缩：
+- **Google AI Plan / Antigravity：** `AGY_CLI_AUTO_COMPACT_OVERRIDE` 接收 `${thresholdPercent}%`。Provider Hub 从未保存过自己的策略时保留原有 `100%`。
+- **Grok Build：** `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` 接收同一个整数百分比。未保存过策略时不增加该环境变量。
 
-- **Google AI Plan / Antigravity：** `AGY_CLI_AUTO_COMPACT_OVERRIDE` 可独立接收窗口百分比（例如 `40%`）或固定 token 预算（例如 `333000`）。未启用独立阈值时跟随全局百分比或全局 token 预算；Provider Hub 从未保存过自己的阈值时保留原有 `100%`。Antigravity 按当前会话模型的上下文窗口解释百分比或 token 值。
-- **Grok Build：** `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` 接收独立整数百分比（例如 `60`），未启用时跟随全局百分比。Grok 没有与固定 token 预算等价的启动覆盖项，因此 token 模式仍只作用于 DSH 原生压缩；Grok 行也不提供 token 模式。
-
-外部阈值的作用域是整个 Agent Provider 进程，不按该 CLI 内部当前选择的模型分别生效；按 `provider/model` 覆盖只作用于 DSH 原生压缩。阈值修改后会重新投影 ACP 启动配置；新启动或恢复的 Agent 会话使用新值。已经运行的 Agent 进程保留启动时的环境，需等运行时重建后切换。这项功能只调整触发时机，不改变模型能力或厂商的压缩实现。
+模型提供商或外部 Agent Provider 的阈值均以提供商为粒度，不按单个模型分别生效。保存后 DSH 原生压缩从下一次压力检查开始使用新值，无需重启；外部阈值会重新投影 ACP 启动配置，新启动或恢复的 Agent 会话使用新值，已经运行的进程保留启动时的环境。这项功能只调整触发时机，不改变模型能力或厂商的压缩实现。
 
 ## 使用前先了解这些边界
 
