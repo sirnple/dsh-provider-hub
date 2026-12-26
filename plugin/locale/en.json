@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Providers",
-    "description": "Manage providers and multiple accounts in one place: catalog and custom endpoints, API keys, native Grok Build, ChatGPT, and Google Gemini account OAuth, automatic account failover, per-account quotas and daily usage, plus configurable automatic compaction thresholds."
+    "description": "Manage both Model Providers and Agent Providers in DeepSeek Harness: inspect per-account quotas, balances, and daily usage from the Session panel with multi-account failover and percentage compaction thresholds, and integrate non-proxyable official Agents (such as Antigravity agy and Grok Build) natively as main Agents via the required @sirnple/dsh-acp-adapter npm dependency, automatically mounted by the Provider Hub bundle patch, without reverse proxies."
   }
 }

@@ -5,7 +5,7 @@
 <h1 align="center">dsh-provider-hub</h1>
 
 <p align="center">
-  DeepSeek Harness 的提供商中心：一个提供商可挂多个账号，随时切换、自动换号，并在内置会话面板里看每个账号的用量与配额。
+  DeepSeek Harness 的模型提供商与 Agent 提供商统一中心：一站查看全账号配额与今日用量，支持多账号自动换号与按提供商百分比自动压缩，并让不支持反代的官方 Agent（如 Antigravity <code>agy</code>、Grok Build）无需反代即可无缝接入 DSH。
 </p>
 
 <p align="center">
@@ -14,47 +14,43 @@
   <img alt="dsh" src="https://img.shields.io/badge/dsh-%E2%89%A50.2.1--rc.1-4a4a4a">
 </p>
 
-Provider and account hub for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): many
-API-key accounts per provider with one-click switching, quota-driven failover, and a per-account
-usage/quota section in the built-in Session panel (shown with Environment). Everything runs inside
-the plugin — no gateway process.
+Unified **Model Provider** and **Agent Provider** hub for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Built around two core capabilities: **per-account usage/quota visibility** (with multi-account switching, failover, and per-provider percentage auto-compaction), and **proxy-free native integration for official Agents that prohibit reverse proxies** — declaring `@sirnple/dsh-acp-adapter` as a required npm dependency and mounting its row through the Provider Hub bundle patch, so official Agent CLIs (such as **Antigravity (`agy`)** and **Grok Build**) run natively as DSH main Agents without reverse-proxy gateways or token extraction.
+
+<p align="center">
+  <img src="plugin/assets/guide/usage-hover.gif" width="46%" alt="Per-account usage HoverCard">
+  &nbsp;
+  <img src="plugin/assets/guide/main-agent.gif" width="46%" alt="Proxy-free Official Agent Providers in DSH">
+</p>
 
 ---
 
 ## 解决的问题
 
-DSH 自带的 `llm-pi-ai` 一个路由只认一个凭据（`apiKeyEnv`）。换成多条 key 就要手改配置，且不知道哪条
-key 今天用了多少、哪个账号还有额度。这个插件把「提供商 → 账号」这层单独管起来：
+DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`），既看不到各账号实时余量与今日消耗，也无法直接纳管那些**不开放标准 API、上游禁止反代**的官方订阅制 Agent CLI。本插件把 **模型提供商** 与 **Agent 提供商** 统一到同一管理面板与本机账本中：
 
-- **一个提供商挂多个账号**，切换只重写路由的 `apiKeyEnv`，下一次请求生效
-- **额度耗尽自动换号**，不用人工盯着
-- **按账号记账**，请求数、失败数、输入/输出 token 都落在本地账本
-- **余额与配额可视化**，能探测到的提供商直接画进度条
+- **核心一 · 全账号用量与配额可视化**：在 DSH 内置会话面板（悬停展开完整卡片）与设置页中，统一查看模型提供商与 Agent 提供商的配额进度条、余额、重置倒计时与今日 Token / 请求统计；支持同提供商多账号一键切换、额度耗尽自动换号，以及按提供商百分比统一配置自动压缩阈值
+- **核心二 · 免反代接入官方 Agent**：将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` 声明为必需 npm 依赖，由 Provider Hub 的 `plugin/cordis.patch.yml` 自动挂载其插件行，直接以官方 CLI 原生 ACP 协议接入 DSH 主会话——**不搭反代网关、不提取明文令牌**。当前支持 **Antigravity（`agy` / Google AI Plan）** 与 **Grok Build**，支持同会话具名切换模型、会话交接（`handoffHistoryTool: true`）、审批超时后直接恢复 Goal、多账号隔离目录与 DSH MCP 工具桥接
 
 ## 能力
 
 | 能力 | 说明 |
 |---|---|
-| 接入提供商 | pi-ai 目录内的提供商（API Key）；或自定义端点，支持 `openai-completions` / `anthropic-messages` / `openai-responses` 三种协议 |
-| 多账号 | 同一提供商保存任意多个凭据引用（`<ROUTE>_API_KEY_0`、`_1`…），各自独立命名与备注 |
-| 提供商列表排序 | 设置页卡片、添加提供商目录与用量分组按显示名称首字母排列；中文名称按拼音首字母分组，只调整显示顺序，不改配置与账号顺序 |
-| 切换账号 | 改写 `llm-pi-ai.providers.<route>.apiKeyEnv`，走 `configEditor.edit` 持久化，volatile 变更即时生效，无需重启 |
-| 目录模型名修正 | 为 `opencode-go` 的现有目录模型 `deepseek-v4.1-flash` 写入官方 `modelOverrides`，把应用内置目录的 `DeepSeek V4.1 Flash 1017` 显示名更新为提供商当前的 `DeepSeek V4.1 Flash 1214`；保留账号、协议、其他模型元数据与用户自定义名称 |
-| 自动换号 | 请求在产出内容前失败于 `QUOTA` / `AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` 时切换下一个账号，单请求最多 2 跳，可整体关闭 |
-| 自动压缩阈值 | 仅按百分比配置。全局触发比例（1–100%，默认 80%）作用于 DSH 原生压缩；模型提供商可用 `providerOverrides` 为各自路由覆盖百分比，不看单个模型；外部 Agent Provider 可用 `agentProviderOverrides` 独立设置百分比，未配置项继承全局。Antigravity 投影为 `AGY_CLI_AUTO_COMPACT_OVERRIDE: "<pct>%"`，Grok Build 投影为 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT: "<pct>"`。固定 token 模式、`thresholdTokens`、`modelOverrides` 及旧 token 型 Agent 配置会被丢弃或迁移 |
-| 用量账本 | 按 `<route>::<ref>` 记请求数、失败数、输入/输出/缓存 token，保留 90 天，10 秒防抖落盘 |
-| 余额探测 | opencode-zen（5h/周/月窗口）、deepseek（余额与赠送）、openrouter（credits）、xAI（仅 key 有效性）；Grok Build 走订阅账单的周期百分比 |
-| 会话面板分栏 | 注册到内置会话面板的「环境」下方（`conversation.session.panel.section`，`order: 50`），与面板共用显隐、停靠、浮层回退、宽度和外观；面板可见时每 15s 轮询 |
-| 目录导入 | 扫描已存在的 `llm-pi-ai` 路由，一键导入成受管提供商，密钥与路由保持原样 |
+| 统一用量与余额展示 | 注册到 DSH 内置会话面板的「环境」下方（`conversation.session.panel.section`，`order: 50`），与「设置 → 用量与余额」共用快照；面板可见时每 15s 轮询，悬停账号行在左侧展开完整详情卡片。覆盖模型提供商（ChatGPT 订阅窗口、opencode-zen、DeepSeek、OpenRouter、xAI 等）与 Agent 提供商（如 `agy usage --json` 与 Grok 提示归账） |
+| 免反代 Agent 提供商接入 | 将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` 声明为必需 npm 依赖，由 Provider Hub 的 bundle patch 自动挂载，不搭建反代网关、不读取官方明文令牌，通过官方 CLI 原生 ACP 协议接入 DSH 主会话。当前支持：**Antigravity（`agy`）**（`agy-acp-proxy.js`，多隔离目录账号、同会话切换 `gemini-4-neon ↔ gemini-4-carbon`、每连接精确放行 `mcp(dshteam_<nonce>/*)`）与 **Grok Build**（`grok-acp-proxy.js`，多 `GROK_HOME` 账号、同会话切换 `grok-4.7-build-fast ↔ grok-4.7`、`GROK_SUBAGENTS=0` 接入 DSH 成员树、会话交接与审批超时直连恢复 Goal）；同时保留一次性子代理工具后备 |
+| 模型提供商接入 | 支持 pi-ai 内置目录提供商（API Key）、自定义兼容端点（`openai-completions` / `anthropic-messages` / `openai-responses`）、ChatGPT 订阅设备码 OAuth，以及一键导入已有 `llm-pi-ai` 路由 |
+| 多账号与一键切换 | 同一模型提供商保存任意多个凭据引用（`<ROUTE>_API_KEY_0`、`_1`…），切换仅改写 `llm-pi-ai.providers.<route>.apiKeyEnv`，下一次请求即时生效，无需重启；Agent 提供商通过独立隔离目录切换活动账号 |
+| 自动换号 | 模型请求在产出内容前失败于 `QUOTA` / `AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` 时自动切换至下一个账号，单请求最多 2 跳，可按错误码配置或关闭 |
+| 按提供商百分比自动压缩 | 仅按百分比配置。全局触发比例（1–100%，默认 80%）与单一「提供商阈值」列表同时覆盖模型提供商（`providerOverrides`）与 Agent 提供商（`agentProviderOverrides`），未启用项继承全局。以 Antigravity（`AGY_CLI_AUTO_COMPACT_OVERRIDE: "<pct>%"`）和 Grok Build（`GROK_AUTO_COMPACT_THRESHOLD_PERCENT: "<pct>"`）为例自动投影到启动环境；旧固定 token 字段自动迁移移除 |
+| 用量账本与错误恢复 | 按 `<route>::<ref>` 记录请求/提示轮次、失败数与输入/输出/缓存 Token，90 天滚动落盘；配额窗口到达重置时间或额度恢复后自动清除早于探测时间的限流错误状态 |
+| 提供商排序与目录名修正 | 设置页卡片、添加目录与用量分组按显示名称首字母（中文按拼音首字母）排列，不改动底层配置顺序；为 `opencode-go` 的 `deepseek-v4.1-flash` 修正显示名为 `DeepSeek V4.1 Flash 1214` |
 
-## 凭据类型
+## 凭据与登录模式
 
-插件不发明新的登录方式，只是在 DSH 已有的两种凭据上加了一层「多账号 + 归属」：
+插件不发明新的登录方式，也不做任何反代转发，按提供商类别明确凭据归属：
 
-- **API Key（默认）** —— 目录提供商与自定义端点都用它。凭据存在 DSH 的 credential store，插件只保存引用名（如 `OPENCODE_GO_API_KEY_1`），不落明文。
-- **OAuth（内置 Grok Build、ChatGPT 订阅；WorkBuddy 走本地网关）** —— xAI 的 Grok Build / SuperGrok 订阅与 ChatGPT Plus / Pro / Business / Enterprise 订阅分别通过各自官方 CLI 的设备码流程登录，不用 API Key 或 API credits。插件自己完成设备码授权、token 刷新，并把两份 Responses 协议翻译成 DSH 的流式事件，不需要 grok2api 或其它本地网关。OpenAI API Key 仍走目录里的 **OpenAI**，与订阅 OAuth 的 **ChatGPT (OAuth)** 分开。详见 [Grok Build](plugin/DEVELOPMENT.md#grok-build-native-oauth) 与 [ChatGPT 订阅](plugin/DEVELOPMENT.md#chatgpt-subscription-native-oauth)。
-
-其余提供商若将来也需要订阅制 OAuth，按同样的形状加一个适配器即可（`plugin/grok.js` 是参考实现）。
+- **Agent 提供商（官方 CLI 原生登录，免反代）** —— 适用于不开放标准 API 或禁止反代的官方 Agent CLI（以 Antigravity `agy`、Grok Build 为例）。登录态与令牌完全由官方 CLI 自行保存与刷新（`agy` 隔离目录、`GROK_HOME/auth.json`），本插件不读取或保存其明文令牌，只维护多账号目录索引、ACP 启动投影与本地用量归账。旧 `GROK_BUILD_OAUTH` 与 `plugin/grok.js` 已退役。
+- **模型提供商 · API Key（默认）** —— 目录提供商与自定义兼容端点共用。凭据保存在 DSH 的 credential store，插件配置只写引用名（如 `OPENCODE_GO_API_KEY_1`），不落明文。
+- **模型提供商 · 订阅 OAuth（ChatGPT 订阅；组织版 Gemini OAuth 保留；WorkBuddy 走本地网关）** —— ChatGPT Plus / Pro / Business / Enterprise 订阅通过设备码流程登录，令牌保存在 DSH credential store 并自动刷新，由 `plugin/chatgpt.js` 转换 Codex Responses 流式事件。个人 Google 账号请使用 **Google** API Key 或 **Antigravity (`agy`)** Agent 提供商。详见 [ChatGPT 订阅](plugin/DEVELOPMENT.md#chatgpt-subscription-native-oauth)。
 
 ## 华为云（MaaS）
 
@@ -115,7 +111,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 **设置 → 提供商**
 
 - 提供商卡片：id、是否目录提供商、当前活跃账号；每行一个账号，含凭据引用、配额条、今日用量
-- 添加提供商：列表底部的内联表单参考原生模型设置；第三方模型提供商（下拉选择后填 API Key）、自定义模型 API（协议 + 地址 + 探测或手填模型）、Grok Build（直接登录）
+- 添加提供商：列表底部的内联表单参考原生模型设置；第三方模型提供商（下拉选择后填 API Key）、自定义模型 API（协议 + 地址 + 探测或手填模型）、Agent 提供商区管理 Antigravity（`agy`）与 Grok Build 的多账号投影与状态检测
 - 自动换号开关：错误码可勾选，显示「每个请求最多切换几次」
 - 自动压缩阈值：只有全局百分比滑块和一个统一的“提供商阈值”列表，每个提供商一行独立开关与百分比输入，模型提供商和外部 Agent Provider 不再分设区域。列表从实时路由目录读取原生提供商并排除 `acp-*` 外部 Agent，Google AI Plan / Antigravity 与 Grok Build 直接列在同一列表；其他已保存但不在目录中的提供商仍可关闭或修改，关闭的行沿用全局规则。DSH 原生提供商的设置在下一次压力检查生效；外部 Agent Provider 的百分比重新投影到 ACP 启动配置，供新启动或恢复的会话使用，已经运行的进程保留启动时的值。旧 ChatGPT `272000` 等数字配置会在加载时迁移移除。已安装的 `dsh-context` 侧栏“自动压缩触发线”和保留区图形仍通过只读估算器显示实际生效的百分比，见 [插件开发文档](plugin/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](plugin/README.md)。
 - 目录导入：把已在 `llm-pi-ai` 里手配的路由纳管，不改动密钥与模型
@@ -142,39 +138,44 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 | 内容 | 位置 |
 |---|---|
 | 提供商与账号列表 | profile 的 `cordis.patch.yml` 中 `id: provider-accounts` 那一行的 `config` |
+| ACP 主 Agent 投影配置 | profile 的 `cordis.patch.yml` 中 `id: dsh-acp-adapter`（由本包自动挂载并维护 `google-ai-plan` 与 `acp-grok` 路由） |
+| 外部 Agent 多账号目录索引 | `$DSH_HOME/provider-google-accounts.json` 与 `$DSH_HOME/provider-agent-accounts.json`（仅存账号标签、隔离目录与活动项，不存明文令牌） |
 | 请求/失败/token 账本 | `$DSH_HOME/storages/provider-accounts/usage.json`（90 天滚动，`version` 字段标记账单形状） |
 | 密钥明文 | DSH 的 credential store，插件只存引用名 |
-| Grok Build 的 OAuth bundle | credential store 里的 `GROK_BUILD_OAUTH`、`GROK_BUILD_OAUTH_2`…（每个账号独立保存 access/refresh/过期时间/身份），快到期自动刷新 |
 | ChatGPT 订阅的 OAuth bundle | credential store 里的 `CHATGPT_OAUTH`、`CHATGPT_OAUTH_2`…（每个账号独立保存 access/refresh/过期时间、邮箱、账号 ID、套餐），快到期自动刷新；状态与轮询响应只回身份，不回 token |
 
 ## 开发与测试
 
-12 个 harness，全部可重复运行：
+可重复运行的本地回归套件位于 `scratch/`：
 
 ```sh
 cd scratch
 
 # host 侧
-node smoke.mjs           # 模块装载、路由注册、命名空间
-node compaction-policy-test.mjs # 百分比、绝对 token 预算、容量截断、模型覆盖、接管旧包装
-node usage-test.mjs      # 账本、配额适配、账单形状版本
-node grok-test.mjs       # 设备码 OAuth、token 轮替、Responses 流式映射、计费、余额修复
-node chatgpt-test.mjs    # ChatGPT 设备码、PKCE 换 token、刷新、Codex 流式映射、订阅用量窗口、Host 路由集成
-node xai-test.mjs        # xAI key 探测、失败记录
-node reconcile-test.mjs  # 路由自愈与回填
-node failover-test.mjs   # 换号决策
-node usage-contract.mjs  # 线上快照契约
+node smoke.mjs                  # 模块装载、路由注册、命名空间
+node compaction-policy-test.mjs # 百分比压缩策略与旧数字配置迁移
+node external-compaction-test.mjs # 外部 Agent 压缩环境变量投影
+node usage-test.mjs             # 账本、配额适配、账单形状版本
+node quota-recovery-test.mjs    # 额度窗口重置与错误状态清除
+node chatgpt-test.mjs           # ChatGPT 设备码、PKCE 换 token、刷新、Codex 流式映射、订阅用量窗口
+node google-agent-test.mjs      # Google AI Plan / agy 账号与投影
+node grok-acp-usage-test.mjs    # Grok ACP 提示归账与缓存拆分
+node acp-usage-test.mjs         # ACP 提示级用量归账
+node xai-test.mjs               # xAI key 探测、失败记录
+node reconcile-test.mjs         # 路由自愈与回填
+node failover-test.mjs          # 换号决策
+node usage-contract.mjs         # 线上快照契约
 
 # 浏览器侧（jsdom）
-node smoke-dom.mjs       # 设置页交互：提供商卡片、Grok/ChatGPT 登录、用量行
-node smoke-refs.mjs      # 凭据引用与命名
-node client-flows.mjs    # 添加/编辑/删除流程
-node compaction-dom-test.mjs # 自动压缩阈值设置：校验、保存冲突、恢复默认
-node usage-dom.mjs       # 会话面板用量分栏
+node smoke-dom.mjs              # 设置页交互：提供商卡片、订阅登录、用量行
+node smoke-refs.mjs             # 凭据引用与命名
+node client-flows.mjs           # 添加/编辑/删除流程
+node compaction-dom-test.mjs    # 自动压缩阈值设置：校验、保存冲突、恢复默认
+node usage-dom.mjs              # 会话面板用量分栏
 
 # 一致性检查
-node check-client-dicts.cjs   # 中英字典对齐
-node check-client-css.cjs     # 样式类定义/使用一致
+node check-client-dicts.cjs     # 中英字典对齐
+node check-client-css.cjs       # 样式类定义/使用一致
 node check-pu-classes.mjs
 ```
 
@@ -187,25 +188,34 @@ node check-pu-classes.mjs
 ## 目录
 
 ```
-plugin/      bundle 源码
-  index.js     Host 半边：命名空间、换号、记账、余额探测、Fetch 路由
-  client.js    浏览器半边：设置页两屏 + 会话面板用量分栏
-  grok.js      Grok Build 适配器：设备码 OAuth、Responses → 流式事件、计费解析
-  chatgpt.js   ChatGPT 订阅适配器：Codex 设备码 OAuth、token 刷新、Codex Responses → 流式事件
-  locale/      中英文案
-  README.md    逐功能说明、协议细节、放行边界
-research/    pi-ai / loader / remote 的调查笔记与生成脚本
-scratch/     测试 harness 与夹具（一次性补丁脚本不入库）
-scripts/     图标渲染等一次性工具
-assets/      市场图标（位图）
+plugin/                    bundle 源码
+  index.js                   Host 半边：命名空间、换号、记账、余额探测、Fetch 路由
+  client.js                  浏览器半边：设置页两屏 + 会话面板用量分栏
+  google-agent.js            Antigravity (agy) 多账号管理、配额查询与 ACP 投影
+  grok-agent.js              Grok Build Agent 入口与一次性子代理后备
+  agent-accounts.js          Grok Build 多账号 GROK_HOME 索引与 ACP 投影
+  agy-acp-proxy.js           Antigravity ACP stdio 兼容代理
+  grok-acp-proxy.js          Grok Build ACP stdio 兼容代理
+  compaction.js              DSH 原生按提供商百分比压缩策略
+  external-compaction.js     外部 Agent 压缩阈值投影
+  chatgpt.js                 ChatGPT 订阅适配器：Codex 设备码 OAuth 与流式事件映射
+  cordis.patch.yml           挂载内置 @sirnple/dsh-acp-adapter 与本包组件
+  locale/                    中英文案
+  assets/guide/              脱敏演示动图与静态封面（main-agent / usage-hover）
+  README.md                  面向普通用户的逐场景使用说明
+  DEVELOPMENT.md             协议细节、内部结构与开发者参考
+research/                  pi-ai / loader / remote 的调查笔记与生成脚本
+scratch/                   测试 harness 与夹具（一次性补丁脚本不入库）
+scripts/                   图标与指南动图渲染脚本
+assets/                    市场图标（位图）
 ```
 
 ## 边界
 
-- 一个路由一个活跃账号，没有「按会话/按请求挑 key」
+- 一个路由同一时刻只有一个活跃账号，没有「按会话/按请求挑 key」
 - 账本只记本插件经手的调用；切换前的历史不回填
 - 余额探测依赖各家接口，上游改字段就会显示为「余额不可用」而不是瞎猜数字
-- Grok Build 适配器目前无状态（未做 prompt cache / 会话亲和 / 压缩），命中率低于官方 CLI；理由见 [plugin/DEVELOPMENT.md](plugin/DEVELOPMENT.md#limits-by-design)
+- Antigravity（`agy`）与 Grok Build 的网络登录态和自带工具权限归官方 CLI 所有；插件仅管理账号隔离目录、ACP 启动配置与 DSH MCP 工具放行规则，不读取或保存官方 CLI 的明文令牌
 
 ## License
 

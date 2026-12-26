@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "提供商",
-    "description": "集中管理提供商与多个账号：目录和自定义端点、API Key、原生 Grok Build、ChatGPT 与 Google Gemini 账号 OAuth、额度不足时自动换号、分账号查看配额与今日用量，并可设置自动压缩触发阈值。"
+    "description": "统一管理模型提供商与 Agent 提供商：在会话侧栏悬停查看各账号配额余额与今日用量、多账号自动换号与按提供商百分比压缩；并将 @sirnple/dsh-acp-adapter 声明为必需 npm 依赖、由 Provider Hub 的 bundle patch 自动挂载，让不允许反代的官方 Agent（如 Antigravity agy、Grok Build）无需反代即可接入 DSH 主会话。"
   }
 }
