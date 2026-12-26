@@ -235,4 +235,4 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 - 更新日志与安装包见 [GitHub Releases](https://github.com/sirnple/dsh-provider-hub/releases)。
 - 问题反馈请使用 [GitHub Issues](https://github.com/sirnple/dsh-provider-hub/issues)，提交前请先脱敏日志与截图。
 
-MIT License。
+MIT-0（MIT No Attribution）。
