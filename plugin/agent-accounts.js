@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url'
 
 export const ACCOUNT_ID = /^[a-z][a-z0-9-]{0,31}$/
 const PROXY_PATH = fileURLToPath(new URL('./grok-acp-proxy.js', import.meta.url))
+/** Grok accepts --allow only before `agent`; this prefix is reserved by the DSH ACP bridge. */
+export const GROK_DSH_ALLOW_RULE = 'MCPTool(dshteam_*__*)'
 const statePath = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'provider-agent-accounts.json')
 
 export function defaultStore() {
@@ -67,8 +69,11 @@ export function routeOf(id) { return `acp-${id}` }
 function profile(settings, route, account, name) {
   return {
     name,
+    runtime: 'grok',
     command: process.execPath,
-    args: [PROXY_PATH, settings.command, 'agent', '--always-approve', 'stdio'],
+    // Only server-qualified tools on the DSH bridge server prefix are allowed
+    // at launch. Grok's own tools and other MCP servers keep their own rules.
+    args: [PROXY_PATH, settings.command, '--allow', GROK_DSH_ALLOW_RULE, 'agent', '--no-leader', 'stdio'],
     env: {
       GROK_HOME: account.home,
       GROK_SUBAGENTS: '0',

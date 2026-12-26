@@ -234,7 +234,7 @@ await test('配置 cwd 必须是存在的绝对目录', () => {
 	assert.throws(() => apply(ctx, { cwd: 'relative/path' }), /绝对路径/)
 	assert.throws(() => apply(ctx, { cwd: join(workdir, 'nope-not-here') }), /不是可进入的目录/)
 	apply(ctx, { cwd: workdir, command: process.execPath, commandArgs: [fixture] })
-	assert.equal(ctx.registered.size, 1)
+	assert.equal(ctx.registered.size, 2)
 })
 
 await test('子进程运行目录在 dispose 后消失', async () => {

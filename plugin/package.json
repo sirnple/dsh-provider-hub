@@ -1,6 +1,6 @@
 {
   "name": "@sirnple/dsh-provider-hub",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Model provider and account hub for DeepSeek Harness with multi-account API keys, failover and usage tracking, plus an optional Agent Provider component that delegates one-shot tasks to the official Grok Build CLI. Grok Build is not exposed as a model provider.",
   "type": "module",
   "icon": "./assets/icon-180.png",
