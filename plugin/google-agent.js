@@ -14,6 +14,9 @@ import { USAGE_ENV, usageSpoolDir } from './usage-spool.js'
 export const GOOGLE_AGENT_PROVIDER = 'google-ai-plan'
 const GOOGLE_SYSTEM_USAGE_REF = 'GOOGLE_AI_PLAN_SYSTEM'
 const AGY_ACP_PROXY = fileURLToPath(new URL('./agy-acp-proxy.js', import.meta.url))
+// Our ACP adapter fork uses this to add `mcp(dsh/*)` to Antigravity's own
+// permissions.allow before launch. Antigravity keeps DSH tools on that server.
+const AGY_DSH_ALLOW_ENV = 'DSH_ACP_ANTIGRAVITY_ALLOW_DSH_TOOLS'
 const loginJobs = new Map()
 const ROOT = () => join(homedir(), '.dsh-provider-google-accounts')
 const STATE = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'provider-google-accounts.json')
@@ -149,6 +152,7 @@ export async function projectGoogleAcp(ctx, command = resolveAgy()) {
     [USAGE_ENV.provider]: GOOGLE_AGENT_PROVIDER,
     [USAGE_ENV.ref]: googleUsageRef(activeId),
     [USAGE_ENV.spool]: usageSpoolDir(),
+    [AGY_DSH_ALLOW_ENV]: '1',
     ...(account ? {
       HOME: account.dir, USERPROFILE: account.dir,
       ANTIGRAVITY_GEMINI_DIR: join(account.dir, '.gemini'),

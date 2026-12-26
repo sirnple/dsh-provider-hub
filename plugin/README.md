@@ -33,7 +33,7 @@ ChatGPT 订阅和 OpenAI API 是两套账号体系。Grok Build 属于另一类�
 
 - **ChatGPT 订阅**：通过 OpenAI 设备码授权登录，不需要 API Key，不消耗 API credits；登录后可查看订阅窗口配额。
 - **Google Gemini**：个人 Google 账号的 Gemini CLI / Code Assist OAuth 通道已被 Google 停用，当前应使用已有的 **Google** API Key 预设。实验性的 `Gemini (Google OAuth)` 集成仅保留给具有受支持组织 Code Assist 许可和项目的账号；实测个人账号会在项目开通阶段被上游拒绝，详见下方边界说明。
-- **Grok Build 原生 Agent（推荐）**：官方 `grok.exe agent stdio` 提供 ACP 会话。独立 peer `@zaimokuza/dsh-acp-adapter@0.3.0-rc.4.5` 将它投影为 DSH 原生路由 `acp-grok`；本包提供 `grok-acp-proxy.js` 作为 ACP stdio 兼容传输。代理移除会触发上游拒绝的 DSH 宿主说明、运行时快照和技能目录文本块，把工具连接块替换为简短的原生委派路由说明，保留官方 CLI 自己的系统提示、原生会话历史、模型档位、工具与权限处理。当前 profile 设置 `GROK_SUBAGENTS=0`，官方内置 `spawn_subagent` 关闭；Grok 想委派时会经实时 DSH MCP server 的 `subagent` 创建 DSH 成员，只传 `description`、`prompt` 与可选 `name`，由 DSH 子智能体插件选择孩子模型；Grok 代理不再固定传入 `provider/model`，新成员出现在 DSH 成员树和共享任务中。已有 DeepSeek 等原生模型对话可在模型菜单切到 `Grok Build · ACP` 时选择 **交接会话**：旧模型生成可编辑摘要，`handoffHistoryTool: true` 允许接收方按授权读取交接前已完成轮次的用户消息和助手回复；新建官方 ACP 会话由摘要与获准的历史查询接续原任务。该功能不把历史会话里已经产生的厂商内部 subtask 追认为 DSH 成员。
+- **Grok Build 原生 Agent（推荐）**：官方 `grok.exe agent stdio` 提供 ACP 会话。当前 profile 单独安装本地维护的 `sirnple/dsh-acp-adapter` fork `0.3.0-rc.5.2-sirnple.4`，由它投影为 DSH 原生路由 `acp-grok`；本包提供 `grok-acp-proxy.js` 作为 ACP stdio 兼容传输。代理移除会触发上游拒绝的 DSH 宿主说明、运行时快照和技能目录文本块，把工具连接块替换为简短的原生委派路由说明，保留官方 CLI 自己的系统提示、原生会话历史、模型档位、工具与权限处理。当前 profile 设置 `GROK_SUBAGENTS=0`，官方内置 `spawn_subagent` 关闭；Grok 想委派时会经实时 DSH MCP server 的 `subagent` 创建 DSH 成员，只传 `description`、`prompt` 与可选 `name`，由 DSH 子智能体插件选择孩子模型；Grok 代理不再固定传入 `provider/model`，新成员出现在 DSH 成员树和共享任务中。已有 DeepSeek 等原生模型对话可在模型菜单切到 `Grok Build · ACP` 时选择 **交接会话**：旧模型生成可编辑摘要，`handoffHistoryTool: true` 允许接收方按授权读取交接前已完成轮次的用户消息和助手回复；新建官方 ACP 会话由摘要与获准的历史查询接续原任务。该功能不把历史会话里已经产生的厂商内部 subtask 追认为 DSH 成员。
 - **Grok Build 一次性叶子（本包内置后备）**：本包仍提供 `@sirnple/dsh-provider-hub/agent` Host 入口和 `grok_subagent` 委派工具，设置页的 **Agent 提供商** 区可检测官方 CLI 并运行真实测试。该入口只执行一次无工具委派，不继承父历史，不是 DSH 原生 Team 成员，不能作为原生验收证据。Grok Build 的网络账号、令牌、上下文和工具执行归官方 CLI；本插件不读取或保存其 OAuth，也不提供 `grok-build` 模型路由、模型卡或换号。
 - **其他普通模型**：xAI、Google 等开发者 API Key 走普通模型目录；它们与 Grok Build 订阅、Gemini 订阅是不同产品。xAI API Key 与现有模型路线仍需逐项完整回合验收。
 
@@ -151,7 +151,7 @@ Google 验证码只用于当次登录，令牌只保存在 DSH 的 credential st
 3. 在新会话中让 DSH 调用 `grok_subagent`。DSH 把提示写入临时文件，由官方 CLI `--output-format streaming-json` 返回最终文本、停止原因与有限诊断。provider 名为 `grok-build`，不会出现在普通模型选择器。
 4. 每次调用是独立一次性运行，不继承父上下文，工具调用明细和精确用量不进入模型账本。`--no-subagents` 默认阻止再派生下一层；单次默认超时 1800000 ms。官方 CLI 的修改是否经审批取决于它自己的权限模式，本组件默认 `acceptEdits`；需要更严格行为时在组件配置里改 `permissionMode` 或 `allow`/`deny`，不要假定 DSH 审批会拦截自带工具。
 
-`@zaimokuza/dsh-acp-adapter` 与旧 Antigravity 模型路由不再是本包依赖。独立安装的第三方 ACP 插件归其自身所有，本包不重导出、不注册，也不把它的能力算成本包已验收。若旧 profile 仍列出 `grok-build` 模型或子代理允许列表中的该项，升级后的 Host 会隐藏/忽略它并尝试清理；历史用量账本和 DSH credential store 中的旧记录不自动删除。
+本包不重导出或注册 ACP 插件；当前 profile 单独安装本地维护的 `sirnple/dsh-acp-adapter` fork。Google AI Plan 投影在适配器配置中设置 `DSH_ACP_ANTIGRAVITY_ALLOW_DSH_TOOLS=1`；fork 保留每个连接随机生成的 `dshteam_<nonce>`，取得本次实际名称后将其精确规则 `mcp(dshteam_<nonce>/*)` 写入 Antigravity 自己的 `permissions.allow`，在桥关闭时移除该规则。Antigravity 自带工具仍按原权限处理，本包不代替 Antigravity 审批。若旧 profile 仍列出 `grok-build` 模型或子代理允许列表中的该项，升级后的 Host 会隐藏/忽略它并尝试清理；历史用量账本和 DSH credential store 中的旧记录不自动删除。
 
 一次性设备码只用于当次登录，不要发给其他人，也不要把令牌粘贴到配置文件或问题反馈里。
 
