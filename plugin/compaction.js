@@ -13,6 +13,9 @@ export const COMPACTION_DEFAULTS = Object.freeze({
   providerOverrides: Object.freeze([]),
 })
 export const MAX_PROVIDER_OVERRIDES = 64
+/** External Agent Providers whose launch threshold this hub can project. */
+export const EXTERNAL_AGENT_PROVIDER_IDS = Object.freeze(['google-ai-plan', 'grok-build'])
+export const MAX_EXTERNAL_AGENT_OVERRIDES = EXTERNAL_AGENT_PROVIDER_IDS.length
 const ENGINE_BASE = Symbol.for('dsh-provider-hub.compaction.base')
 const ENGINE_NATIVE = Symbol.for('dsh-provider-hub.compaction.native')
 const ENGINE_SETTINGS = Symbol.for('dsh-provider-hub.compaction.settings')
@@ -48,6 +51,37 @@ export function normalizeProviderOverrides(raw) {
     rows.push(Object.freeze({ provider, thresholdPercent }))
   }
   return Object.freeze(rows)
+}
+
+/** Providers whose external default is explicitly overridden; absent means vendor default. */
+export function normalizeExternalAgentOverrideEnabled(raw) {
+  const value = read(raw)
+  if (!Array.isArray(value)) return Object.freeze([])
+  const seen = new Set()
+  const rows = []
+  for (const item of value) {
+    if (rows.length >= MAX_EXTERNAL_AGENT_OVERRIDES) break
+    if (typeof item !== 'string') continue
+    const provider = item.trim()
+    if (!EXTERNAL_AGENT_PROVIDER_IDS.includes(provider) || seen.has(provider)) continue
+    seen.add(provider)
+    rows.push(provider)
+  }
+  return Object.freeze(rows)
+}
+
+/** Whether this external Agent Provider uses the hub's percentage instead of its own default. */
+export function externalAgentOverrideEnabled(raw, provider) {
+  const value = read(raw)
+  if (value === null || typeof value !== 'object' || value.configured !== true) return false
+  return normalizeExternalAgentOverrideEnabled(value.agentProviderOverrideEnabled).includes(provider)
+}
+
+/** Map ACP route ids controlled by this hub to their external Agent configuration id. */
+export function externalAgentKeyForProvider(provider) {
+  if (provider === 'acp-google-ai-plan') return 'google-ai-plan'
+  if (provider === 'acp-grok' || provider === 'acp-grok-build' || provider.startsWith('acp-grok-')) return 'grok-build'
+  return undefined
 }
 
 /** Resolve volatile references into the complete percentage policy; legacy numeric fields are ignored. */
@@ -147,9 +181,17 @@ export function attachCompaction(engine, getSettings) {
     },
   })
   engine.compactPressure = async function compactPressureWithProviderPercent(agent, header, signal, force) {
+    const provider = typeof header?.config?.provider === 'string' ? header.config.provider.trim() : ''
+    const externalAgent = externalAgentKeyForProvider(provider)
+    if (externalAgent !== undefined) {
+      let ownRaw
+      try { ownRaw = read(settingsBox.read?.()) } catch { ownRaw = undefined }
+      // With the switch off the external CLI owns compaction at its own default.
+      // Never let this hub's native wrapper apply the DSH global percentage there.
+      if (!externalAgentOverrideEnabled(ownRaw, externalAgent)) return null
+    }
     const settings = settingsOf()
     if (settings === undefined) return native.call(engine, agent, header, signal, force)
-    const provider = typeof header?.config?.provider === 'string' ? header.config.provider.trim() : ''
     const override = settings.providerOverrides.find(entry => entry.provider === provider)
     if (override === undefined) return native.call(engine, agent, header, signal, force)
     const scoped = Object.create(engine)

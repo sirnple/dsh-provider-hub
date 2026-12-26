@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import {
-  COMPACTION_DEFAULTS, MAX_PROVIDER_OVERRIDES, attachCompaction, controlledConfig, detachCompaction,
-  hasLegacyCompactionFields, normalizeCompaction, normalizeProviderOverrides, validatePercent,
+  COMPACTION_DEFAULTS, EXTERNAL_AGENT_PROVIDER_IDS, MAX_PROVIDER_OVERRIDES, attachCompaction, controlledConfig, detachCompaction,
+  externalAgentKeyForProvider, externalAgentOverrideEnabled, hasLegacyCompactionFields, normalizeCompaction,
+  normalizeExternalAgentOverrideEnabled, normalizeProviderOverrides, validatePercent,
 } from '../plugin/compaction.js'
 
 let checks = 0
@@ -36,6 +37,12 @@ assert.deepEqual(legacy, { thresholdPercent: 40, providerOverrides: [{ provider:
 check(!JSON.stringify(legacy).includes('thresholdTokens') && !('modelOverrides' in legacy), 'legacy fixed-token mode and per-model overrides are ignored without becoming percentages')
 check(normalizeProviderOverrides(Array.from({ length: 80 }, (_, n) => ({ provider: `p${n}`, thresholdPercent: 40 }))).length === MAX_PROVIDER_OVERRIDES, 'provider overrides are capped at 64 entries')
 check(normalizeProviderOverrides(undefined).length === 0 && normalizeProviderOverrides('bad').length === 0, 'absent or malformed provider overrides normalize to an empty list')
+assert.deepEqual(EXTERNAL_AGENT_PROVIDER_IDS, ['google-ai-plan', 'grok-build'])
+assert.deepEqual(normalizeExternalAgentOverrideEnabled(undefined), [])
+assert.deepEqual(normalizeExternalAgentOverrideEnabled([' grok-build ', 'unknown', 'grok-build', 'google-ai-plan', 42]), ['grok-build', 'google-ai-plan'])
+check(!externalAgentOverrideEnabled({ configured: true, thresholdPercent: 40 }, 'google-ai-plan') && !externalAgentOverrideEnabled({ configured: false, agentProviderOverrideEnabled: ['google-ai-plan'] }, 'google-ai-plan'), 'external override switches default off and require a saved policy')
+check(externalAgentOverrideEnabled({ configured: true, agentProviderOverrideEnabled: ['google-ai-plan'] }, 'google-ai-plan') && !externalAgentOverrideEnabled({ configured: true, agentProviderOverrideEnabled: ['google-ai-plan'] }, 'grok-build'), 'each external Agent has an independent opt-in')
+check(externalAgentKeyForProvider('acp-google-ai-plan') === 'google-ai-plan' && externalAgentKeyForProvider('acp-grok') === 'grok-build' && externalAgentKeyForProvider('acp-grok-work') === 'grok-build' && externalAgentKeyForProvider('acp-codex') === undefined, 'only the controlled Antigravity and Grok ACP routes are classified as external')
 check(hasLegacyCompactionFields({ mode: 'percent', thresholdPercent: 40 }), 'retired mode field is detected for migration')
 check(hasLegacyCompactionFields({ thresholdPercent: 40, thresholdTokens: 200000 }), 'retired numeric global field is detected for migration')
 check(hasLegacyCompactionFields({ thresholdPercent: 40, modelOverrides: [] }), 'retired per-model array is detected even when empty')
@@ -80,6 +87,29 @@ await engine.compactPressure(null, { config: { provider: 'chatgpt' } })
 assert.equal(calls.at(-1).ratio, 0.4)
 check(true, 'removing the provider override returns that route to the global percentage')
 
+// External ACP routes stay on their vendor's compaction unless the per-Agent switch stores an opt-in.
+settings = { configured: true, thresholdPercent: 40, providerOverrides: [], agentProviderOverrideEnabled: [], agentProviderOverrides: [{ provider: 'google-ai-plan', thresholdPercent: 55 }] }
+let nativeCalls = calls.length
+let pressureResult = await engine.compactPressure(null, { config: { provider: 'acp-google-ai-plan' } })
+check(pressureResult === null && calls.length === nativeCalls, 'switch off bypasses DSH native compaction for Antigravity even when a custom percentage is saved')
+pressureResult = await engine.compactPressure(null, { config: { provider: 'acp-grok-work' } })
+check(pressureResult === null && calls.length === nativeCalls, 'switch off bypasses DSH native compaction for generated Grok account routes')
+settings = { ...settings, agentProviderOverrideEnabled: ['google-ai-plan'] }
+await engine.compactPressure(null, { config: { provider: 'acp-google-ai-plan' } })
+assert.equal(calls.length, nativeCalls + 1)
+assert.equal(calls.at(-1).ratio, 0.4)
+check(calls.at(-1).provider === 'acp-google-ai-plan', 'enabled Antigravity route re-enters the existing native pressure wrapper')
+settings = { ...settings, agentProviderOverrideEnabled: ['grok-build'] }
+nativeCalls = calls.length
+await engine.compactPressure(null, { config: { provider: 'acp-grok' } })
+await engine.compactPressure(null, { config: { provider: 'acp-grok-account-2' } })
+assert.equal(calls.length, nativeCalls + 2)
+check(calls.slice(-2).every(call => call.ratio === 0.4), 'enabled Grok routes use the global percentage when no provider-specific native override exists')
+nativeCalls = calls.length
+await engine.compactPressure(null, { config: { provider: 'acp-codex' } })
+assert.equal(calls.length, nativeCalls + 1)
+check(calls.at(-1).ratio === 0.4, 'uncontrolled external routes keep the existing native wrapper behavior')
+
 // A hot reload reuses the engine object; its replacement observer must take over from the disposed one.
 let reloadedSettings = { configured: true, thresholdPercent: 55, providerOverrides: [{ provider: 'opencode-go', thresholdPercent: 30 }] }
 const reloadedReader = () => reloadedSettings
@@ -97,5 +127,6 @@ check(engine.config.thresholdRatio === 0.8, 'disposing the active attachment fal
 const externalEngine = { config: base, ctx: { get: (name) => name === 'compactControl' ? { percent: () => 70 } : undefined }, async compactPressure() {} }
 attachCompaction(externalEngine, () => ({ configured: false }))
 check(externalEngine.config.thresholdRatio === 0.7, 'unconfigured hub preserves compact-control percentage fallback')
+check(await externalEngine.compactPressure(null, { config: { provider: 'acp-google-ai-plan' } }) === null, 'unconfigured hub does not let compact-control force native pressure on an external default-off route')
 
 console.log(`COMPACTION POLICY OK (${checks} checks)`)

@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { loadStore } from './agent-accounts.js'
+import { childCompactionEnv, GROK_COMPACTION_ENV } from './external-compaction.js'
 import {
   createAcpUsageTracker,
   GROK_ACP_PROVIDER,
@@ -130,7 +131,8 @@ export function startGrokAcpProxy(argv, io = process) {
     ref: grokUsageRef(process.env),
     write: event => writeUsageEvent(event, usageSpoolDir(process.env)),
   })
-  const child = spawn(command, args, { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  const childEnv = childCompactionEnv(process.env, GROK_COMPACTION_ENV)
+  const child = spawn(command, args, { cwd: process.cwd(), env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   child.stderr.pipe(io.stderr)
   // A failed launch can close stdin while a forwarded frame is still written.
   child.stdin.on('error', () => {})

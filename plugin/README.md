@@ -47,7 +47,7 @@
 - **同会话具名切换模型**：在同一个 ACP 主会话内即可切换模型而不丢上下文（例如 Antigravity 的 `gemini-4-neon` ↔ `gemini-4-carbon`，Grok Build 的 `grok-4.7-build-fast` ↔ `grok-4.7`）。
 - **会话交接与断线恢复**：从普通模型提供商会话切到 Agent 提供商时，可选择 **交接会话**（生成可编辑摘要，并通过 `handoffHistoryTool: true` 允许接收方按授权查阅交接前已完成轮次）。审批超时断线后，直接恢复 Goal 即可自动重连并恢复原会话，不需要先发一条手动消息。
 - **原生接入 DSH 工具链与成员树**：Antigravity 启动时启用 `DSH_ACP_ANTIGRAVITY_ALLOW_DSH_TOOLS=1`，由适配器为当前连接精确放行 `mcp(dshteam_<nonce>/*)` 并在桥关闭时移除；Grok Build 启动时设置 `GROK_SUBAGENTS=0` 与 `--allow "MCPTool(dshteam_*__*)"`，使委派经 DSH MCP `subagent` 进入 DSH 成员树与共享任务。
-- **统一用量与压缩策略**：Agent 提供商的提示轮次、Token、配额窗口（如 `agy usage --json`）同样汇总到「用量与余额」，并与模型提供商共用同一套按提供商百分比配置的自动压缩阈值。
+- **统一用量与压缩策略**：Agent 提供商的提示轮次、Token、配额窗口（如 `agy usage --json`）同样汇总到「用量与余额」。DSH 原生模型提供商使用全局与单独百分比；Antigravity 和 Grok Build 各自有默认关闭的外部默认阈值覆盖开关，开启后才接收 DSH 的全局或单独百分比。
 
 ### 场景三：同一模型提供商有多个账号或多种来源，额度用完不想手改配置
 
@@ -63,12 +63,13 @@ DSH 的一条 `llm-pi-ai` 模型路由通常只认一个凭据引用，换 Key �
 
 上下文快满时，DSH 或外部 Agent CLI 会自动压缩较早对话。本插件在 **设置 → 提供商** 中提供统一的**纯百分比**自动压缩阈值控制：
 
-- **全局触发比例**：上下文窗口的 `1–100%`（默认 `80%`），同时作为模型提供商与 Agent 提供商的缺省触发点。
-- **提供商阈值**：所有模型提供商（`providerOverrides`）与 Agent 提供商（`agentProviderOverrides`）共用同一个列表，每行独立开关与整数百分比输入；关闭的行继承全局比例。
+- **全局触发比例**：上下文窗口的 `1–100%`（默认 `80%`），作为 DSH 原生模型提供商的缺省触发点。外部 Agent Provider 只有在打开自己的覆盖开关且未设置独立百分比时才使用它。
+- **提供商阈值**：所有模型提供商（`providerOverrides`）与 Agent 提供商（`agentProviderOverrides`）共用同一个列表。原生提供商每行一个独立百分比开关，关闭的行继承全局比例。外部 Agent 行首先有一个默认关闭的「覆盖外部 Agent 默认阈值」开关：关闭时完全不发送 DSH 百分比，也不让 DSH 原生压缩 wrapper 替它按全局值压缩。
+- **外部 Agent 的三档取值**：主开关关闭时使用外部 CLI 自己的默认阈值；主开关开启且提供商单独开关关闭时使用全局百分比；两者都开启时使用提供商单独百分比。外部 Agent 的单独百分比在主开关关闭时仍保留，重新打开即可继续使用。
 - 原有的固定 token 模式、`thresholdTokens` 及按单个模型覆盖的 `modelOverrides` 已移除，历史数字型配置会在插件加载时自动迁移为仅保留百分比的策略。
 - 模型提供商的设置在下一次压力检查即时生效；Agent 提供商的百分比自动投影到各自启动环境，供新启动或恢复的会话使用（已运行进程保持启动时的值）：
-  - **Antigravity（`agy` / Google AI Plan）**：投影到 `AGY_CLI_AUTO_COMPACT_OVERRIDE="${thresholdPercent}%"`（从未保存过策略时保持原默认 `100%`）。
-  - **Grok Build**：投影到 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT="${thresholdPercent}"`（从未保存过策略时不额外设置）。
+  - **Antigravity（`agy` / Google AI Plan）**：主开关开启时投影为 `AGY_CLI_AUTO_COMPACT_OVERRIDE="<提供商或全局百分比>%"`。关闭时启动配置写入空标记，`agy-acp-proxy.js` 在启动官方 CLI 前删除该变量，因此不会继承 Host 的同名设置，也不会再写入过去的 `100%`。
+  - **Grok Build**：主开关开启时投影为 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT="<提供商或全局百分比>"`。关闭时同样写入空标记，由 `grok-acp-proxy.js` 在启动官方 CLI 前删除，交给 Grok 自身默认值。
 
 ## 使用前先了解这些边界
 
@@ -150,7 +151,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 1. 安装官方 Antigravity CLI（`agy`），在终端执行 `agy login` 完成系统默认账号登录；插件自动发现常见安装路径。
 2. 在 **设置 → 提供商 → Agent 提供商** 中打开 **Google AI Plan（智能体）**：
    - 可直接使用系统默认登录，也可新增多个隔离目录的 Google 账号并一键切换活动账号；
-   - 保存或切换后，插件自动将活动账号、压缩阈值（`AGY_CLI_AUTO_COMPACT_OVERRIDE`）与 `DSH_ACP_ANTIGRAVITY_ALLOW_DSH_TOOLS=1` 投影到由本包依赖并自动挂载的 ACP 适配器。
+   - 保存或切换后，插件自动将活动账号、压缩阈值标记（`AGY_CLI_AUTO_COMPACT_OVERRIDE`，仅开启覆盖时非空）与 `DSH_ACP_ANTIGRAVITY_ALLOW_DSH_TOOLS=1` 投影到由本包依赖并自动挂载的 ACP 适配器；代理启动官方 `agy` 前删除关闭状态的空标记变量。
 3. 在任意 DSH 对话底部的模型选择器中选择 **Google AI Plan** 及具名模型（如 `gemini-4-neon`、`gemini-4-carbon`）作为主 Agent。
 4. 同会话内可直接切换具名模型；DSH 工具调用经当前连接的精确规则 `mcp(dshteam_<nonce>/*)` 放行并在关闭桥时移除。
 
@@ -159,7 +160,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 1. 安装官方 Grok Build CLI（`~/.grok/bin/grok.exe` 或 `~/.grok/bin/grok`）并使用 `grok login` 登录。
 2. 在 **设置 → 提供商 → Agent 提供商** 中打开 **Grok Build**：
    - 可管理多个独立 `GROK_HOME` 目录的账号，点击 **设为活动** 指定 `acp-grok` 路由对应的当前账号；
-   - 插件自动经 `grok-acp-proxy.js` 以 `grok --allow "MCPTool(dshteam_*__*)" agent --no-leader stdio` 与 `GROK_SUBAGENTS=0` 投影原生配置，并同步自动压缩阈值（`GROK_AUTO_COMPACT_THRESHOLD_PERCENT`）。
+   - 插件自动经 `grok-acp-proxy.js` 以 `grok --allow "MCPTool(dshteam_*__*)" agent --no-leader stdio` 与 `GROK_SUBAGENTS=0` 投影原生配置，并同步自动压缩阈值标记（`GROK_AUTO_COMPACT_THRESHOLD_PERCENT`，仅开启覆盖时非空）；代理启动官方 `grok` 前删除关闭状态的空标记变量。
 3. 在 DSH 模型选择器中选择 **Grok Build**（`acp-grok`）及具名模型（如 `grok-4.7-build-fast`、`grok-4.7`）作为主会话。
 4. 支持同会话切换具名模型、从原生模型会话 **交接会话**（带可编辑摘要与 `handoffHistoryTool: true`），以及审批超时断线后直接恢复 Goal。
 
@@ -184,7 +185,8 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 1. 打开 **设置 → 提供商**，找到 **自动压缩阈值** 区域。
 2. 调整 **全局触发比例**（1–100%，默认 80%）。
-3. 在下方的 **提供商阈值** 统一列表中，为需要单独控制的模型提供商或 Agent 提供商打开开关并填写整数百分比；未开启开关的行自动继承全局比例。
+3. 在下方的 **提供商阈值** 统一列表中，为需要单独控制的 DSH 原生模型提供商打开开关并填写整数百分比；未开启百分比开关的行继承全局比例。
+4. 对 Google AI Plan / Antigravity 或 Grok Build，先决定是否打开 **覆盖外部 Agent 默认阈值**。默认关闭时它们使用自身默认值；打开后，不设置单独百分比就继承全局比例，再打开该行的独立百分比开关并填写整数才使用提供商单独值。主开关改变的是外部 Agent 启动环境，下一次新会话或恢复新进程才生效；已经运行的进程需重启才使用新配置。
 
 ## 常见问题
 

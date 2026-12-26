@@ -24,7 +24,13 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
-import { hasLegacyCompactionFields, installCompaction, MAX_PROVIDER_OVERRIDES, normalizeCompaction } from './compaction.js'
+import {
+  hasLegacyCompactionFields,
+  installCompaction,
+  MAX_PROVIDER_OVERRIDES,
+  normalizeCompaction,
+  normalizeExternalAgentOverrideEnabled,
+} from './compaction.js'
 import {
   MAX_AGENT_PROVIDER_OVERRIDES,
   bindExternalCompactionPolicy,
@@ -186,7 +192,9 @@ export const Config = z.object({
       provider: z.string().min(1).max(256).required(),
       thresholdPercent: z.number().min(1).max(100).step(1).required(),
     })).max(MAX_PROVIDER_OVERRIDES).default([]),
-    /** One external Agent Provider policy each; an absent entry inherits the global rule above. */
+    /** Providers whose external default is overridden; default off uses each vendor's own threshold. */
+    agentProviderOverrideEnabled: z.array(z.union([z.const('google-ai-plan'), z.const('grok-build')])).max(MAX_AGENT_PROVIDER_OVERRIDES).default([]),
+    /** One external Agent Provider percentage each; used only when its switch above is on. Absent inherits the global rule. */
     agentProviderOverrides: z.array(z.object({
       provider: z.union([z.const('google-ai-plan'), z.const('grok-build')]).required(),
       thresholdPercent: z.number().min(1).max(100).step(1).required(),
@@ -1841,6 +1849,7 @@ async function migrateLegacyCompactionPolicy(ctx) {
         configured: raw.configured === true,
         thresholdPercent: policy.thresholdPercent,
         providerOverrides: policy.providerOverrides,
+        agentProviderOverrideEnabled: normalizeExternalAgentOverrideEnabled(raw.agentProviderOverrideEnabled),
         agentProviderOverrides: normalizeAgentProviderOverrides(raw.agentProviderOverrides),
       },
     }

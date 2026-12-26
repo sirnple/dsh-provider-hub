@@ -477,13 +477,15 @@ does not override pi-ai's Google provider or send an OAuth token to
 
 - `thresholdPercent`（整数 1–100，默认 80）是 DSH 原生模型提供商的全局触发比例。原生引擎使用 `thresholdRatio = thresholdPercent / 100`，并按上游规则同步缩小保留尾部。
 - `providerOverrides` 最多 64 条，每条形如 `{ provider, thresholdPercent }`。原生 `compactPressure` 读取 `header.config.provider`，精确匹配时以该提供商的百分比创建只读 `config` 视图；未匹配时使用全局比例。匹配不看 `/model` 的模型 ID，因此同一个模型提供商下切换模型不会改变阈值。
-- `agentProviderOverrides` 最多两条，只接受 `provider: 'google-ai-plan' | 'grok-build'` 与 `thresholdPercent`。缺省条目继承全局百分比；Google AI Plan / Antigravity 投影为 `AGY_CLI_AUTO_COMPACT_OVERRIDE: "<pct>%"`，Grok Build 投影为 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT: "<pct>"`。外部阈值作用于整个 Agent Provider 进程，不按 CLI 内部模型区分。Provider Hub 未保存过自己的策略时 Antigravity 仍为 `100%`、Grok 不增加环境变量。
-- `modelOverrides`、`thresholdTokens` 与 `mode` 已移除。旧策略中这些固定数字字段会被忽略；宿主在加载到旧字段时通过 `configEditor.edit` 自动写回仅含 `configured`、`thresholdPercent`、`providerOverrides`、`agentProviderOverrides` 的新形状，负载中的数值 token 预算和按模型条目不会转换成百分比。旧 `agentProviderOverrides` 中 `mode: 'tokens'` 的条目同样丢弃。
-- 设置页只有全局百分比滑块和一个统一的“提供商阈值”列表，原生模型提供商与外部 Agent Provider 的行使用同一标题、开关标签和百分比校验，不再分设区域。原生提供商的候选来自 `ctx.remote.models.catalog()`，排除 `acp-*` 与外部 Agent 自身标识；已保存但不在当前目录中的提供商仍显示以允许关闭或修改，Google AI Plan / Antigravity 与 Grok Build 则始终列出。输入控件使用 DSH `Input` 原语，开关为带 `role="switch"` 的按钮；不再提供模式切换、数字预算、模型选择菜单或模型目录限制探测。设置导航、页面标题及包元数据的标题统一为“提供商 / Providers”。
-- 插件只读包覆 `BasicCompactionEngine` 的 `config` 与单次 `compactPressure`，不替换测量、工具结果裁剪、摘要、锁、重试、失败路径或手动 `/compact`。所有新引擎实例与已挂载的隔离 preset 实例都会接入，停用插件后回退原生路径。
+- `agentProviderOverrideEnabled` 是外部 Agent 的主开关列表，默认 `[]`，只接受 `'google-ai-plan'` 与 `'grok-build'`，去重并按固定顺序归一化。仅当 `compaction.configured === true` 且 ID 在该列表内时，该 Agent 才使用 DSH 百分比；其他情况使用外部 CLI 自身默认阈值。`providerOverrides` 和全局 `thresholdPercent` 都不会单独打开外部覆盖。
+- `agentProviderOverrides` 最多两条，只接受 `provider: 'google-ai-plan' | 'grok-build'` 与 `thresholdPercent`。它只保存提供商单独百分比，仅在主开关开启时生效；主开关开启但没有条目时继承全局百分比。主开关关闭时条目仍可保留供以后重新开启，不参与投影或原生估算。Google AI Plan / Antigravity 开启时投影为 `AGY_CLI_AUTO_COMPACT_OVERRIDE: "<pct>%"`，Grok Build 开启时投影为 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT: "<pct>"`。外部阈值作用于整个 Agent Provider 进程，不按 CLI 内部模型区分。
+- 关闭状态由插件写入空字符串标记，不能简单省略环境变量：Host 可能继承同名进程环境，省略不会清除它。`agy-acp-proxy.js` 和 `grok-acp-proxy.js` 在启动官方 CLI 前调用 `childCompactionEnv(env, key)`，值为空或全空白时删除该键；开启时的非空百分比原样传递。没有空标记的非空外部变量视为操作者自行设置，保留原值。未配置策略、或旧配置没有主开关字段时，两者默认关闭，不再出现 Antigravity 的隐式 `100%` 强制覆盖。
+- `modelOverrides`、`thresholdTokens` 与 `mode` 已移除。旧策略中这些固定数字字段会被忽略；宿主在加载到旧字段时通过 `configEditor.edit` 自动写回仅含 `configured`、`thresholdPercent`、`providerOverrides`、`agentProviderOverrideEnabled`、`agentProviderOverrides` 的新形状，负载中的数值 token 预算和按模型条目不会转换成百分比。旧 `agentProviderOverrides` 中 `mode: 'tokens'` 的条目同样丢弃。升级时缺少主开关字段按默认关闭处理，历史单独百分比保留但暂不生效，直到用户打开该 Agent 的主开关。
+- 设置页只有全局百分比滑块和一个统一的“提供商阈值”列表。原生模型提供商每行是“自定义百分比”开关；外部 Agent Provider 每行先显示默认关闭的“覆盖默认阈值”主开关，关闭时显示厂商默认值说明并隐藏内部百分比控件。主开关开启后显示“使用提供商单独百分比，不跟随全局值”的第二个开关及输入控件；两者都关闭时显示跟随全局值。原生提供商的候选来自 `ctx.remote.models.catalog()`，排除 `acp-*` 与外部 Agent 自身标识；已保存但不在当前目录中的提供商仍显示以允许关闭或修改，Google AI Plan / Antigravity 与 Grok Build 则始终列出。输入控件使用 DSH `Input` 原语，开关为带 `role="switch"` 的按钮。设置导航、页面标题及包元数据的标题统一为“提供商 / Providers”。
+- 插件只读包覆 `BasicCompactionEngine` 的 `config` 与单次 `compactPressure`，不替换测量、工具结果裁剪、摘要、锁、重试、失败路径或手动 `/compact`。所有新引擎实例与已挂载的隔离 preset 实例都会接入，停用插件后回退原生路径。对 `acp-google-ai-plan`、`acp-grok`、`acp-grok-*` 与 `acp-grok-build` 路由，若对应外部主开关关闭（包括未配置以及第三方 `compact-control` 回退场景），wrapper 的 `compactPressure` 直接返回 `null`，不调用原生压缩；主开关开启后仍使用既有全局/原生提供商百分比逻辑。其他 ACP 路由行为不变。
 - 升级自第三方 `dsh-compact-control` 时，本插件卡片尚未保存（`configured: false`）会沿用其当前百分比，不静默改阈值；第一次在卡片保存后由本插件接管。
-- `dsh-context@0.97.0` 的侧栏“自动压缩触发线”经 `Symbol.for('dsh-context.compaction-policy')` 发布只读 `resolve(request)` 估算器（保留旧键 `dsh-provider-hub.compaction.display`）。已配置时按 `request.provider` 选择全局或提供商百分比，返回与原生一致的 `min(floor(window × percent / 100), window - reservedOutput - 65536)`；未配置时返回 `undefined`，保留原计算。客户端本地桥接补丁仍由 `scripts/patch-dsh-context-display.mjs status|apply|restore` 管理。
-- 保存后原生压力检查立即读取新比例；外部 Agent 配置通过 `loader/volatile-update` 重新投影，新启动或恢复的 ACP 会话使用新环境，已运行进程保留启动值。投影定时器在 HMR 事务之外调度，避免 `HMR transactions cannot be nested`。
+- `dsh-context@0.97.0` 的侧栏“自动压缩触发线”经 `Symbol.for('dsh-context.compaction-policy')` 发布只读 `resolve(request)` 估算器（保留旧键 `dsh-provider-hub.compaction.display`）。已配置时，原生提供商按 `providerOverrides` 再全局选择；受控外部 ACP 路由在主开关关闭时返回 `undefined`，开启时按 `agentProviderOverrides` 再全局选择。命中时返回与原生一致的 `min(floor(window × percent / 100), window - reservedOutput - 65536)`；未配置时返回 `undefined`，保留原计算。客户端本地桥接补丁仍由 `scripts/patch-dsh-context-display.mjs status|apply|restore` 管理。
+- 保存后原生压力检查立即读取新比例；外部 Agent 主开关或百分比变更通过 `loader/volatile-update` 重新投影，新启动或恢复的 ACP 会话使用新环境，已运行进程保留启动值。投影定时器在 HMR 事务之外调度，避免 `HMR transactions cannot be nested`。修改已运行进程的环境只能重启该外部 Agent，配置保存本身不会删除现有进程的变量。
 
 ```yaml
 compaction:
@@ -494,6 +496,9 @@ compaction:
       thresholdPercent: 55
     - provider: opencode-go
       thresholdPercent: 30
+  agentProviderOverrideEnabled:
+    - google-ai-plan
+    - grok-build
   agentProviderOverrides:
     - provider: google-ai-plan
       thresholdPercent: 50

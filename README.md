@@ -40,7 +40,7 @@ DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`）�
 | 模型提供商接入 | 支持 pi-ai 内置目录提供商（API Key）、自定义兼容端点（`openai-completions` / `anthropic-messages` / `openai-responses`）、ChatGPT 订阅设备码 OAuth，以及一键导入已有 `llm-pi-ai` 路由 |
 | 多账号与一键切换 | 同一模型提供商保存任意多个凭据引用（`<ROUTE>_API_KEY_0`、`_1`…），切换仅改写 `llm-pi-ai.providers.<route>.apiKeyEnv`，下一次请求即时生效，无需重启；Agent 提供商通过独立隔离目录切换活动账号 |
 | 自动换号 | 模型请求在产出内容前失败于 `QUOTA` / `AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` 时自动切换至下一个账号，单请求最多 2 跳，可按错误码配置或关闭 |
-| 按提供商百分比自动压缩 | 仅按百分比配置。全局触发比例（1–100%，默认 80%）与单一「提供商阈值」列表同时覆盖模型提供商（`providerOverrides`）与 Agent 提供商（`agentProviderOverrides`），未启用项继承全局。以 Antigravity（`AGY_CLI_AUTO_COMPACT_OVERRIDE: "<pct>%"`）和 Grok Build（`GROK_AUTO_COMPACT_THRESHOLD_PERCENT: "<pct>"`）为例自动投影到启动环境；旧固定 token 字段自动迁移移除 |
+| 按提供商百分比自动压缩 | 仅按百分比配置。全局触发比例（1–100%，默认 80%）与「提供商阈值」列表控制 DSH 原生模型提供商。Antigravity 与 Grok Build 各自有默认关闭的「覆盖外部 Agent 默认阈值」开关；关闭时不注入阈值并绕过 DSH 原生压缩，使用外部 Agent 自己的默认值。开启后优先使用独立的提供商百分比，未设置时继承全局百分比，分别投影为 `AGY_CLI_AUTO_COMPACT_OVERRIDE: "<pct>%"` 与 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT: "<pct>"`；旧固定 token 字段自动迁移移除 |
 | 用量账本与错误恢复 | 按 `<route>::<ref>` 记录请求/提示轮次、失败数与输入/输出/缓存 Token，90 天滚动落盘；配额窗口到达重置时间或额度恢复后自动清除早于探测时间的限流错误状态 |
 | 提供商排序与目录名修正 | 设置页卡片、添加目录与用量分组按显示名称首字母（中文按拼音首字母）排列，不改动底层配置顺序；为 `opencode-go` 的 `deepseek-v4.1-flash` 修正显示名为 `DeepSeek V4.1 Flash 1214` |
 
@@ -113,7 +113,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 - 提供商卡片：id、是否目录提供商、当前活跃账号；每行一个账号，含凭据引用、配额条、今日用量
 - 添加提供商：列表底部的内联表单参考原生模型设置；第三方模型提供商（下拉选择后填 API Key）、自定义模型 API（协议 + 地址 + 探测或手填模型）、Agent 提供商区管理 Antigravity（`agy`）与 Grok Build 的多账号投影与状态检测
 - 自动换号开关：错误码可勾选，显示「每个请求最多切换几次」
-- 自动压缩阈值：只有全局百分比滑块和一个统一的“提供商阈值”列表，每个提供商一行独立开关与百分比输入，模型提供商和外部 Agent Provider 不再分设区域。列表从实时路由目录读取原生提供商并排除 `acp-*` 外部 Agent，Google AI Plan / Antigravity 与 Grok Build 直接列在同一列表；其他已保存但不在目录中的提供商仍可关闭或修改，关闭的行沿用全局规则。DSH 原生提供商的设置在下一次压力检查生效；外部 Agent Provider 的百分比重新投影到 ACP 启动配置，供新启动或恢复的会话使用，已经运行的进程保留启动时的值。旧 ChatGPT `272000` 等数字配置会在加载时迁移移除。已安装的 `dsh-context` 侧栏“自动压缩触发线”和保留区图形仍通过只读估算器显示实际生效的百分比，见 [插件开发文档](plugin/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](plugin/README.md)。
+- 自动压缩阈值：全局百分比滑块与统一的“提供商阈值”列表。DSH 原生模型提供商每行一个独立百分比开关，关闭继承全局。Google AI Plan / Antigravity 与 Grok Build 各有一个默认关闭的“覆盖默认阈值”主开关；主开关关闭时显示“使用外部 Agent 自身默认阈值”，不显示内部百分比控件，不写阈值环境变量，DSH 原生压缩 wrapper 也跳过该路由。只有打开主开关后，才发送已保存的提供商单独百分比，未设置时继承全局。外部 Agent 的新设置在下一次新会话启动或恢复新进程时生效，已运行进程保留原环境；代理在启动官方 CLI 前删除关闭状态的空标记变量，避免继承 Host 的同名设置。旧 ChatGPT `272000` 等数字配置会在加载时迁移移除。已安装的 `dsh-context` 侧栏“自动压缩触发线”和保留区图形仍通过只读估算器显示实际生效的百分比，见 [插件开发文档](plugin/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](plugin/README.md)。
 - 目录导入：把已在 `llm-pi-ai` 里手配的路由纳管，不改动密钥与模型
 
 **设置 → 用量与余额**，与内置会话面板里的用量分栏共用同一份快照

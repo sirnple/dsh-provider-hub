@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { AGY_COMPACTION_ENV, childCompactionEnv } from './external-compaction.js'
 import { createAcpUsageTracker, USAGE_ENV, writeUsageEvent } from './usage-spool.js'
 
 /** Add the eagerly-loaded hint to one JSON-RPC tools/list response. */
@@ -116,7 +117,8 @@ export async function rewriteSessionMcpServers(message) {
 export function startAgyAcpProxy(argv, io = process) {
   const [command, ...args] = argv
   if (typeof command !== 'string' || command.length === 0) throw new Error('agy-acp-proxy: missing official CLI executable')
-  const child = spawn(command, args, { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  const childEnv = childCompactionEnv(process.env, AGY_COMPACTION_ENV)
+  const child = spawn(command, args, { cwd: process.cwd(), env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   const usageProvider = process.env[USAGE_ENV.provider]
   const usageRef = process.env[USAGE_ENV.ref]
   const usageSpool = process.env[USAGE_ENV.spool]

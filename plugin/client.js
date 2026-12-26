@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
 		/** Settings namespace owned by this bundle's Host half (the profile entry id). */
 		const NS = 'provider-accounts'
 		const COMPACTION_DEFAULTS = Object.freeze({
-			thresholdPercent: 80, providerOverrides: Object.freeze([]), agentProviderOverrides: Object.freeze([]),
+			thresholdPercent: 80, providerOverrides: Object.freeze([]), agentProviderOverrideEnabled: Object.freeze([]), agentProviderOverrides: Object.freeze([]),
 		})
 		const MAX_PROVIDER_OVERRIDES = 64
 		const EXTERNAL_AGENT_COMPACTION = Object.freeze([
@@ -368,6 +368,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 		.pa-compactionRowError{grid-column:1/-1;margin:0}
 		.pa-agentCompactionRow{grid-template-columns:minmax(0,1fr);align-items:stretch;gap:12px}
 		.pa-agentCompactionHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+		.pa-agentCompactionDetail{display:flex;flex-direction:column;gap:8px}
 		.pa-agentCompactionRow>.pa-hint,.pa-agentCompactionRow>.pa-error{margin:0}
 		.ph-details{display:flex;flex-direction:column;gap:6px;min-width:0;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;text-align:left;white-space:normal}
 		.ph-title{font-weight:600;overflow-wrap:anywhere}
@@ -847,6 +848,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			const value = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
 			const thresholdPercent = positiveInteger(value.thresholdPercent)
 			const providerOverrides = Array.isArray(value.providerOverrides) ? value.providerOverrides : []
+			const agentProviderOverrideEnabled = Array.isArray(value.agentProviderOverrideEnabled) ? value.agentProviderOverrideEnabled : []
 			const agentProviderOverrides = Array.isArray(value.agentProviderOverrides) ? value.agentProviderOverrides : []
 			return {
 				configured: value.configured === true,
@@ -857,6 +859,9 @@ select.pa-input{cursor:pointer;max-width:240px}
 						&& positiveInteger(entry.thresholdPercent) !== undefined && positiveInteger(entry.thresholdPercent) <= 100)
 					.slice(0, MAX_PROVIDER_OVERRIDES)
 					.map((entry) => ({ provider: entry.provider.trim(), thresholdPercent: positiveInteger(entry.thresholdPercent) })),
+				agentProviderOverrideEnabled: EXTERNAL_AGENT_COMPACTION
+					.filter((definition) => agentProviderOverrideEnabled.includes(definition.id))
+					.map((definition) => definition.id),
 				agentProviderOverrides: agentProviderOverrides
 					.filter((entry) => entry !== null && typeof entry === 'object'
 						&& EXTERNAL_AGENT_COMPACTION.some((definition) => definition.id === entry.provider)
@@ -883,8 +888,15 @@ select.pa-input{cursor:pointer;max-width:240px}
 			const capacity = contextWindow - output
 			if (capacity <= 0) return undefined
 			const provider = typeof request.provider === 'string' ? request.provider.trim() : ''
-			const percent = normalizeCompaction(policy).providerOverrides.find((entry) => entry.provider === provider)?.thresholdPercent
-				?? normalizeCompaction(policy).thresholdPercent
+			const normalized = normalizeCompaction(policy)
+			const externalAgent = provider === 'acp-google-ai-plan'
+				? 'google-ai-plan'
+				: provider === 'acp-grok' || provider === 'acp-grok-build' || provider.startsWith('acp-grok-') ? 'grok-build' : undefined
+			if (externalAgent !== undefined && !normalized.agentProviderOverrideEnabled.includes(externalAgent)) return undefined
+			const percent = (externalAgent === undefined
+				? normalized.providerOverrides.find((entry) => entry.provider === provider)?.thresholdPercent
+				: normalized.agentProviderOverrides.find((entry) => entry.provider === externalAgent)?.thresholdPercent)
+				?? normalized.thresholdPercent
 			// Native percentage policy: min(floor(window * ratio), window - reservedOutput - headroomTokens).
 			const pressureBudget = capacity - COMPACTION_HEADROOM_TOKENS
 			if (pressureBudget <= 0) return undefined
@@ -1249,13 +1261,17 @@ select.pa-input{cursor:pointer;max-width:240px}
 			agentProviderTestOk: 'Completed in {ms} ms: {text}',
 			agentProviderTestFailed: 'Check failed: {error}',
 			compactionTitle: 'Automatic compaction thresholds',
-			compactionHint: 'Set the global trigger percentage of the model context window. Override it for any provider in the list below; disabled rows inherit the global rule. Every threshold is a percentage; fixed token budgets and per-model overrides are not supported.',
+			compactionHint: 'Set the global trigger percentage of the model context window. Override it for any native provider in the list below; disabled rows inherit the global rule. External Agent Providers use their own default threshold unless their separate override switch is on. Every threshold is a percentage; fixed token budgets and per-model overrides are not supported.',
 			compactionPercent: 'Global trigger ratio',
 			compactionPercentHint: '1–100%, default 80%. Lower values trigger compaction sooner and also reduce the retained history tail.',
 			compactionErrorPercent: 'The percentage must be an integer from 1 to 100.',
 			compactionProviderOverrides: 'Provider thresholds',
-			compactionProviderOverridesHint: 'Each provider can override the global percentage. Disabled rows inherit it. Native DSH providers apply their percentage at the next pressure check; external Agent Providers receive it when a new session starts.',
+			compactionProviderOverridesHint: 'Native DSH providers use their custom percentage or inherit the global rule. External Agent Providers default to their own threshold; turning on their override switch sends the custom or global percentage when a new session or resumed process starts.',
 			compactionProviderUse: 'Custom threshold for {provider}',
+			compactionAgentOverrideUse: 'Override {provider}\'s default threshold',
+			compactionAgentProviderUse: 'Use a provider-specific percentage instead of the global value',
+			compactionAgentVendorDefault: 'Using {provider}\'s own default threshold. Neither the global nor the provider-specific percentage is sent while this switch is off.',
+			compactionAgentOverrideTiming: 'Takes effect when this external Agent starts a new session or launches a resumed process. An already-running process keeps its previous environment until it restarts.',
 			compactionProviderInherit: 'Following the global rule ({value}).',
 			compactionProviderPercentLabel: '{provider} trigger ratio',
 			compactionProviderPercentHint: '1–100%. Applies to the whole provider, not to individual models.',
@@ -1601,13 +1617,17 @@ select.pa-input{cursor:pointer;max-width:240px}
 			agentProviderTestOk: '耗时 {ms} ms，返回：{text}',
 			agentProviderTestFailed: '检测未通过：{error}',
 			compactionTitle: '自动压缩阈值',
-			compactionHint: '按模型上下文窗口设置全局触发百分比。可在下方为任意提供商单独覆盖；关闭的行继承全局规则。所有阈值均为百分比，不支持固定 token 预算或按模型覆盖。',
+			compactionHint: '按模型上下文窗口设置全局触发百分比。可在下方为任意原生提供商单独覆盖；关闭的行继承全局规则。外部 Agent Provider 默认使用自身的压缩阈值，只有打开独立的覆盖开关后才会接收全局或提供商百分比。所有阈值均为百分比，不支持固定 token 预算或按模型覆盖。',
 			compactionPercent: '全局触发比例',
 			compactionPercentHint: '范围 1–100%，默认 80%。阈值越低，压缩触发越早，同时会相应缩小最近历史的保留尾部。',
 			compactionErrorPercent: '百分比必须是 1 至 100 的整数。',
 			compactionProviderOverrides: '提供商阈值',
-			compactionProviderOverridesHint: '每个提供商都可覆盖全局百分比，关闭的行继承全局规则。DSH 原生提供商在下一次压力检查时使用新比例；外部 Agent Provider 在新会话启动或恢复时接收新比例。',
+			compactionProviderOverridesHint: 'DSH 原生提供商使用自定义百分比或继承全局规则。外部 Agent Provider 默认使用自己的阈值；打开覆盖开关后，新会话启动或恢复新进程时才接收自定义百分比或全局百分比。',
 			compactionProviderUse: '为 {provider} 设置独立百分比',
+			compactionAgentOverrideUse: '覆盖 {provider} 的默认阈值',
+			compactionAgentProviderUse: '使用提供商单独百分比，不跟随全局值',
+			compactionAgentVendorDefault: '当前使用 {provider} 自身的默认压缩阈值；开关关闭时不发送全局百分比，也不发送提供商单独百分比。',
+			compactionAgentOverrideTiming: '在该外部 Agent 下一次新会话启动或恢复新进程时生效；已经运行的进程保留原环境，重启后才改变。',
 			compactionProviderInherit: '当前跟随全局规则（{value}）。',
 			compactionProviderPercentLabel: '{provider} 触发比例',
 			compactionProviderPercentHint: '范围 1–100%，作用于整个提供商，不按单个模型分别配置。',
@@ -2133,6 +2153,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 					const value = normalizeCompaction(draft)
 					if (value.thresholdPercent !== draft?.thresholdPercent
 						|| value.providerOverrides.length !== (draft.providerOverrides?.length ?? 0)
+						|| value.agentProviderOverrideEnabled.length !== (draft.agentProviderOverrideEnabled?.length ?? 0)
 						|| value.agentProviderOverrides.length !== (draft.agentProviderOverrides?.length ?? 0)) return invalid('compactionInvalid')
 					const written = await mutate(NS, [{ op: 'set', path: ['compaction'], value: { ...value, configured: true } }])
 					return written.kind === 'written' ? { kind: 'ok' } : written
@@ -4684,14 +4705,16 @@ function usageSlice(data, providerId, account) {
 		function compactionProviderUiRows(policy) {
 			return (policy?.providerOverrides ?? []).map((entry) => ({ provider: entry.provider, percentText: String(entry.thresholdPercent) }))
 		}
-		/** Both external Agent Provider rows; disabled rows inherit the global percentage. */
+		/** Both external Agent Provider rows; the master switch defaults off (vendor default). */
 		function compactionAgentUiRows(policy) {
+			const active = normalizeCompaction(policy).agentProviderOverrideEnabled
 			return EXTERNAL_AGENT_COMPACTION.map((definition) => {
 				const entry = Array.isArray(policy?.agentProviderOverrides)
 					? policy.agentProviderOverrides.find((item) => item.provider === definition.id)
 					: undefined
 				return {
 					provider: definition.id,
+					override: active.includes(definition.id),
 					enabled: entry !== undefined,
 					percentText: String(entry?.thresholdPercent ?? policy?.thresholdPercent ?? COMPACTION_DEFAULTS.thresholdPercent),
 				}
@@ -4720,10 +4743,11 @@ function usageSlice(data, providerId, account) {
 			}
 			const checkedAgents = (agentRows ?? []).map((row) => {
 				const definition = EXTERNAL_AGENT_COMPACTION.find((item) => item.id === row.provider)
+				const override = row.override === true && definition !== undefined
 				const enabled = row.enabled === true && definition !== undefined
 				const thresholdPercent = positiveCompactionPercent(row.percentText)
 				const rowErrors = enabled && thresholdPercent === undefined ? [t('compactionProviderErrorPercent')] : []
-				return { row, provider: row.provider, enabled, thresholdPercent, rowErrors }
+				return { row, provider: row.provider, override, enabled, thresholdPercent, rowErrors }
 			})
 			const valid = errors.length === 0 && checkedProviders.every((item) => item.rowErrors.length === 0)
 				&& checkedAgents.every((item) => item.rowErrors.length === 0)
@@ -4735,6 +4759,7 @@ function usageSlice(data, providerId, account) {
 				draft: valid ? {
 					thresholdPercent: globalPercent,
 					providerOverrides: checkedProviders.map((item) => ({ provider: item.provider, thresholdPercent: item.thresholdPercent })),
+					agentProviderOverrideEnabled: checkedAgents.filter((item) => item.override).map((item) => item.provider),
 					agentProviderOverrides: checkedAgents.filter((item) => item.enabled).map((item) => ({ provider: item.provider, thresholdPercent: item.thresholdPercent })),
 				} : undefined,
 			}
@@ -5060,7 +5085,7 @@ function usageSlice(data, providerId, account) {
 		/** Percentage-only compaction editor; dirty drafts stay local until Save. */
 		function CompactionCard({ t, state, controller, operations, disabled, onSaved }) {
 			const accepted = normalizeCompaction(state.compaction)
-			const acceptedKey = JSON.stringify({ thresholdPercent: accepted.thresholdPercent, providerOverrides: accepted.providerOverrides, agentProviderOverrides: accepted.agentProviderOverrides })
+			const acceptedKey = JSON.stringify({ thresholdPercent: accepted.thresholdPercent, providerOverrides: accepted.providerOverrides, agentProviderOverrideEnabled: accepted.agentProviderOverrideEnabled, agentProviderOverrides: accepted.agentProviderOverrides })
 			const [percent, setPercent] = React.useState(accepted.thresholdPercent)
 			const [providerRows, setProviderRows] = React.useState(() => compactionProviderUiRows(accepted))
 			const [agentRows, setAgentRows] = React.useState(() => compactionAgentUiRows(accepted))
@@ -5076,7 +5101,7 @@ function usageSlice(data, providerId, account) {
 			const draft = validation.draft === undefined ? undefined : { ...validation.draft }
 			const dirty = draft === undefined || JSON.stringify(draft) !== acceptedKey
 			const isDefault = accepted.thresholdPercent === COMPACTION_DEFAULTS.thresholdPercent
-				&& accepted.providerOverrides.length === 0 && accepted.agentProviderOverrides.length === 0
+				&& accepted.providerOverrides.length === 0 && accepted.agentProviderOverrideEnabled.length === 0 && accepted.agentProviderOverrides.length === 0
 			const unavailable = disabled || saving
 			const canSave = !unavailable && draft !== undefined && dirty
 			const percentValue = (value) => copy(t('compactionPercentValue'), { n: value })
@@ -5102,7 +5127,7 @@ function usageSlice(data, providerId, account) {
 			}
 			const reset = () => {
 				if (!isDefault) {
-					void save({ thresholdPercent: COMPACTION_DEFAULTS.thresholdPercent, providerOverrides: [], agentProviderOverrides: [] })
+					void save({ thresholdPercent: COMPACTION_DEFAULTS.thresholdPercent, providerOverrides: [], agentProviderOverrideEnabled: [], agentProviderOverrides: [] })
 					return
 				}
 				setPercent(COMPACTION_DEFAULTS.thresholdPercent)
@@ -5130,6 +5155,10 @@ function usageSlice(data, providerId, account) {
 				setAgentRows((current) => current.map((row) => row.provider === provider
 					? { ...row, enabled, percentText: String(positiveCompactionPercent(percent) ?? accepted.thresholdPercent) }
 					: row))
+				setError(null)
+			}
+			const toggleAgentOverride = (provider, override) => {
+				setAgentRows((current) => current.map((row) => row.provider === provider ? { ...row, override } : row))
 				setError(null)
 			}
 			const catalog = Array.isArray(state.modelCatalog) ? state.modelCatalog : []
@@ -5193,21 +5222,28 @@ function usageSlice(data, providerId, account) {
 							const label = t(definition.labelKey)
 							const invalid = row.enabled && checked.thresholdPercent === undefined
 							const inputLabel = copy(t('compactionProviderPercentLabel'), { provider: label })
-							return h('div', { className: 'pa-compactionRow pa-agentCompactionRow', role: 'group', 'aria-label': label, 'data-provider-id': row.provider, key: row.provider },
+							return h('div', { className: 'pa-compactionRow pa-agentCompactionRow', role: 'group', 'aria-label': label, 'data-provider-id': row.provider, 'data-override-mode': row.override ? 'dsh-threshold' : 'vendor-default', key: row.provider },
 								h('div', { className: 'pa-agentCompactionHead' },
 									h('span', { className: 'pa-cardTitle' }, label),
-									h(Switch, { checked: row.enabled, disabled: unavailable, label: copy(t('compactionProviderUse'), { provider: label }), onChange: (next) => toggleAgent(row.provider, next) })),
-								row.enabled
-									? h('label', { className: 'pa-field' },
-										h('span', { className: 'pa-hint' }, inputLabel),
-										h(DshInput, {
-											id: `pa-agent-percent-${row.provider}`, className: 'pa-compactionNumberInput',
-											type: 'text', inputMode: 'numeric', pattern: '[0-9]*', value: row.percentText, disabled: unavailable,
-											'aria-label': inputLabel, 'aria-invalid': invalid ? 'true' : 'false',
-											onChange: (event) => updateAgent(row.provider, event.target.value),
-										}),
-										h('p', { className: 'pa-hint' }, t('compactionProviderPercentHint')))
-									: h('p', { className: 'pa-hint' }, copy(t('compactionProviderInherit'), { value: `${accepted.thresholdPercent}%` })),
+									h(Switch, { checked: row.override, disabled: unavailable, label: copy(t('compactionAgentOverrideUse'), { provider: label }), onChange: (next) => toggleAgentOverride(row.provider, next) })),
+								row.override
+									? h('div', { className: 'pa-agentCompactionDetail' },
+										h('div', { className: 'pa-agentCompactionHead' },
+											h('span', { className: 'pa-hint' }, copy(t('compactionAgentProviderUse'), { provider: label })),
+											h(Switch, { checked: row.enabled, disabled: unavailable, label: copy(t('compactionProviderUse'), { provider: label }), onChange: (next) => toggleAgent(row.provider, next) })),
+										row.enabled
+											? h('label', { className: 'pa-field' },
+												h('span', { className: 'pa-hint' }, inputLabel),
+												h(DshInput, {
+													id: `pa-agent-percent-${row.provider}`, className: 'pa-compactionNumberInput',
+													type: 'text', inputMode: 'numeric', pattern: '[0-9]*', value: row.percentText, disabled: unavailable,
+													'aria-label': inputLabel, 'aria-invalid': invalid ? 'true' : 'false',
+													onChange: (event) => updateAgent(row.provider, event.target.value),
+												}),
+												h('p', { className: 'pa-hint' }, t('compactionProviderPercentHint')))
+											: h('p', { className: 'pa-hint' }, copy(t('compactionProviderInherit'), { value: `${accepted.thresholdPercent}%` })),
+										h('p', { className: 'pa-hint' }, t('compactionAgentOverrideTiming')))
+									: h('p', { className: 'pa-hint' }, copy(t('compactionAgentVendorDefault'), { provider: label })),
 								invalid ? h('p', { className: 'pa-error pa-compactionRowError', role: 'alert' }, checked.rowErrors.join(' ')) : null)
 						}))),
 				validation.errors.length === 0 ? null : h('div', { className: 'pa-compactionErrors' }, validation.errors.map((message) => h('p', { className: 'pa-error', role: 'alert', key: message }, message))),

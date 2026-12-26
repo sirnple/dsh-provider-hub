@@ -1,16 +1,21 @@
 /**
  * Project percentage-only compaction thresholds into external Agent launches.
  *
- * Each external Agent Provider may set one independent integer percentage;
+ * Each external Agent Provider is off by default and follows its own vendor
+ * default. When its switch is on it may set one independent integer percentage;
  * without one it follows the DSH global percentage. Antigravity and Grok each
  * accept only their measured percentage launch control. There is no fixed
  * token budget and no per-model external policy.
  */
-import { normalizeCompaction } from './compaction.js'
+import {
+  EXTERNAL_AGENT_PROVIDER_IDS,
+  externalAgentOverrideEnabled,
+  normalizeCompaction,
+} from './compaction.js'
 
 export const AGY_COMPACTION_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
 export const GROK_COMPACTION_ENV = 'GROK_AUTO_COMPACT_THRESHOLD_PERCENT'
-export const EXTERNAL_AGENT_PROVIDERS = Object.freeze(['google-ai-plan', 'grok-build'])
+export const EXTERNAL_AGENT_PROVIDERS = EXTERNAL_AGENT_PROVIDER_IDS
 export const MAX_AGENT_PROVIDER_OVERRIDES = EXTERNAL_AGENT_PROVIDERS.length
 
 let policySource
@@ -90,7 +95,7 @@ export function scheduleOutsideHotReload(ctx, task, delay) {
 /** Antigravity receives one process-wide percentage for its active model. */
 export function antigravityCompactionValue(raw = policySource) {
   const policy = activePolicy(raw)
-  if (policy === undefined) return '100%'
+  if (policy === undefined || !externalAgentOverrideEnabled(raw, 'google-ai-plan')) return ''
   const percent = providerOverride('google-ai-plan', raw)?.thresholdPercent ?? policy.thresholdPercent
   return `${percent}%`
 }
@@ -98,11 +103,24 @@ export function antigravityCompactionValue(raw = policySource) {
 /** Grok receives one process-wide integer percentage for its active model. */
 export function grokCompactionValue(raw = policySource) {
   const policy = activePolicy(raw)
-  if (policy === undefined) return undefined
+  if (policy === undefined || !externalAgentOverrideEnabled(raw, 'grok-build')) return undefined
   return String(providerOverride('grok-build', raw)?.thresholdPercent ?? policy.thresholdPercent)
 }
 
 export function withExternalCompaction(env, raw = policySource) {
   const grok = grokCompactionValue(raw)
-  return grok === undefined ? { ...env } : { ...env, [GROK_COMPACTION_ENV]: grok }
+  // An explicit empty marker replaces any inherited value in the proxy's
+  // process environment; the proxy removes the key before launching the CLI.
+  return { ...env, [GROK_COMPACTION_ENV]: grok ?? '' }
+}
+
+/**
+ * Remove the threshold key inherited from the Host when this hub marked it off.
+ * A non-empty value means the override switch is on (or the operator set the
+ * variable outside the hub) and must reach the official CLI unchanged.
+ */
+export function childCompactionEnv(env, name) {
+  const next = { ...env }
+  if (typeof next[name] !== 'string' || next[name].trim().length === 0) delete next[name]
+  return next
 }
