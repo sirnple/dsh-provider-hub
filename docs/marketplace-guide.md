@@ -93,7 +93,7 @@
 
 卡片摘要不在本仓库的 `plugin/package.json` 里，也不读取 npm README 的第一段；它来自第三方的 `data/plugins/sirnple__dsh-provider-hub--plugin.yml`。需要维护者向 `awesome-dsh-plugin/awesome-dsh-plugin` 提一个只改该 YAML 的 PR（或请目录维护者更新）。不要运行生成器手改根 README，也不要把新键加到旧的 `data/screenshots.json`。
 
-已向 `awesome-dsh-plugin/awesome-dsh-plugin` 提交 [PR #25023](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25023)（已合并），但 2026-12-27 通过 GitHub API 读取 `data/plugins/sirnple__dsh-provider-hub--plugin.yml` 时，线上 `description.en` / `description.zh` 仍是只描述多模型账号、订阅登录、用量与阈值的较短版本，未包含原生 Agent Provider、必需 ACP 适配器与外部阈值覆盖开关。下方 YAML 是本次 `0.4.2` 应提交给上游替换的摘要，只改 `description.en` 与 `description.zh`，其余字段保持原值；它不会随 Provider Hub npm 发布自动生效。摘要对应插件当前真实功能，英文以英文句号结尾，中文以句号结尾，均为单行。不要写入注释。
+已向 `awesome-dsh-plugin/awesome-dsh-plugin` 提交 [PR #25023](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25023)（已合并），但 2026-12-27 通过 GitHub API 读取 `data/plugins/sirnple__dsh-provider-hub--plugin.yml` 时，线上 `description.en` / `description.zh` 仍是只描述多模型账号、订阅登录、用量与阈值的较短版本，未包含原生 Agent Provider、必需 ACP 适配器与外部阈值覆盖开关。2026-12-27 已提交 [PR #26959](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26959)，分支为 `sirnple:update-provider-hub-card-042`（提交 `b5302c0f`），只改该文件的 `description.en` 与 `description.zh`，其余字段保持原值；提交后核对接提交为 `MERGEABLE`，状态为 `OPEN`，上游检查为 `pending`。下方 YAML 记录该 PR 当前提交的摘要。PR 合并且目录重建前线上卡片仍是旧摘要；它不会随 Provider Hub npm 发布自动生效，也不要把提交 PR 当作已经展示。
 
 ```yaml
 url: https://github.com/sirnple/dsh-provider-hub/tree/main/plugin
@@ -102,8 +102,8 @@ category: model
 icon: https://raw.githubusercontent.com/sirnple/dsh-provider-hub/main/assets/icon-180.png
 tarball: https://github.com/sirnple/dsh-provider-hub/releases/latest/download/dsh-provider-hub.tgz
 description:
-  en: 'Manage both Model Providers and Agent Providers in DeepSeek Harness: inspect per-account quotas, balances, and daily usage in the Session panel, with multi-account failover, per-provider percentage compaction thresholds for native DSH providers, and independent opt-in compaction overrides for Antigravity and Grok Build that default off to keep vendor defaults. The required @sirnple/dsh-acp-adapter is mounted automatically so non-proxyable official Agents work natively without reverse proxies.'
-  zh: '统一管理模型提供商与 Agent 提供商：查看各账号配额余额与今日用量，支持多账号自动换号与 DSH 原生按提供商百分比压缩；Antigravity 与 Grok Build 各自可选覆盖外部默认压缩阈值，默认关闭并遵循厂商默认值，开启后提供商百分比优先、全局兜底。通过必需依赖 @sirnple/dsh-acp-adapter 自动挂载，让不允许反代的官方 Agent 无需反代即可接入 DSH 主会话。'
+  en: 'Manage Model Providers and Agent Providers in DeepSeek Harness: track per-account quotas, balances and usage, switch keys on failure, set per-provider compaction thresholds for native DSH providers, and optionally override Antigravity or Grok Build compaction thresholds (off by default to keep vendor defaults). Mounts the required ACP adapter so non-proxyable official Agents run as main Agents without reverse proxies.'
+  zh: '统一管理模型提供商与 Agent 提供商：查看各账号配额、余额与用量，支持多账号自动换号与 DSH 原生按提供商百分比压缩；Antigravity 与 Grok Build 各自可选覆盖外部默认压缩阈值，默认关闭并遵循厂商默认值，开启后提供商百分比优先、全局兜底。通过必需依赖自动挂载 ACP 适配器，让不允许反代的官方 Agent 无需反代即可接入 DSH 主会话。'
 ```
 
 如果只想先改卡片摘要而不改其它字段，保留原 YAML 的 `icon`、`tarball` 等行，只替换两个 `description` 值也可以。截图无需提交到该仓库，因为本仓库已有 `plugin/screenshots.json`。
