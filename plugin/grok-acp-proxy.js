@@ -1,7 +1,8 @@
 
 import { spawn } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
 const GENERATED_PREFIXES = Object.freeze([
   'Current DSH tools connection: MCP server',
@@ -130,6 +131,16 @@ export function startGrokAcpProxy(argv, io = process) {
   return child
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Compare canonical files: linked profile paths differ from import.meta.url. */
+export function isProxyEntrypoint(scriptUrl, argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || argv1.length === 0) return false
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(scriptUrl))
+  } catch {
+    return false
+  }
+}
+
+if (isProxyEntrypoint(import.meta.url)) {
   startGrokAcpProxy(process.argv.slice(2))
 }

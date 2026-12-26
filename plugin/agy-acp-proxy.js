@@ -12,8 +12,9 @@
  */
 import http from 'node:http'
 import { spawn } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { createAcpUsageTracker, USAGE_ENV, writeUsageEvent } from './usage-spool.js'
 
 /** Add the eagerly-loaded hint to one JSON-RPC tools/list response. */
@@ -182,6 +183,20 @@ export function startAgyAcpProxy(argv, io = process) {
   return child
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * Node resolves an ESM entry imported through a profile symlink to its real
+ * path, while process.argv[1] keeps the link. Compare canonical files so a
+ * package installed with link: starts the proxy instead of silently exiting.
+ */
+export function isProxyEntrypoint(scriptUrl, argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || argv1.length === 0) return false
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(scriptUrl))
+  } catch {
+    return false
+  }
+}
+
+if (isProxyEntrypoint(import.meta.url)) {
   startAgyAcpProxy(process.argv.slice(2))
 }
