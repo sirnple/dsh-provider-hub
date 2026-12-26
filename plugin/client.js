@@ -4240,6 +4240,10 @@ function usageSlice(data, providerId, account) {
 				preset?.kind === 'agent'
 					? (preset.id === 'grok-build'
 						? h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-oauthBox' }, h(AgentProvidersCard, { t, embedded: true }))
+						: preset.id === 'opencode'
+							? h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-oauthBox' },
+								h('div', { className: 'ps-identity' }, h('span', { className: 'ps-name' }, 'OpenCode'), h('span', { className: 'ps-tag' }, '智能体'), h('span', { className: 'ps-tag ps-ok' }, 'OpenCode ACP')),
+								h('span', { className: 'ps-count' }, '无需额外 DSH 账号；由 OpenCode 自己管理模型提供商与认证'))
 						: h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-oauthBox' },
 							h('div', { className: 'ps-identity' }, h('span', { className: 'ps-name' }, 'Google AI Plan'), h('span', { className: 'ps-tag' }, '智能体'), h('span', { className: 'ps-tag ps-ok' }, 'agy ACP')),
 							h('span', { className: 'ps-count' }, '在「模型提供商与账号」的智能体列表里点击「管理账号」登录')))
@@ -4777,7 +4781,33 @@ function usageSlice(data, providerId, account) {
 		}
 
 		const googleAccountsUiCache = { at: 0, accounts: [], auth: null }
-		function GoogleAiPlanCard({ t }) {
+function OpenCodeAgentCard({ t }) {
+	const [state, setState] = React.useState({ status: 'loading' })
+	React.useEffect(() => {
+		let live = true
+		fetch('/api/provider-opencode-status', { credentials: 'same-origin' })
+			.then(async response => {
+				const body = await response.json()
+				if (!response.ok || body?.ok !== true) throw new Error(body?.error ?? `HTTP ${response.status}`)
+				if (live) setState({ status: 'ready', agent: body })
+			})
+			.catch(error => { if (live) setState({ status: 'unavailable', error: messageOf(error) }) })
+		return () => { live = false }
+	}, [])
+	const agent = state.agent
+	return h('div', { className: 'ps-row', 'data-agent-provider': 'opencode' },
+		h('div', { className: 'ps-main' },
+			h('div', { className: 'ps-identity' },
+				h('span', { className: 'ps-name' }, 'OpenCode'),
+				h('span', { className: 'ps-tag' }, '智能体'),
+				h('span', { className: 'ps-tag ps-ok' }, '原生 ACP')),
+			h('p', { className: 'pa-hint' }, agent?.installed
+				? `opencode ${agent.version ?? ''} · 路由 acp-opencode · 模型与登录由 OpenCode 管理`
+				: state.status === 'loading' ? '正在检查本机 OpenCode CLI…' : `未检测到 OpenCode：${state.error ?? agent?.error ?? '未知'}`)),
+		agent?.installed ? h('span', { className: 'ps-count' }, 'acp-opencode') : null)
+}
+
+function GoogleAiPlanCard({ t }) {
 			const [load, setLoad] = React.useState(() => googleAccountsUiCache.at > 0
 				? { status: 'ready', accounts: googleAccountsUiCache.accounts, auth: googleAccountsUiCache.auth }
 				: { status: 'loading', accounts: [], auth: null })
@@ -5847,6 +5877,7 @@ function usageSlice(data, providerId, account) {
 							h('div', { className: 'ps-rows' }, [
 								h(AgentProvidersCard, { key: 'grok', t, embedded: true, manage: false }),
 								h(GoogleAiPlanCard, { key: 'google-ai-plan', t, operations }),
+								h(OpenCodeAgentCard, { key: 'opencode', t }),
 							])) : null),
 					dialog?.kind === 'provider-add'
 						? renderDialog()

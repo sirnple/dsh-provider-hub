@@ -67,6 +67,7 @@ import { installUsageHooks, normalizedTokenUsage } from './usage-hooks.js'
 import { drainUsageEvents } from './usage-spool.js'
 import { installHandoffTitles } from './handoff-title.js'
 import { installHandoffPermissions } from './handoff-permissions.js'
+import { projectOpenCodeAcp, registerOpenCodeAgent } from './opencode-agent.js'
 /** Cordis plugin name used by Loader diagnostics. */
 export const name = 'providerAccounts'
 
@@ -1841,6 +1842,7 @@ export function modelLimitsFromInfo(provider, model, info) {
 export function apply(ctx, config) {
   installHandoffTitles(ctx, (message, error) => warn(ctx, message, error))
   installHandoffPermissions(ctx, (message, error) => warn(ctx, message, error))
+  registerOpenCodeAgent(ctx)
   installUsageHooks({
     attempt: recordAttempt,
     outcome: (providerId, ref, outcome) => recordOutcome(
@@ -1871,6 +1873,7 @@ export function apply(ctx, config) {
         try {
           await retireModelProviderEntries(child, config)
           await projectGoogleAcp(child)
+          await projectOpenCodeAcp(child)
         } catch (error) {
           if (!disposed && /HMR transactions cannot be nested/i.test(String(error?.message ?? error)) && attempts < 20) {
             attempts += 1
