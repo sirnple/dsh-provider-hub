@@ -139,7 +139,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 **组织版 Google Gemini OAuth（仅限受支持组织账号）**
 
-个人 Google 账号请改用 **Google** API Key 预设或第三步的 **Antigravity（`agy`）Agent 提供商**。持有受支持组织 Code Assist Standard/Enterprise 许可的用户，可在配置 `GOOGLE_CLOUD_PROJECT` 后通过 **Gemini (Google OAuth)** 粘贴授权验证码完成登录。
+个人 Google 账号请改用 **Google** API Key 预设或第三步的 **Antigravity（`agy`）Agent 提供商**。持有受支持组织 Code Assist Standard/Enterprise 许可的用户，可在 Host 环境配置 `GOOGLE_CLOUD_PROJECT`、`DSH_PROVIDER_HUB_GEMINI_CLIENT_ID` 与 `DSH_PROVIDER_HUB_GEMINI_CLIENT_SECRET` 后，通过 **Gemini (Google OAuth)** 粘贴授权验证码完成登录。OAuth 客户端不再硬编码在本包中；未配置这两个变量时登录入口会返回明确错误。
 
 ### 第三步：免反代接入 Agent 提供商（以 Antigravity `agy` 与 Grok Build 为例）
 

@@ -402,16 +402,20 @@ The existing **Google** catalog preset still uses `GEMINI_API_KEY`. The separate
 does not override pi-ai's Google provider or send an OAuth token to
 `generativelanguage.googleapis.com`.
 
-- **Authorization**: the installed-application OAuth client and three scopes come
-  from the official `google-gemini/gemini-cli` implementation: `cloud-platform`,
-  `userinfo.email`, `userinfo.profile`. `POST /api/provider-accounts-gemini/start`
+- **Authorization**: the Host supplies the OAuth client through
+  `DSH_PROVIDER_HUB_GEMINI_CLIENT_ID` and
+  `DSH_PROVIDER_HUB_GEMINI_CLIENT_SECRET`; no client secret is stored in the
+  package. The three scopes follow the official `google-gemini/gemini-cli`
+  implementation: `cloud-platform`, `userinfo.email`, `userinfo.profile`.
+  `POST /api/provider-accounts-gemini/start` fails with a configuration error
+  when either variable is absent. It
   creates an opaque state, a random code verifier and its S256 challenge; only the
   state and challenge enter the Google authorization URL. The verifier remains in
   the Host's pending map for ten minutes. Google redirects to
   `https://codeassist.google.com/authcode`. That Google page may say to enter its
   displayed verification code “in Gemini Code Assist or the Gemini CLI”; Google
-  addresses the installed-app client generically, while this plugin implements the
-  same public client, PKCE exchange and Code Assist backend. The user pastes the
+  addresses the configured client generically; this plugin implements the PKCE
+  exchange and Code Assist backend with the operator-supplied client. The user pastes the
   displayed code into this plugin's DSH dialog, not into a separate CLI install.
   `POST .../complete` exchanges that code at
   `https://oauth2.googleapis.com/token` with the verifier and `redirect_uri`, then

@@ -20,6 +20,10 @@ import {
   startGeminiLogin,
 } from '../plugin/gemini.js'
 
+const testClientId = 'fixture-client.apps.googleusercontent.com'
+const testClientSecret = 'fixture-client-secret'
+process.env.DSH_PROVIDER_HUB_GEMINI_CLIENT_ID = testClientId
+process.env.DSH_PROVIDER_HUB_GEMINI_CLIENT_SECRET = testClientSecret
 const realFetch = globalThis.fetch
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
 const sse = (events) => events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')
@@ -56,7 +60,7 @@ try {
     const started = startGeminiLogin()
     const url = new URL(started.authUrl)
     assert.equal(`${url.origin}${url.pathname}`, 'https://accounts.google.com/o/oauth2/v2/auth')
-    assert.equal(url.searchParams.get('client_id'), '[REDACTED_CLIENT_ID]')
+    assert.equal(url.searchParams.get('client_id'), testClientId)
     assert.equal(url.searchParams.get('redirect_uri'), 'https://codeassist.google.com/authcode')
     assert.equal(url.searchParams.get('response_type'), 'code')
     assert.equal(url.searchParams.get('access_type'), 'offline')
@@ -79,7 +83,7 @@ try {
         assert.equal(form.get('code'), '4/fixture-code')
         assert.equal(form.get('redirect_uri'), 'https://codeassist.google.com/authcode')
         assert.equal(form.get('client_id'), url.searchParams.get('client_id'))
-        assert.ok(form.get('client_secret').startsWith('GOCSPX-'))
+        assert.equal(form.get('client_secret'), testClientSecret)
         const verifier = form.get('code_verifier')
         assert.equal(verifier.length, 64)
         assert.equal(createHash('sha256').update(verifier).digest('base64url'), url.searchParams.get('code_challenge'))

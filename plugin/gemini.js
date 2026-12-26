@@ -4,9 +4,9 @@
  * is used. The only persisted state is the OAuth bundle in the Harness
  * credential store under `GEMINI_OAUTH`.
  *
- * The OAuth client below is the installed-application client shipped in the
- * open-source google-gemini/gemini-cli repository. The authorization-code flow
- * uses PKCE S256 and the official manual redirect `codeassist.google.com/authcode`.
+ * The OAuth client is supplied by the Host environment and is never embedded in
+ * this package. The authorization-code flow uses PKCE S256 and the official
+ * manual redirect `codeassist.google.com/authcode`.
  *
  * @module dsh-provider-hub/gemini
  */
@@ -14,8 +14,17 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { classifyHttpFailure } from './failure-classification.js'
 
-const CLIENT_ID = '[REDACTED_CLIENT_ID]'
-const CLIENT_SECRET = 'GOCSPX-[REDACTED]'
+const CLIENT_ID_ENV = 'DSH_PROVIDER_HUB_GEMINI_CLIENT_ID'
+const CLIENT_SECRET_ENV = 'DSH_PROVIDER_HUB_GEMINI_CLIENT_SECRET'
+
+function geminiOAuthClient() {
+  const clientId = process.env[CLIENT_ID_ENV]?.trim()
+  const clientSecret = process.env[CLIENT_SECRET_ENV]?.trim()
+  if (!clientId || !clientSecret) {
+    throw new Error(`Gemini OAuth is not configured; set ${CLIENT_ID_ENV} and ${CLIENT_SECRET_ENV}`)
+  }
+  return { clientId, clientSecret }
+}
 const AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const USERINFO_URL = 'https://www.googleapis.com/oauth2/v2/userinfo'
@@ -152,6 +161,7 @@ function oauthError(answer) {
 
 /** Start the official manual authorization-code flow; the verifier stays in the Host. */
 export function startGeminiLogin() {
+  const client = geminiOAuthClient()
   const now = Date.now()
   for (const [key, pending] of pendingLogins) {
     if (now - pending.createdAt > LOGIN_TTL_MS) pendingLogins.delete(key)
@@ -159,9 +169,9 @@ export function startGeminiLogin() {
   const state = randomBytes(32).toString('hex')
   const verifier = randomBytes(48).toString('base64url')
   const challenge = createHash('sha256').update(verifier).digest('base64url')
-  pendingLogins.set(state, { verifier, redirectUri: REDIRECT_URI, createdAt: now })
+  pendingLogins.set(state, { verifier, redirectUri: REDIRECT_URI, createdAt: now, ...client })
   const query = new URLSearchParams({
-    client_id: CLIENT_ID,
+    client_id: client.clientId,
     redirect_uri: REDIRECT_URI,
     response_type: 'code',
     scope: SCOPE,
@@ -174,7 +184,7 @@ export function startGeminiLogin() {
   return { flowId: state, authUrl: `${AUTHORIZE_URL}?${query.toString()}`, expiresInMs: LOGIN_TTL_MS }
 }
 
-async function storeTokenPayload(ctx, payload, previous, ref = GEMINI_REF) {
+async function storeTokenPayload(ctx, payload, previous, ref = GEMINI_REF, clientId = geminiOAuthClient().clientId) {
   const accessToken = typeof payload?.access_token === 'string' ? payload.access_token : ''
   if (accessToken.length === 0) throw new Error('the token endpoint returned no access_token')
   const refreshToken = typeof payload.refresh_token === 'string' && payload.refresh_token.length > 0
@@ -193,7 +203,7 @@ async function storeTokenPayload(ctx, payload, previous, ref = GEMINI_REF) {
     userId: typeof claims.sub === 'string' && claims.sub.length > 0 ? claims.sub : previous?.userId,
     projectId: previous?.projectId,
     plan: previous?.plan,
-    clientId: CLIENT_ID,
+    clientId,
   }
   await saveGeminiTokens(ctx, tokens, ref)
   return tokens
@@ -208,16 +218,20 @@ export async function completeGeminiLogin(ctx, flowId, code, ref = GEMINI_REF) {
   }
   const authorizationCode = String(code ?? '').replace(/\s+/g, '')
   if (authorizationCode.length === 0) throw new Error('paste the authorization code shown by Google')
+  const client = geminiOAuthClient()
+  if (pending.clientId !== client.clientId || pending.clientSecret !== client.clientSecret) {
+    throw new Error('Gemini OAuth client changed; start sign-in again')
+  }
   const answer = await postForm(TOKEN_URL, {
     grant_type: 'authorization_code',
     code: authorizationCode,
-    client_id: CLIENT_ID,
-    client_secret: CLIENT_SECRET,
+    client_id: client.clientId,
+    client_secret: client.clientSecret,
     redirect_uri: pending.redirectUri,
     code_verifier: pending.verifier,
   })
   if (!answer.ok) throw new Error(oauthError(answer))
-  const stored = await storeTokenPayload(ctx, answer.body, await readGeminiTokens(ctx, ref), ref)
+  const stored = await storeTokenPayload(ctx, answer.body, await readGeminiTokens(ctx, ref), ref, client.clientId)
   pendingLogins.delete(String(flowId))
   return enrichGeminiIdentity(ctx, stored, ref)
 }
@@ -251,14 +265,15 @@ export async function refreshGeminiTokens(ctx, tokens, ref = GEMINI_REF) {
   if (typeof tokens?.refreshToken !== 'string' || tokens.refreshToken.length === 0) {
     throw new Error('Gemini sign-in has expired and has no refresh token')
   }
+  const client = geminiOAuthClient()
   const answer = await postForm(TOKEN_URL, {
     grant_type: 'refresh_token',
     refresh_token: tokens.refreshToken,
-    client_id: CLIENT_ID,
-    client_secret: CLIENT_SECRET,
+    client_id: client.clientId,
+    client_secret: client.clientSecret,
   })
   if (!answer.ok) throw new Error(oauthError(answer))
-  return storeTokenPayload(ctx, answer.body, tokens, ref)
+  return storeTokenPayload(ctx, answer.body, tokens, ref, client.clientId)
 }
 
 /** Return a usable bundle, refreshing it when it is at or near expiry. */

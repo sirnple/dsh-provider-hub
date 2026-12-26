@@ -50,7 +50,7 @@ DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`）�
 
 - **Agent 提供商（官方 CLI 原生登录，免反代）** —— 适用于不开放标准 API 或禁止反代的官方 Agent CLI（以 Antigravity `agy`、Grok Build 为例）。登录态与令牌完全由官方 CLI 自行保存与刷新（`agy` 隔离目录、`GROK_HOME/auth.json`），本插件不读取或保存其明文令牌，只维护多账号目录索引、ACP 启动投影与本地用量归账。旧 `GROK_BUILD_OAUTH` 与 `plugin/grok.js` 已退役。
 - **模型提供商 · API Key（默认）** —— 目录提供商与自定义兼容端点共用。凭据保存在 DSH 的 credential store，插件配置只写引用名（如 `OPENCODE_GO_API_KEY_1`），不落明文。
-- **模型提供商 · 订阅 OAuth（ChatGPT 订阅；组织版 Gemini OAuth 保留；WorkBuddy 走本地网关）** —— ChatGPT Plus / Pro / Business / Enterprise 订阅通过设备码流程登录，令牌保存在 DSH credential store 并自动刷新，由 `plugin/chatgpt.js` 转换 Codex Responses 流式事件。个人 Google 账号请使用 **Google** API Key 或 **Antigravity (`agy`)** Agent 提供商。详见 [ChatGPT 订阅](plugin/DEVELOPMENT.md#chatgpt-subscription-native-oauth)。
+- **模型提供商 · 订阅 OAuth（ChatGPT 订阅；组织版 Gemini OAuth 保留；WorkBuddy 走本地网关）** —— ChatGPT Plus / Pro / Business / Enterprise 订阅通过设备码流程登录，令牌保存在 DSH credential store 并自动刷新，由 `plugin/chatgpt.js` 转换 Codex Responses 流式事件。组织版 Gemini OAuth 需由 Host 环境提供 `DSH_PROVIDER_HUB_GEMINI_CLIENT_ID` 与 `DSH_PROVIDER_HUB_GEMINI_CLIENT_SECRET`，仓库不保存 OAuth 客户端凭据。个人 Google 账号请使用 **Google** API Key 或 **Antigravity (`agy`)** Agent 提供商。详见 [ChatGPT 订阅](plugin/DEVELOPMENT.md#chatgpt-subscription-native-oauth)。
 
 ## 华为云（MaaS）
 
