@@ -168,7 +168,7 @@ check(!('mode' in saved) && !('thresholdTokens' in saved) && !('modelOverrides' 
 check(calls.at(-1).ops[0].path.join('.') === 'compaction', 'save writes compaction in one namespace operation')
 check(text().includes('Compaction percentages saved'), 'successful save announces percentage-only behavior')
 check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'opencode-go', model: 'any-model' })?.threshold === 400000, 'DSH native estimator applies the global 40 percent to an unconfigured provider')
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' }) === undefined && displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-grok', model: 'grok-4.7' }) === undefined, 'external default-off routes do not advertise a DSH native compaction threshold')
+check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' }) === null && displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-grok', model: 'grok-4.7' }) === null, 'external default-off routes explicitly suppress the DSH threshold instead of falling back to stock 80 percent')
 
 await click(providerSwitch('chatgpt'), 'ChatGPT model-provider switch')
 await setInput(input('ChatGPT trigger ratio'), '55')
@@ -222,7 +222,7 @@ check(agentRow('grok-build')?.getAttribute('data-override-mode') === 'vendor-def
 await click(save())
 saved = state.own.compaction
 check(JSON.stringify(saved.agentProviderOverrideEnabled) === '["google-ai-plan"]' && saved.agentProviderOverrides.length === 2, 'turning Grok off persists only Antigravity in the enabled list while retaining the saved Grok percentage for later opt-in', JSON.stringify(saved))
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-grok', model: 'grok-4.7' }) === undefined && displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' })?.threshold === 550000, 'Grok default-off hides its DSH threshold while enabled Antigravity keeps 55 percent')
+check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-grok', model: 'grok-4.7' }) === null && displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' })?.threshold === 550000, 'Grok default-off suppresses its DSH threshold while enabled Antigravity keeps 55 percent')
 
 state.reject = 'settings/conflict'
 await setInput(container.querySelector('input[type="range"]'), '43')
@@ -237,7 +237,7 @@ check(saved.thresholdPercent === 80 && saved.providerOverrides.length === 0 && s
 check(container.querySelector('input[type="range"]')?.value === '80' && providerSwitch('chatgpt')?.getAttribute('aria-checked') === 'false' && agentSwitch('grok-build')?.getAttribute('aria-checked') === 'false', 'restored editor shows 80 with every provider override disabled')
 check(button('Restore defaults')?.disabled === true, 'restore defaults is disabled when already default')
 check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'chatgpt', model: 'gpt-6.2-astra' })?.threshold === 800000, 'restoring defaults returns ChatGPT to the global 80 percent')
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' }) === undefined, 'restoring defaults returns external routes to vendor-default mode')
+check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' }) === null, 'restoring defaults returns external routes to vendor-default suppression mode')
 
 await act(async () => { root.unmount() })
 for (const dispose of disposers.reverse()) dispose()

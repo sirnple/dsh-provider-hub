@@ -877,7 +877,8 @@ select.pa-input{cursor:pointer;max-width:240px}
 		/**
 		 * Resolve the token count displayed by dsh-context's overview from the same
 		 * policy the hub installed on the native engine. Return undefined for an
-		 * unconfigured hub so the third-party plugin keeps its own estimate.
+		 * unconfigured native route so dsh-context keeps its own estimate, and null
+		 * for an external Agent on vendor default so no DSH threshold is claimed.
 		 */
 		function estimateCompactionDisplayLine(policy, request) {
 			if (policy?.configured !== true || request === null || typeof request !== 'object') return undefined
@@ -892,7 +893,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			const externalAgent = provider === 'acp-google-ai-plan'
 				? 'google-ai-plan'
 				: provider === 'acp-grok' || provider === 'acp-grok-build' || provider.startsWith('acp-grok-') ? 'grok-build' : undefined
-			if (externalAgent !== undefined && !normalized.agentProviderOverrideEnabled.includes(externalAgent)) return undefined
+			if (externalAgent !== undefined && !normalized.agentProviderOverrideEnabled.includes(externalAgent)) return null
 			const percent = (externalAgent === undefined
 				? normalized.providerOverrides.find((entry) => entry.provider === provider)?.thresholdPercent
 				: normalized.agentProviderOverrides.find((entry) => entry.provider === externalAgent)?.thresholdPercent)
