@@ -55,13 +55,7 @@ function failureFor(error) {
   return { code: /429|RESOURCE_EXHAUSTED|quota/i.test(message) ? 'QUOTA' : 'PROVIDER_ERROR', message }
 }
 
-/**
- * Convert one Grok ACP `result._meta.usage` reading into the ledger's disjoint
- * counters. Grok counts cached reads/writes inside inputTokens and reasoning
- * inside outputTokens, so only the non-cached input is stored as inputTokens.
- * Any negative, non-integer, overflowed or inconsistent reading returns
- * undefined: the outcome is still recorded, but without invented usage.
- */
+/** Convert `_meta.usage` to disjoint totals; invalid readings yield undefined. */
 export function grokTokenUsage(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const count = (key, fallback) => {
@@ -76,9 +70,7 @@ export function grokTokenUsage(raw) {
   const reasoning = count('reasoningTokens', 0)
   if (input === undefined || output === undefined || cacheRead === undefined || cacheWrite === undefined || reasoning === undefined) return undefined
   if (cacheRead + cacheWrite > input) return undefined
-  // reasoning is a subset of output; storing it separately must not inflate output.
   if (reasoning > output) return undefined
-  // raw totalTokens = inputTokens + outputTokens (cached reads are already inside input).
   if (raw.totalTokens !== undefined && count('totalTokens') !== input + output) return undefined
   return {
     inputTokens: input - cacheRead - cacheWrite,
@@ -89,10 +81,7 @@ export function grokTokenUsage(raw) {
   }
 }
 
-/**
- * Ledger counters from one ACP JSON-RPC result. Grok reports `_meta.usage`;
- * every other provider keeps the existing `result.usage` normalization.
- */
+/** Prefer Grok's measured `_meta.usage`; other providers retain `result.usage`. */
 export function acpTokenUsage(result) {
   if (result === null || typeof result !== 'object') return undefined
   const metaUsage = result._meta?.usage
@@ -101,10 +90,7 @@ export function acpTokenUsage(result) {
   return undefined
 }
 
-/**
- * Apply one drained spool event to a ledger sink shaped like index.js
- * recordAttempt/recordOutcome. Returns true when the event was accepted.
- */
+/** Forward one drained event to the ledger callbacks; true when accepted. */
 export function dispatchAcpUsageEvent(event, sink) {
   if (!ACP_USAGE_PROVIDERS.includes(event?.providerId) || typeof event.ref !== 'string' || event.ref.length === 0) return false
   if (event.kind === 'attempt') {

@@ -105,20 +105,16 @@ function comparableHome(value) {
   return process.platform === 'win32' ? home.toLowerCase() : home
 }
 
-/**
- * Ledger ref of the account whose GROK_HOME launched this proxy. The profile
- * carries only GROK_HOME/GROK_SUBAGENTS, so its launch fingerprint is unchanged;
- * a home absent from the store falls back to the legacy first-account ref.
- */
-export function grokUsageRef(env = process.env, store = loadStore()) {
-  if (typeof env?.GROK_HOME === 'string' && env.GROK_HOME.length > 0) {
-    const wanted = comparableHome(env.GROK_HOME)
-    const account = Array.isArray(store?.accounts)
-      ? store.accounts.find(entry => typeof entry?.home === 'string' && entry.home.length > 0 && comparableHome(entry.home) === wanted)
-      : undefined
-    if (typeof account?.usageRef === 'string' && account.usageRef.length > 0) return account.usageRef
-  }
-  return GROK_USAGE_REF
+/** Resolve the ledger ref from GROK_HOME without adding profile environment keys. */
+export function grokUsageRef(env = process.env, store) {
+  if (typeof env?.GROK_HOME !== 'string' || env.GROK_HOME.length === 0) return GROK_USAGE_REF
+  const accounts = (store === undefined ? loadStore() : store)?.accounts
+  if (!Array.isArray(accounts)) return GROK_USAGE_REF
+  const wanted = comparableHome(env.GROK_HOME)
+  const account = accounts.find(
+    entry => typeof entry?.home === 'string' && entry.home.length > 0 && comparableHome(entry.home) === wanted,
+  )
+  return typeof account?.usageRef === 'string' && account.usageRef.length > 0 ? account.usageRef : GROK_USAGE_REF
 }
 
 /**
@@ -129,8 +125,6 @@ export function grokUsageRef(env = process.env, store = loadStore()) {
 export function startGrokAcpProxy(argv, io = process) {
   const [command, ...args] = argv
   if (typeof command !== 'string' || command.length === 0) throw new Error('grok-acp-proxy: missing official CLI executable')
-  // The ledger ref comes from the runtime GROK_HOME, never from new profile env
-  // keys, so existing Grok sessions keep their launch fingerprint.
   const usageTracker = createAcpUsageTracker({
     providerId: GROK_ACP_PROVIDER,
     ref: grokUsageRef(process.env),
@@ -138,8 +132,7 @@ export function startGrokAcpProxy(argv, io = process) {
   })
   const child = spawn(command, args, { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   child.stderr.pipe(io.stderr)
-  // A failed launch can close stdin; never let a forwarded frame's write error
-  // escape as an uncaught exception.
+  // A failed launch can close stdin while a forwarded frame is still written.
   child.stdin.on('error', () => {})
   child.on('error', (error) => {
     usageTracker.childExited(`grok ACP launch failed: ${error.message}`)
@@ -149,10 +142,9 @@ export function startGrokAcpProxy(argv, io = process) {
   const input = createInterface({ input: io.stdin, crlfDelay: Infinity })
   input.on('line', (line) => {
     let out = line
-    let forwarded
+    let parsed
     try {
-      const parsed = JSON.parse(line)
-      forwarded = parsed
+      parsed = JSON.parse(line)
       const next = sanitizeAcpRequest(parsed)
       if (next !== parsed) out = JSON.stringify(next)
     } catch {
@@ -160,7 +152,7 @@ export function startGrokAcpProxy(argv, io = process) {
       // official process or upstream client reports the protocol error.
     }
     if (!child.stdin.destroyed) {
-      usageTracker.request(forwarded)
+      usageTracker.request(parsed)
       child.stdin.write(`${out}\n`)
     }
   })
@@ -181,9 +173,7 @@ export function startGrokAcpProxy(argv, io = process) {
     }
     process.exitCode = code ?? 0
   })
-  // 'close' fires after stdout is drained, so every response line has already
-  // been accounted before unanswered prompts are failed. It also follows a
-  // spawn 'error', where childExited is already a no-op.
+  // 'close' follows stdout drain, so recorded responses precede pending failures.
   child.on('close', (code, signal) => {
     usageTracker.childExited(`grok ACP process exited (${code ?? signal}) before the prompt response`)
   })
