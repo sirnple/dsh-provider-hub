@@ -15,7 +15,7 @@ export const COMPACTION_DEFAULTS = Object.freeze({
 export const MAX_PROVIDER_OVERRIDES = 64
 const ENGINE_BASE = Symbol.for('dsh-provider-hub.compaction.base')
 const ENGINE_NATIVE = Symbol.for('dsh-provider-hub.compaction.native')
-const attachedEngines = new WeakSet()
+const ENGINE_SETTINGS = Symbol.for('dsh-provider-hub.compaction.settings')
 
 function read(value) {
   let current = value
@@ -90,10 +90,12 @@ export function controlledConfig(base, percent) {
  * Install a live, read-only policy view on one native engine instance. Existing
  * compact-control wrappers may already own `config`; their frozen policy is a
  * safe fallback base during a hot upgrade. Symbols preserve the true base and
- * native pressure function across reloads of this plugin module.
+ * native pressure function across reloads of this plugin module. Re-attaching
+ * replaces the live settings reader so a hot reload does not leave the engine
+ * bound to a disposed plugin instance.
  */
 export function attachCompaction(engine, getSettings) {
-  if (engine === null || typeof engine !== 'object' || attachedEngines.has(engine)) return attachedEngines.has(engine)
+  if (engine === null || typeof engine !== 'object') return false
   const descriptor = Object.getOwnPropertyDescriptor(engine, 'config')
   if (!descriptor?.configurable) return false
   let base = engine[ENGINE_BASE] ?? descriptor.value
@@ -103,8 +105,17 @@ export function attachCompaction(engine, getSettings) {
   const native = engine[ENGINE_NATIVE] ?? engine.compactPressure
   if (!base || !Object.isFrozen(base) || !Number.isFinite(base.thresholdRatio)
     || !Array.isArray(base.modelPolicies) || typeof native !== 'function') return false
-  Object.defineProperty(engine, ENGINE_BASE, { value: base, configurable: false, enumerable: false, writable: false })
-  Object.defineProperty(engine, ENGINE_NATIVE, { value: native, configurable: false, enumerable: false, writable: false })
+  if (engine[ENGINE_BASE] === undefined)
+    Object.defineProperty(engine, ENGINE_BASE, { value: base, configurable: false, enumerable: false, writable: false })
+  if (engine[ENGINE_NATIVE] === undefined)
+    Object.defineProperty(engine, ENGINE_NATIVE, { value: native, configurable: false, enumerable: false, writable: false })
+  let settingsBox = engine[ENGINE_SETTINGS]
+  if (settingsBox === undefined) {
+    settingsBox = { read: getSettings }
+    Object.defineProperty(engine, ENGINE_SETTINGS, { value: settingsBox, configurable: false, enumerable: false, writable: false })
+  } else {
+    settingsBox.read = getSettings
+  }
   const resolved = new Map()
   const configFor = (percent) => {
     let value = resolved.get(percent)
@@ -116,7 +127,7 @@ export function attachCompaction(engine, getSettings) {
   }
   const settingsOf = () => {
     try {
-      const ownRaw = read(getSettings?.())
+      const ownRaw = read(settingsBox.read?.())
       if (ownRaw !== undefined && ownRaw !== null && ownRaw.configured === true) return normalizeCompaction(ownRaw)
       // Until this hub's own policy is saved, keep an installed
       // dsh-compact-control setting in charge so upgrading does not silently
@@ -145,8 +156,13 @@ export function attachCompaction(engine, getSettings) {
     Object.defineProperty(scoped, 'config', { value: configFor(override.thresholdPercent), enumerable: true, configurable: true })
     return native.call(scoped, agent, header, signal, force)
   }
-  attachedEngines.add(engine)
   return true
+}
+
+/** Disable this attachment only when a later hot reload has not already replaced it. */
+export function detachCompaction(engine, getSettings) {
+  const settingsBox = engine?.[ENGINE_SETTINGS]
+  if (settingsBox?.read === getSettings) settingsBox.read = () => undefined
 }
 
 /**
@@ -158,10 +174,12 @@ export function attachCompaction(engine, getSettings) {
 export function installCompaction(ctx, config, warn = () => {}) {
   let active = true
   let EngineClass
+  const attachments = new Map()
   const attach = engine => {
-    if (!attachCompaction(engine, () => active ? config?.compaction : undefined)) {
+    const getSettings = () => active ? config?.compaction : undefined
+    if (!attachCompaction(engine, getSettings)) {
       warn('the native compaction engine does not expose a configurable pressure policy')
-    }
+    } else attachments.set(engine, getSettings)
   }
   const disposeListener = ctx.on('internal/service', (name, engine) => {
     if (!active || name !== 'compaction') return
@@ -179,6 +197,8 @@ export function installCompaction(ctx, config, warn = () => {}) {
   }).catch(error => warn('compaction threshold integration is unavailable', error))
   return () => {
     active = false
+    for (const [engine, getSettings] of attachments) detachCompaction(engine, getSettings)
+    attachments.clear()
     try { disposeListener?.() } catch { /* effect disposal is best effort */ }
   }
 }

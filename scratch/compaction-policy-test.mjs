@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  COMPACTION_DEFAULTS, MAX_PROVIDER_OVERRIDES, attachCompaction, controlledConfig,
+  COMPACTION_DEFAULTS, MAX_PROVIDER_OVERRIDES, attachCompaction, controlledConfig, detachCompaction,
   hasLegacyCompactionFields, normalizeCompaction, normalizeProviderOverrides, validatePercent,
 } from '../plugin/compaction.js'
 
@@ -59,7 +59,8 @@ const engine = {
   },
 }
 let settings
-check(attachCompaction(engine, () => settings) === true, 'percentage policy attaches to a native-shaped engine')
+const firstReader = () => settings
+check(attachCompaction(engine, firstReader) === true, 'percentage policy attaches to a native-shaped engine')
 await engine.compactPressure(null, { config: { provider: 'chatgpt' } })
 assert.equal(calls.at(-1).ratio, 0.8)
 check(calls.at(-1).scoped === false && calls.at(-1).original === true, 'unconfigured hub keeps the native engine config')
@@ -78,6 +79,19 @@ settings = { configured: true, thresholdPercent: 40, providerOverrides: [] }
 await engine.compactPressure(null, { config: { provider: 'chatgpt' } })
 assert.equal(calls.at(-1).ratio, 0.4)
 check(true, 'removing the provider override returns that route to the global percentage')
+
+// A hot reload reuses the engine object; its replacement observer must take over from the disposed one.
+let reloadedSettings = { configured: true, thresholdPercent: 55, providerOverrides: [{ provider: 'opencode-go', thresholdPercent: 30 }] }
+const reloadedReader = () => reloadedSettings
+check(attachCompaction(engine, reloadedReader) === true, 'a second attachment updates the existing engine after a hot reload')
+check(engine.config.thresholdRatio === 0.55, 'the reattached engine reads the replacement plugin policy instead of the disposed observer')
+await engine.compactPressure(null, { config: { provider: 'opencode-go' } })
+assert.deepEqual({ ratio: calls.at(-1).ratio, retain: calls.at(-1).retain, scoped: calls.at(-1).scoped }, { ratio: 0.3, retain: 0.06, scoped: true })
+check(true, 'the reattached engine applies provider overrides from the replacement policy')
+detachCompaction(engine, firstReader)
+check(engine.config.thresholdRatio === 0.55, 'disposing the old plugin instance does not clear the replacement observer')
+detachCompaction(engine, reloadedReader)
+check(engine.config.thresholdRatio === 0.8, 'disposing the active attachment falls back to the native engine config')
 
 // Previously installed compact-control remains authoritative until this hub saves a policy.
 const externalEngine = { config: base, ctx: { get: (name) => name === 'compactControl' ? { percent: () => 70 } : undefined }, async compactPressure() {} }
