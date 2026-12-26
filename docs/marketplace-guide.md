@@ -1,6 +1,6 @@
 # 插件市场说明文档的更新方式
 
-本文是维护者文档，记录 2026-12-21 核对过的实际来源、更新步骤和当前待办。插件市场的展示分为几层，改了仓库 README 不会立刻改变所有入口。
+本文是维护者文档，记录 2026-12-27 核对过的实际来源、更新步骤和当前待办。插件市场的展示分为几层，改了仓库 README 不会立刻改变所有入口。本文自身不打进 npm 包，也不直接展示在插件市场。
 
 ## 三个展示位置
 
@@ -16,13 +16,13 @@
 - [awesome-dsh-plugin 贡献指南](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md)：插件条目在 `data/plugins/` 的 YAML 中，生成的两个 README 不手改；商店截图由插件自己的 `screenshots.json` 声明，1 到 8 张，相对路径不能离开插件目录，不需要向目录仓库提截图 PR。目录的夜间构建会刷新。
 - [本插件当前条目](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/data/plugins/sirnple__dsh-provider-hub--plugin.yml)：文件名为 `sirnple__dsh-provider-hub--plugin.yml`，分类 `model`，url 指向本仓库 `plugin` 子目录，tarball 指向最新 GitHub Release 的 `dsh-provider-hub.tgz`。
 
-## 本次在仓库里完成的修改
+## 0.4.0 批次在仓库里完成的修改
 
 | 文件 | 修改 | 何时对外可见 |
 |---|---|---|
-| `plugin/README.md` | 面向用户说明模型提供商与 Agent 提供商、配额与用量、原生主 Agent、按提供商百分比压缩和安装步骤，并引用两张合成演示动图 | 本地安装包立即读取；市场详情等含此文件的 `0.4.0` npm 版本 |
+| `plugin/README.md` | 面向用户说明模型提供商与 Agent 提供商、配额与用量、原生主 Agent、按提供商百分比压缩和安装步骤，并引用两张合成演示动图；`0.4.2` 已更新外部 Agent 默认关闭的可选阈值覆盖开关与生效边界 | 本地安装包立即读取；市场详情读取已发布 npm 版本内的这份文件 |
 | `plugin/DEVELOPMENT.md` | 保留原技术参考，包含协议、持久化、内部结构和测试；根 README 的对应链接已改指这里 | 仅仓库/开发使用，不打进 npm 包 |
-| `plugin/locale/zh.json`、`plugin/locale/en.json` | 描述统一模型/Agent 提供商、会话侧栏用量、百分比压缩与自动挂载的 ACP 适配器依赖 | 本地立即读取；`0.4.0` 发布后用于 npm 市场描述 |
+| `plugin/locale/zh.json`、`plugin/locale/en.json` | 描述统一模型/Agent 提供商、会话侧栏用量、DSH 原生提供商百分比压缩、外部 Agent 默认关闭的覆盖开关与自动挂载的 ACP 适配器依赖 | `0.4.2` 发布后用于 npm 市场摘要；`0.4.0` 包内仍是旧摘要 |
 | `plugin/assets/guide/main-agent.gif` | 8 帧循环动图，演示在 DSH 主会话中使用 Antigravity (`agy`) 与 Grok Build 作为主 Agent、同会话切换模型与会话交接；920×580 | 包 README 顶部与主 Agent 步骤的相对图片路径；已加入 `package.json files` |
 | `plugin/assets/guide/main-agent.png` | 主 Agent 演示的静态海报（同时展示 Antigravity 运行与模型菜单中的 `agy` / `Grok Build`）；920×580 | 作为第三方商店首位截图写入 `screenshots.json` |
 | `plugin/assets/guide/usage-hover.gif` | 5 帧循环动图，演示「用量与余额」悬停卡片；920×580，224,637 字节 | 包 README 的相对图片路径；已包含在新的打包文件清单中 |
@@ -30,22 +30,31 @@
 | `plugin/screenshots.json` | 声明 `["assets/guide/main-agent.png", "assets/guide/usage-hover.png"]` | 推到仓库默认分支后，下一次第三方目录构建读取 |
 | `scripts/render-guide-media.py`、`scripts/render-main-agent-media.py` | 从零绘制动图和海报的可复现脚本 | 不进入 npm 包，不需要真实账号即可重新生成 |
 
-当前发布批次为 **`0.4.0`**。它包含模型/Agent 提供商统一管理、按提供商百分比压缩、将 ACP 适配器改为必需 npm 依赖并由 Provider Hub 的 bundle patch 自动挂载，以及新的用户文档、合成动图、截图声明和双语摘要。此前 `v0.3.6` 的文档素材发布记录保留在历史版本中。
+历史发布批次 **`0.4.0`** 包含模型/Agent 提供商统一管理、按提供商百分比压缩、将 ACP 适配器改为必需 npm 依赖并由 Provider Hub 的 bundle patch 自动挂载，以及新的用户文档、合成动图、截图声明和双语摘要。此前 `v0.3.6` 的文档素材发布记录保留在历史版本中。
+
+当前 bugfix 批次为 **`0.4.2`**，包含：
+
+- 修复 Provider Hub 热重载后原生压缩策略未重新接管实时引擎的问题。
+- Antigravity 与 Grok Build 各自增加默认关闭的「覆盖外部 Agent 默认阈值」开关。关闭时不发送 DSH 全局或提供商百分比，并由启动代理删除可能从 Host 继承的同名变量；开启后提供商单独百分比优先，未设置时继承全局百分比。外部 Agent 关闭覆盖时，Provider Hub 也不让原生压缩 wrapper 对该路由施加 DSH 全局阈值。
+- 移除未获 dsh-context 上游读取的私有全局估算器与本地兼容补丁；dsh-context 库存版仍显示其自身按 `80%` 计算的估算线，实际压缩策略不受影响。
+- `plugin/README.md`、根 `README.md`、`plugin/DEVELOPMENT.md`、`plugin/locale/zh.json`、`plugin/locale/en.json` 已同步上述行为；`plugin/package.json` 版本为 `0.4.2`。`v0.4.1` 标签已先建立在 `f19ccb2`，但该版本未发布；按根 `AGENTS.md` 标签不可移动，因此市场说明与 locale 补全后升为 `0.4.2` 并在新的发布提交打 `v0.4.2`，npm 只发布 `0.4.2`。
+
+`dsh-acp-adapter` 的后续用量投影修复属于另一个仓库，未包含在 Provider Hub `0.4.2`：本版本依赖仍是已发布的 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6`。
 
 ## 什么时候才会出现在市场
 
-2026-12-26 核对到的状态：
+2026-12-27 核对到的状态：
 
-- `npm view @sirnple/dsh-provider-hub version dist-tags --json`：npm 上最新版本为 `0.3.6`，`0.4.0` 尚未发布。本仓库 `plugin/package.json` 已准备为 `0.4.0`。
-- `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 是 Provider Hub 的必需 npm 依赖，但该 fork 版本尚未发布；当前本机通过指向 `dsh-acp-adapter` 仓库的本地 junction 验证挂载。发布 Provider Hub 前必须先发布并核对适配器，否则安装时无法解析依赖。
-- `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json` 的条目摘要与版本来自目录索引和已发布 npm 元数据。在 `0.4.0` 发布并被目录收录之前，市场详情保持上一版是预期行为。
+- `npm view @sirnple/dsh-provider-hub version dist-tags --json --registry=https://registry.npmjs.org/`：npm 上最新版本为 **`0.4.0`**，`latest` 为 `0.4.0`；`0.4.1` 与 `0.4.2` 都尚未发布，本仓库 `plugin/package.json` 已准备为 `0.4.2`。npm 账号启用一次性验证码，发布必须由维护者完成 OTP，不能通过非交互脚本绕过。
+- `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 是 Provider Hub 的必需 npm 依赖，已可从 npm 解析；本地开发 profile 仍可用指向 `dsh-acp-adapter` 仓库的 junction，但 npm 安装路径使用已发布的 `.6`。
+- `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json` 的条目摘要与版本来自目录索引和已发布 npm 元数据。2026-12-27 核对时目录仍只列出 `0.3.6`；npm 接受 `0.4.2`、目录重建并收录之前，市场详情不会自动替换为 `0.4.2` 包内的 README 与 locale 摘要。
 
 所以在 npm 发布和目录构建完成前，市场详情保持旧状是预期行为；GitHub 已推送和已建 Release 都不会自动替代 npm 版本的 README。
 
-## 下一次明确发布时怎么做
+## 发布 `0.4.2` 及后续明确版本的步骤
 
-1. **先发布适配器 fork。** 在本机发布 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 并核对 `npm view` 可解析；发布前完成适配器仓库自己的构建、类型检查和测试。若使用独立 dist-tag，不要覆盖其他发布通道。
-2. **合入文档与素材并发布 Provider Hub `0.4.0`。** 本批包含 README、GIF、市场截图、locale 与 `package.json files`。确认 `version` 为 `0.4.0`、依赖版本已能从 npm 获取；GitHub 标签、Release 附件与 npm 版本保持一致。
+1. **确认依赖可解析。** `npm view @sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6 version --registry=https://registry.npmjs.org/` 必须返回该版本；若修改适配器，先在适配器仓库按其发布指南升版本、测试、打标签并发布，再更新 `plugin/package.json` 的精确依赖版本。
+2. **先完成用户可见内容，再形成发布提交与标签。** 本批包含 README、GIF、locale 摘要与 `package.json files`。确认 `plugin/package.json` 的 `version` 为目标版本；按根 `AGENTS.md`，在包含该版本号和相关说明的发布准备提交上创建 annotated tag `vX.Y.Z`，再推送提交和标签。npm 尚未接受该版本前若发现说明遗漏，应先修正并让最终发布提交包含全部内容，不能发布与标签不一致的 tarball。
 3. **验证打包文件清单。**
 
    ```powershell
@@ -60,15 +69,16 @@
    npm publish ./plugin --access public --registry=https://registry.npmjs.org/
    ```
 
-   交互提示出现后由维护者在自己的终端输入当前一次性验证码。不要把验证码写入脚本、文档、提交或聊天记录。
+   交互提示出现后由维护者在自己的终端完成 npm 的认证与一次性验证码。不要把验证码写入脚本、文档、提交或聊天记录。非交互运行可能返回 `EOTP` 和退出码 `1`，此时没有版本被接受，不能误报发布成功。
 5. **核对 npm 上的实际内容。**
 
    ```powershell
-   npm view @sirnple/dsh-provider-hub dist-tags.latest version --registry=https://registry.npmjs.org/
+   npm view @sirnple/dsh-provider-hub version dist-tags --json --registry=https://registry.npmjs.org/
    npm view @sirnple/dsh-provider-hub@<本次版本> readme --registry=https://registry.npmjs.org/
+   npm view @sirnple/dsh-provider-hub@<本次版本> dist.integrity --registry=https://registry.npmjs.org/
    ```
 
-   第二条输出应包含新版的开场标题「dsh-provider-hub · 提供商」，以及模型提供商与 Agent 提供商的说明。npm CDN 可能有短时缓存，稍后重试。
+   前两条应分别返回目标版本和新的 `latest`、以及新版 README。对 `0.4.2`，README 应包含外部 Agent「覆盖外部 Agent 默认阈值」主开关默认关闭、关闭时不发送阈值并使用厂商默认值、开启后提供商百分比优先于全局百分比，以及本地 dsh-context 补丁已移除的边界。npm CDN 可能有短时缓存，稍后重试；以 npm registry 返回的版本和 integrity 为准，再核对安装包内 `locale/zh.json` 与 `locale/en.json` 的新摘要。
 6. **等待目录构建并核对。** 第三方索引从 npm 元数据收集版本；构建完成后检查：
 
    ```powershell
@@ -76,13 +86,13 @@
    ($idx.plugins | Where-Object name -eq '@sirnple/dsh-provider-hub') | ConvertTo-Json -Depth 8
    ```
 
-   结果应出现新版本号与新的发布时间；DSH 的发现页有缓存，刷新索引或等缓存期后重新查看详情。若新版本仍不出现，先检查 npm 发布状态，不要只重打 GitHub tag。
+   结果应出现新版本号与新的发布时间；DSH 的发现页有缓存，刷新索引或等缓存期后重新查看详情。确认市场详情显示新 README，市场摘要显示新 locale 文案。若新版本仍不出现，先检查 npm 发布状态，不要只重打 GitHub tag。
 
 ## 更新发现页卡片摘要
 
 卡片摘要不在本仓库的 `plugin/package.json` 里，也不读取 npm README 的第一段；它来自第三方的 `data/plugins/sirnple__dsh-provider-hub--plugin.yml`。需要维护者向 `awesome-dsh-plugin/awesome-dsh-plugin` 提一个只改该 YAML 的 PR（或请目录维护者更新）。不要运行生成器手改根 README，也不要把新键加到旧的 `data/screenshots.json`。
 
-已向 `awesome-dsh-plugin/awesome-dsh-plugin` 提交 [PR #25023](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25023)，只修改下面这个 YAML 的 `description.en` 与 `description.zh`；其余字段保持原值。摘要对应插件当前真实功能，英文以英文句号结尾，中文以句号结尾，均为单行。如果以后需要再次更新，沿用以下格式，不要写入注释。
+已向 `awesome-dsh-plugin/awesome-dsh-plugin` 提交 [PR #25023](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25023)（已合并），但 2026-12-27 通过 GitHub API 读取 `data/plugins/sirnple__dsh-provider-hub--plugin.yml` 时，线上 `description.en` / `description.zh` 仍是只描述多模型账号、订阅登录、用量与阈值的较短版本，未包含原生 Agent Provider、必需 ACP 适配器与外部阈值覆盖开关。下方 YAML 是本次 `0.4.2` 应提交给上游替换的摘要，只改 `description.en` 与 `description.zh`，其余字段保持原值；它不会随 Provider Hub npm 发布自动生效。摘要对应插件当前真实功能，英文以英文句号结尾，中文以句号结尾，均为单行。不要写入注释。
 
 ```yaml
 url: https://github.com/sirnple/dsh-provider-hub/tree/main/plugin
@@ -91,8 +101,8 @@ category: model
 icon: https://raw.githubusercontent.com/sirnple/dsh-provider-hub/main/assets/icon-180.png
 tarball: https://github.com/sirnple/dsh-provider-hub/releases/latest/download/dsh-provider-hub.tgz
 description:
-  en: 'Manage both Model Providers and Agent Providers in DeepSeek Harness: track per-account quotas, balances, and daily usage in the Session panel with automatic failover and percentage compaction thresholds, and connect non-proxyable official Agents (such as Antigravity agy and Grok Build) natively as main Agents via the required ACP adapter dependency and automatic bundle mounting, without reverse proxies.'
-  zh: '统一管理模型提供商与 Agent 提供商：在会话侧栏悬停查看分账号配额余额与今日用量，支持多账号自动换号与按提供商百分比自动压缩；并将 ACP 适配器声明为必需 npm 依赖、由 bundle patch 自动挂载，让不允许反代的官方 Agent（如 Antigravity agy、Grok Build）无需反代即可接入 DSH 主会话。'
+  en: 'Manage both Model Providers and Agent Providers in DeepSeek Harness: inspect per-account quotas, balances, and daily usage in the Session panel, with multi-account failover, per-provider percentage compaction thresholds for native DSH providers, and independent opt-in compaction overrides for Antigravity and Grok Build that default off to keep vendor defaults. The required @sirnple/dsh-acp-adapter is mounted automatically so non-proxyable official Agents work natively without reverse proxies.'
+  zh: '统一管理模型提供商与 Agent 提供商：查看各账号配额余额与今日用量，支持多账号自动换号与 DSH 原生按提供商百分比压缩；Antigravity 与 Grok Build 各自可选覆盖外部默认压缩阈值，默认关闭并遵循厂商默认值，开启后提供商百分比优先、全局兜底。通过必需依赖 @sirnple/dsh-acp-adapter 自动挂载，让不允许反代的官方 Agent 无需反代即可接入 DSH 主会话。'
 ```
 
 如果只想先改卡片摘要而不改其它字段，保留原 YAML 的 `icon`、`tarball` 等行，只替换两个 `description` 值也可以。截图无需提交到该仓库，因为本仓库已有 `plugin/screenshots.json`。
@@ -118,6 +128,7 @@ description:
 - [ ] `plugin/README.md` 先描述使用场景与问题，再给使用步骤；普通用户不需要读源码或协议。
 - [ ] 动图/海报是合成画面，没有真实账号、邮箱、余额、Token、密钥或本地路径。
 - [ ] `plugin/screenshots.json` 只有插件目录内的相对路径，PNG 已存在。
-- [ ] `npm pack --dry-run --json ./plugin` 的清单包含新版 README、GIF、PNG、locale 和运行时文件，版本号只由下一次明确发布决定。
+- [ ] `plugin/locale/zh.json`、`plugin/locale/en.json` 的市场摘要与当前实际功能一致，不再把外部 Agent 描述为一律继承 DSH 全局百分比。
+- [ ] `npm pack --dry-run --json ./plugin` 的清单包含新版 README、GIF、PNG、更新后的 locale 和运行时文件；`version` 与目标发布版本一致，打包内容与该版本的 Git 标签指向同一提交。
 - [ ] npm 发布完成并核对到新版 README 后，再检查目录索引和发现页；仅建 GitHub Release 不足以更新详情。
 - [ ] 第三方卡片摘要通过 YAML PR 更新，不手改生成 README，不向旧 `data/screenshots.json` 添加键。
