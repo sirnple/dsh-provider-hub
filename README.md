@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@sirnple/dsh-provider-hub"><img alt="npm" src="https://img.shields.io/npm/v/@sirnple/dsh-provider-hub?label=npm"></a>
-  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT--0-blue"></a>
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/License-MITNC--1.1-red.svg"></a>
   <img alt="dsh" src="https://img.shields.io/badge/dsh-%E2%89%A50.2.1--rc.1-4a4a4a">
 </p>
 
@@ -219,4 +219,4 @@ assets/                    市场图标（位图）
 
 ## License
 
-MIT-0（MIT No Attribution），见 [LICENSE](LICENSE)。
+MITNC-1.1（MIT + No Capture License，source-available，非 OSI 开源），见 [LICENSE](LICENSE)。

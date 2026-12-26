@@ -650,4 +650,4 @@ icon.svg             original artwork, distributed under the same license as thi
 
 ## License
 
-MIT-0 (MIT No Attribution). `icon.svg` is original artwork created for this bundle.
+MITNC-1.1 (MIT + No Capture License, source-available and not OSI-approved). `icon.svg` is original artwork created for this bundle.
