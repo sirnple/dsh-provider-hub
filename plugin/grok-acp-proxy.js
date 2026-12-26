@@ -1,8 +1,17 @@
 
 import { spawn } from 'node:child_process'
 import { realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { loadStore } from './agent-accounts.js'
+import {
+  createAcpUsageTracker,
+  GROK_ACP_PROVIDER,
+  GROK_USAGE_REF,
+  usageSpoolDir,
+  writeUsageEvent,
+} from './usage-spool.js'
 
 const GENERATED_PREFIXES = Object.freeze([
   'Current DSH tools connection: MCP server',
@@ -89,6 +98,29 @@ export function sanitizeAcpRequest(message) {
   }
 }
 
+/** Canonical, case-folded home path so GROK_HOME matches the store on Windows. */
+function comparableHome(value) {
+  let home = value
+  try { home = realpathSync(value) } catch { home = resolve(value) }
+  return process.platform === 'win32' ? home.toLowerCase() : home
+}
+
+/**
+ * Ledger ref of the account whose GROK_HOME launched this proxy. The profile
+ * carries only GROK_HOME/GROK_SUBAGENTS, so its launch fingerprint is unchanged;
+ * a home absent from the store falls back to the legacy first-account ref.
+ */
+export function grokUsageRef(env = process.env, store = loadStore()) {
+  if (typeof env?.GROK_HOME === 'string' && env.GROK_HOME.length > 0) {
+    const wanted = comparableHome(env.GROK_HOME)
+    const account = Array.isArray(store?.accounts)
+      ? store.accounts.find(entry => typeof entry?.home === 'string' && entry.home.length > 0 && comparableHome(entry.home) === wanted)
+      : undefined
+    if (typeof account?.usageRef === 'string' && account.usageRef.length > 0) return account.usageRef
+  }
+  return GROK_USAGE_REF
+}
+
 /**
  * Launch a transparent NDJSON proxy around the real official CLI.
  * @param {string[]} argv executable followed by official agent arguments
@@ -97,28 +129,49 @@ export function sanitizeAcpRequest(message) {
 export function startGrokAcpProxy(argv, io = process) {
   const [command, ...args] = argv
   if (typeof command !== 'string' || command.length === 0) throw new Error('grok-acp-proxy: missing official CLI executable')
+  // The ledger ref comes from the runtime GROK_HOME, never from new profile env
+  // keys, so existing Grok sessions keep their launch fingerprint.
+  const usageTracker = createAcpUsageTracker({
+    providerId: GROK_ACP_PROVIDER,
+    ref: grokUsageRef(process.env),
+    write: event => writeUsageEvent(event, usageSpoolDir(process.env)),
+  })
   const child = spawn(command, args, { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   child.stderr.pipe(io.stderr)
+  // A failed launch can close stdin; never let a forwarded frame's write error
+  // escape as an uncaught exception.
+  child.stdin.on('error', () => {})
   child.on('error', (error) => {
+    usageTracker.childExited(`grok ACP launch failed: ${error.message}`)
     io.stderr.write(`grok-acp-proxy: official CLI launch failed: ${error.message}\n`)
     process.exitCode = 1
   })
   const input = createInterface({ input: io.stdin, crlfDelay: Infinity })
   input.on('line', (line) => {
     let out = line
+    let forwarded
     try {
       const parsed = JSON.parse(line)
+      forwarded = parsed
       const next = sanitizeAcpRequest(parsed)
       if (next !== parsed) out = JSON.stringify(next)
     } catch {
       // ACP requires NDJSON object frames. Forward unparseable text so the
       // official process or upstream client reports the protocol error.
     }
-    if (!child.stdin.destroyed) child.stdin.write(`${out}\n`)
+    if (!child.stdin.destroyed) {
+      usageTracker.request(forwarded)
+      child.stdin.write(`${out}\n`)
+    }
   })
   io.stdin.on('end', () => { if (!child.stdin.destroyed) child.stdin.end() })
   const output = createInterface({ input: child.stdout, crlfDelay: Infinity })
-  output.on('line', (line) => { if (!io.stdout.destroyed) io.stdout.write(`${line}\n`) })
+  output.on('line', (line) => {
+    let parsed
+    try { parsed = JSON.parse(line) } catch {}
+    usageTracker.response(parsed)
+    if (!io.stdout.destroyed) io.stdout.write(`${line}\n`)
+  })
   child.on('exit', (code, signal) => {
     if (signal !== null && code === null) {
       // Preserve a graceful piped-EOF shutdown; the owner terminates the tree
@@ -127,6 +180,12 @@ export function startGrokAcpProxy(argv, io = process) {
       return
     }
     process.exitCode = code ?? 0
+  })
+  // 'close' fires after stdout is drained, so every response line has already
+  // been accounted before unanswered prompts are failed. It also follows a
+  // spawn 'error', where childExited is already a no-op.
+  child.on('close', (code, signal) => {
+    usageTracker.childExited(`grok ACP process exited (${code ?? signal}) before the prompt response`)
   })
   return child
 }

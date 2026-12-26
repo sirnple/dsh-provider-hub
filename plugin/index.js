@@ -63,8 +63,8 @@ import {
   queryGoogleUsage,
   refreshGoogleSystemIdentity,
 } from './google-agent.js'
-import { installUsageHooks, normalizedTokenUsage } from './usage-hooks.js'
-import { drainUsageEvents } from './usage-spool.js'
+import { installUsageHooks } from './usage-hooks.js'
+import { dispatchAcpUsageEvent, drainUsageEvents } from './usage-spool.js'
 import { installHandoffTitles } from './handoff-title.js'
 import { installHandoffPermissions } from './handoff-permissions.js'
 /** Cordis plugin name used by Loader diagnostics. */
@@ -728,27 +728,9 @@ function recordSwitch(providerId, fromRef, toRef, failure) {
 
 function drainAcpUsageEvents() {
   let drained = 0
+  const sink = { attempt: recordAttempt, outcome: recordOutcome }
   for (const event of drainUsageEvents()) {
-    if (event?.providerId !== GOOGLE_AGENT_PROVIDER || typeof event.ref !== 'string' || event.ref.length === 0) continue
-    if (event.kind === 'attempt') {
-      recordAttempt(event.providerId, event.ref)
-      drained += 1
-    } else if (event.kind === 'outcome') {
-      const failure = event.failure !== null && typeof event.failure === 'object'
-        ? {
-          code: typeof event.failure.code === 'string' ? event.failure.code.slice(0, 80) : '',
-          message: String(event.failure.message ?? '').slice(0, 300),
-        }
-        : null
-      recordOutcome(
-        event.providerId,
-        event.ref,
-        event.usage !== null && typeof event.usage === 'object' ? normalizedTokenUsage(event.usage) : null,
-        failure,
-        event.completed === true,
-      )
-      drained += 1
-    }
+    if (dispatchAcpUsageEvent(event, sink)) drained += 1
   }
   return drained
 }
