@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { defaultStore, mutateAccounts, buildUpstreamConfig, listAccounts, applyAccountStore, loadStore, readAuthIdentity, saveStore } from '../plugin/agent-accounts.js'
+import { apply as applyGrokAgent } from '../plugin/grok-agent.js'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 const settings={command:'C:\\Users\\Administrator\\.grok\\bin\\grok.exe'}
@@ -46,5 +47,20 @@ assert.equal(loadStore().accounts[0].label,'person@example.com')
 assert.throws(()=>mutateAccounts(loadStore(),{action:'rename',id:'grok-work',label:'   '}),/不能为空/)
 let renamed=mutateAccounts(loadStore(),{action:'rename',id:'grok-work',label:'我的工作号'}); assert.equal(renamed.accounts[0].label,'我的工作号'); assert.equal(renamed.accounts[0].autoLabel,false)
 saveStore(renamed); assert.equal(loadStore().accounts[0].label,'我的工作号')
+// A plugin reload/restart re-projects saved native Grok accounts through the
+// Host configEditor, upgrading old --always-approve profiles automatically.
+process.env.DSH_HOME=mkdtempSync(join(tmpdir(),'dsh-agent-startup-'))
+const savedHome=join(process.env.DSH_HOME,'grok-saved'); mkdirSync(savedHome)
+saveStore({version:1,accounts:[{id:'grok-saved',label:'Saved',home:savedHome,active:true}]})
+let startupRow={options:{id:'include:dsh-acp-adapter',config:{agents:{other:{name:'Other'}}}}}
+let startupEdits=0
+const startupEditor={entries:()=>[startupRow],edit:async(entry,fn)=>{startupRow.options.config=fn(entry.options.config);startupEdits+=1}}
+const startupChild={get(name){return name==='configEditor'?startupEditor:undefined},configEditor:startupEditor,effect(fn){const dispose=fn();return ()=>dispose?.()}}
+applyGrokAgent({subagents:{registerProvider(){return ()=>{}}},logger:{info(){},warn(message){throw new Error(String(message))}},inject(_deps,callback){callback(startupChild)}},{command:'C:\\test\\grok.exe'})
+await new Promise(resolve=>setTimeout(resolve,900))
+const projected=startupRow.options.config.agents.grok
+assert.equal(startupEdits,1); assert.equal(projected.runtime,'grok')
+assert.equal(projected.args[projected.args.indexOf('--allow')+1],'MCPTool(dshteam_*__*)')
+assert.equal(projected.args.includes('--always-approve'),false)
 if(originalHome===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=originalHome
 console.log('agent-accounts: no implicit default; empty/add/activate/remove/persistence passed')

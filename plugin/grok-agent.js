@@ -562,6 +562,36 @@ export function apply(ctx, config) {
 		ctx.subagents.registerProvider(provider)
 		ctx.logger?.info?.(`provider-agents: Agent Provider "${provider.name}" 已注册（官方 CLI=${settings.command}, permissionMode=${settings.alwaysApprove ? 'always-approve' : settings.permissionMode}, outputFormat=${settings.outputFormat}）`)
 	}
+	// Re-project saved Grok accounts through configEditor on startup or plugin
+	// reload. This upgrades previously written ACP profiles (for example from
+	// --always-approve) without anyone editing the DSH profile by hand.
+	if (typeof ctx.inject === 'function') ctx.inject(['configEditor'], (child) => {
+		let timer
+		let disposed = false
+		let attempts = 0
+		const project = () => {
+			timer = setTimeout(async () => {
+				if (disposed) return
+				const store = loadStore()
+				if (store.accounts.length === 0) return
+				try {
+					await applyAccountStore(child, settings, store)
+				} catch (error) {
+					if (!disposed && /HMR transactions cannot be nested/i.test(String(error?.message ?? error)) && attempts < 20) {
+						attempts += 1
+						project()
+						return
+					}
+					ctx.logger?.warn?.(`provider-agents: failed to project saved Grok accounts: ${String(error?.message ?? error)}`)
+				}
+			}, attempts === 0 ? 700 : 1000)
+		}
+		project()
+		child.effect(() => () => {
+			disposed = true
+			clearTimeout(timer)
+		}, 'provider-agents: project saved Grok ACP profiles')
+	})
 
 	// Settings surface for the provider-agents component. It reports only
 	// configuration and metadata; the official CLI remains the owner of login.
