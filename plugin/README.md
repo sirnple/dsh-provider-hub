@@ -100,7 +100,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 - **设置 → 提供商**：添加、编辑、切换账号；
 - **设置 → 用量与余额**：集中查看各提供商和账号的用量。
 
-Grok Build 原生模式还要求官方 `grok` 已在本机登录；与当前 DSH 匹配的 `@zaimokuza/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` fork 已声明为本包依赖，由 DSH 在安装或更新 Provider Hub 时一起部署。本包的 `grok-acp-proxy.js` 是该适配器的 stdio 兼容传输，不是第二个 ACP 实现。原生模式的 profile 配置与七条真机验收记录见仓库 `docs/reviews/agent-provider-r6/r7-native-agent-proof.md`。
+Grok Build 原生模式还要求官方 `grok` 已在本机登录；与当前 DSH 匹配的 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` fork 已声明为本包依赖，由 DSH 在安装或更新 Provider Hub 时一起部署。本包的 `grok-acp-proxy.js` 是该适配器的 stdio 兼容传输，不是第二个 ACP 实现。原生模式的 profile 配置与七条真机验收记录见仓库 `docs/reviews/agent-provider-r6/r7-native-agent-proof.md`。
 
 ## 开始使用
 

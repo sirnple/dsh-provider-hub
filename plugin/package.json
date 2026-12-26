@@ -101,6 +101,6 @@
     "dsh": ">=0.2.1-rc.1"
   },
   "dependencies": {
-    "@zaimokuza/dsh-acp-adapter": "0.3.0-rc.5.2-sirnple.5"
+    "@sirnple/dsh-acp-adapter": "0.3.0-rc.5.2-sirnple.5"
   }
 }

@@ -1,7 +1,7 @@
 - insert:
     # Required by Provider Hub's native Agent routes and account projection.
     - id: dsh-acp-adapter
-      name: "@zaimokuza/dsh-acp-adapter"
+      name: "@sirnple/dsh-acp-adapter"
       config: {}
     - id: provider-accounts
       name: "@sirnple/dsh-provider-hub"
