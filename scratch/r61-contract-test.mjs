@@ -90,7 +90,7 @@ await check('model Host no longer imports/registers Grok or Antigravity adapters
   assert.equal(host.includes("CHATGPT_PROVIDER], bindChatGptAdapter"), true)
   assert.equal(host.includes("GEMINI_PROVIDER], bindGeminiAdapter"), false)
   const pkg = JSON.parse(readFileSync(new URL('../plugin/package.json', import.meta.url), 'utf8'))
-assert.equal(pkg.version, '0.4.3')
+assert.equal(pkg.version, '0.4.2')
   assert.equal(Object.keys(pkg.dependencies).length, 0)
   assert.ok(!pkg.files.includes('grok.js'))
   assert.ok(!pkg.files.includes('antigravity.js'))

@@ -168,14 +168,6 @@
       "kind": "agent",
       "runtime": "agy-acp",
       "login": "official-agy"
-    },
-    {
-      "id": "opencode",
-      "name": "OpenCode",
-      "kind": "agent",
-      "runtime": "opencode-acp",
-      "route": "acp-opencode",
-      "login": "model-provider"
     }
   ]
 }
