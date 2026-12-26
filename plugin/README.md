@@ -60,12 +60,12 @@ ChatGPT 可以添加多个账号，每个账号单独保存和刷新自己的登
 
 选择模型时，页面会读取当前模型的上下文窗口、输出预留和可用输入上限，并显示实际生效的阈值。保存后从下一次原生压力检查开始生效，不需要重启。
 
-已保存的阈值同时投影到外部 Agent Provider 的启动环境，由厂商 CLI 执行各自的自动压缩：
+高级设置还可为每个外部 Agent Provider 分别启用独立阈值；未启用的 Agent Provider 沿用 DSH 全局规则。外部阈值投影到启动环境，由厂商 CLI 执行各自的自动压缩：
 
-- **Google AI Plan / Antigravity：** `AGY_CLI_AUTO_COMPACT_OVERRIDE` 接收窗口百分比（例如 `40%`），或固定 token 预算模式的全局整数值。Provider Hub 未保存过自己的阈值时保留原有 `100%`。Antigravity 按当前会话模型的上下文窗口解释该值。
-- **Grok Build：** 窗口百分比模式将 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` 设为同一个整数（例如 `40`）。Grok 没有与固定 token 预算等价的启动覆盖项，因此 token 模式、两家 Agent 的按模型覆盖仍只作用于 DSH 原生压缩。
+- **Google AI Plan / Antigravity：** `AGY_CLI_AUTO_COMPACT_OVERRIDE` 可独立接收窗口百分比（例如 `40%`）或固定 token 预算（例如 `333000`）。未启用独立阈值时跟随全局百分比或全局 token 预算；Provider Hub 从未保存过自己的阈值时保留原有 `100%`。Antigravity 按当前会话模型的上下文窗口解释百分比或 token 值。
+- **Grok Build：** `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` 接收独立整数百分比（例如 `60`），未启用时跟随全局百分比。Grok 没有与固定 token 预算等价的启动覆盖项，因此 token 模式仍只作用于 DSH 原生压缩；Grok 行也不提供 token 模式。
 
-阈值修改后会重新投影 ACP 启动配置；新启动或恢复的 Agent 会话使用新值。已经运行的 Agent 进程保留启动时的环境，需等运行时重建后切换。这项功能只调整触发时机，不改变模型能力或厂商的压缩实现。
+外部阈值的作用域是整个 Agent Provider 进程，不按该 CLI 内部当前选择的模型分别生效；按 `provider/model` 覆盖只作用于 DSH 原生压缩。阈值修改后会重新投影 ACP 启动配置；新启动或恢复的 Agent 会话使用新值。已经运行的 Agent 进程保留启动时的环境，需等运行时重建后切换。这项功能只调整触发时机，不改变模型能力或厂商的压缩实现。
 
 ## 使用前先了解这些边界
 

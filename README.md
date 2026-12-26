@@ -41,7 +41,7 @@ key 今天用了多少、哪个账号还有额度。这个插件把「提供商 
 | 切换账号 | 改写 `llm-pi-ai.providers.<route>.apiKeyEnv`，走 `configEditor.edit` 持久化，volatile 变更即时生效，无需重启 |
 | 目录模型名修正 | 为 `opencode-go` 的现有目录模型 `deepseek-v4.1-flash` 写入官方 `modelOverrides`，把应用内置目录的 `DeepSeek V4.1 Flash 1017` 显示名更新为提供商当前的 `DeepSeek V4.1 Flash 1214`；保留账号、协议、其他模型元数据与用户自定义名称 |
 | 自动换号 | 请求在产出内容前失败于 `QUOTA` / `AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` 时切换下一个账号，单请求最多 2 跳，可整体关闭 |
-| 自动压缩阈值 | 设置页可按模型窗口百分比（1–100%，默认 80%）或固定输入 token 预算（默认 200000）触发 DSH 原生自动压缩，并支持按 `provider/model` 精确覆盖预算；实际阈值受模型输入容量与输出预留约束。已保存的百分比或全局 token 预算同时投影到外部 Agent 的启动环境：Antigravity 使用 `AGY_CLI_AUTO_COMPACT_OVERRIDE`（百分比或 token 数），Grok Build 在百分比模式使用 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT`。按模型覆盖及 Grok 的固定 token 预算仍只作用于 DSH 原生压缩 |
+| 自动压缩阈值 | 设置页可按模型窗口百分比（1–100%，默认 80%）或固定输入 token 预算（默认 200000）触发 DSH 原生自动压缩，并支持按 `provider/model` 精确覆盖预算；实际阈值受模型输入容量与输出预留约束。每个外部 Agent Provider 可启用独立阈值：Antigravity `AGY_CLI_AUTO_COMPACT_OVERRIDE` 接受百分比或固定 token 数，Grok Build `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` 接受整数百分比；未启用时跟随全局规则。外部阈值作用于整个 Agent Provider 进程，按模型覆盖及 Grok 的固定 token 预算仍只作用于 DSH 原生压缩 |
 | 用量账本 | 按 `<route>::<ref>` 记请求数、失败数、输入/输出/缓存 token，保留 90 天，10 秒防抖落盘 |
 | 余额探测 | opencode-zen（5h/周/月窗口）、deepseek（余额与赠送）、openrouter（credits）、xAI（仅 key 有效性）；Grok Build 走订阅账单的周期百分比 |
 | 会话面板分栏 | 注册到内置会话面板的「环境」下方（`conversation.session.panel.section`，`order: 50`），与面板共用显隐、停靠、浮层回退、宽度和外观；面板可见时每 15s 轮询 |
@@ -117,7 +117,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 - 提供商卡片：id、是否目录提供商、当前活跃账号；每行一个账号，含凭据引用、配额条、今日用量
 - 添加提供商：列表底部的内联表单参考原生模型设置；第三方模型提供商（下拉选择后填 API Key）、自定义模型 API（协议 + 地址 + 探测或手填模型）、Grok Build（直接登录）
 - 自动换号开关：错误码可勾选，显示「每个请求最多切换几次」
-- 自动压缩阈值：窗口百分比 / 固定 token 预算切换、按模型覆盖（官方 `Menu` 搜索式下拉框从当前 DSH 模型目录选择并按提供商分组，选择后即检测模型的上下文窗口、输出预留与可用输入上限，容量、不可用原因与截断后的实际触发值全部就地显示）；保存后下一次原生压力检查即生效，无需重启。设置变更会重新投影外部 Agent 启动配置，Antigravity 与 Grok Build 新启动或恢复的会话按各自支持的百分比或 token 覆盖项使用该阈值；已经运行的进程保留启动时的值。已安装的 `dsh-context` 侧栏“自动压缩触发线”和保留区图形会显示实际生效的百分比、全局 token 预算或模型覆盖预算；这需要其本机客户端安装配套的只读桥接补丁，见 [插件开发文档](plugin/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](plugin/README.md)。
+- 自动压缩阈值：窗口百分比 / 固定 token 预算切换、按模型覆盖（官方 `Menu` 搜索式下拉框从当前 DSH 模型目录选择并按提供商分组，选择后即检测模型的上下文窗口、输出预留与可用输入上限，容量、不可用原因与截断后的实际触发值全部就地显示）；保存后下一次原生压力检查即生效，无需重启。另有“外部 Agent Provider 独立阈值”区：Google AI Plan / Antigravity 与 Grok Build 可分别开关并保存自己的百分比，Antigravity 还支持独立固定 token 预算；关闭的行沿用全局规则。保存后重新投影 ACP 启动配置，新启动或恢复的会话使用新值；已经运行的进程保留启动时的值。已安装的 `dsh-context` 侧栏“自动压缩触发线”和保留区图形会显示实际生效的百分比、全局 token 预算或模型覆盖预算；这需要其本机客户端安装配套的只读桥接补丁，见 [插件开发文档](plugin/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](plugin/README.md)。
 - 目录导入：把已在 `llm-pi-ai` 里手配的路由纳管，不改动密钥与模型
 
 **设置 → 用量与余额**，与内置会话面板里的用量分栏共用同一份快照

@@ -17,6 +17,7 @@ const check = (ok, label, detail) => {
 }
 
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1:55099/' })
+globalThis.__dshHoverCards = []
 const { window } = dom
 for (const key of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'Node', 'Element', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage']) {
   if (window[key] === undefined) continue
@@ -242,6 +243,46 @@ check(container.querySelector('input[type="range"]')?.value === '80', 'restored 
 check(modeControl()?.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Window percentage', 'restored mode switch shows percent')
 check(button('Restore defaults')?.disabled === true, 'restore defaults is disabled when already default')
 check(contextLine('opencode-go', 'deepseek-v4.1-flash')?.threshold === 800000, 'restoring defaults returns the shared trigger line to 80 percent')
+
+// External Agent Provider thresholds are independent from native model overrides.
+const agentSwitch = (provider) => container.querySelector(`button[role="switch"][aria-label="Custom threshold for ${provider}"]`)
+const grokSwitch = agentSwitch('Grok Build')
+const googleSwitch = agentSwitch('Google AI Plan / Antigravity')
+check(grokSwitch?.getAttribute('aria-checked') === 'false' && googleSwitch?.getAttribute('aria-checked') === 'false', 'external Agent Provider controls start disabled and inherit the global rule')
+check(text().includes('Following the global rule (80%).'), 'disabled Agent Provider rows display the inherited global value')
+await click(grokSwitch)
+check(agentSwitch('Grok Build')?.getAttribute('aria-checked') === 'true', 'Grok Build can enable its own threshold')
+const grokPercent = input('Grok Build trigger ratio')
+check(grokPercent?.value === '80' && container.querySelector('#pa-agent-compaction-mode-grok-build') === null, 'Grok receives a percentage input without token-mode controls', JSON.stringify({ value: grokPercent?.value }))
+await setInput(grokPercent, '65')
+await click(googleSwitch)
+await setInput(input('Google AI Plan / Antigravity trigger ratio'), '55')
+check(text().includes('Grok Build accepts a percentage only'), 'Grok row explains its percentage-only boundary')
+await click(save())
+const independent = state.own.compaction.agentProviderOverrides
+check(independent.length === 2
+  && independent.find((item) => item.provider === 'google-ai-plan')?.mode === 'percent'
+  && independent.find((item) => item.provider === 'google-ai-plan')?.thresholdPercent === 55
+  && independent.find((item) => item.provider === 'grok-build')?.mode === 'percent'
+  && independent.find((item) => item.provider === 'grok-build')?.thresholdPercent === 65, 'save persists different percentages for Antigravity and Grok in one compaction revision', JSON.stringify(independent))
+check(state.own.compaction.thresholdPercent === 80 && state.own.compaction.modelOverrides.length === 0, 'Agent Provider thresholds do not change the native global rule or create model overrides')
+check(text().includes('external Agents at their next launch'), 'save notice distinguishes native pressure checks from external Agent launches')
+await setInput(input('Grok Build trigger ratio'), '101')
+check(save()?.disabled === true && text().includes('The Agent Provider percentage must be an integer from 1 to 100.'), 'invalid Agent Provider percentage is shown inline and disables save')
+await setInput(input('Grok Build trigger ratio'), '65')
+const googleModes = container.querySelector('[role="tablist"][aria-label="Google AI Plan / Antigravity Threshold mode"]')
+check(googleModes !== null, 'Antigravity exposes its own percentage/token mode selector')
+await click([...googleModes.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === 'Fixed token budget'))
+await setInput(input('Google AI Plan / Antigravity fixed input budget (tokens)'), 'abc')
+check(save()?.disabled === true && text().includes('The Agent Provider token budget must be a positive integer.'), 'invalid Antigravity token budget is shown inline')
+await setInput(input('Google AI Plan / Antigravity fixed input budget (tokens)'), '333000')
+await click(save())
+const tokenProvider = state.own.compaction.agentProviderOverrides.find((item) => item.provider === 'google-ai-plan')
+const percentProvider = state.own.compaction.agentProviderOverrides.find((item) => item.provider === 'grok-build')
+check(tokenProvider?.mode === 'tokens' && tokenProvider?.thresholdTokens === 333000 && percentProvider?.thresholdPercent === 65, 'Antigravity token budget and Grok percentage persist independently', JSON.stringify(state.own.compaction.agentProviderOverrides))
+await click(button('Restore defaults'))
+check(state.own.compaction.agentProviderOverrides.length === 0, 'restore defaults removes external Agent Provider overrides')
+check(agentSwitch('Grok Build')?.getAttribute('aria-checked') === 'false' && agentSwitch('Google AI Plan / Antigravity')?.getAttribute('aria-checked') === 'false', 'restored editor returns both Agent Providers to inherit global')
 
 await act(async () => { root.unmount() })
 for (const dispose of disposers.reverse()) dispose()

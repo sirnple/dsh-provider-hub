@@ -527,6 +527,16 @@ compaction:
     - provider: chatgpt
       model: gpt-6.3-astra
       thresholdTokens: 190000
+  # 可选：每个外部 Agent Provider 独立策略；缺省项沿用上面的全局规则。
+  agentProviderOverrides:
+    - provider: google-ai-plan
+      mode: tokens
+      thresholdPercent: 80
+      thresholdTokens: 333000
+    - provider: grok-build
+      mode: percent
+      thresholdPercent: 60
+      thresholdTokens: 200000
 ```
 
 该集成需要 DSH `@deepseek-ai/dsh-compaction-basic >= 0.2.2-rc.1`。缺少该引擎包时其余提供商

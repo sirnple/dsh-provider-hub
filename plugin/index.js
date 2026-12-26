@@ -26,6 +26,7 @@ import { dirname, join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { installCompaction } from './compaction.js'
 import {
+  MAX_AGENT_PROVIDER_OVERRIDES,
   bindExternalCompactionPolicy,
   notifyExternalCompactionChanged,
   scheduleOutsideHotReload,
@@ -187,6 +188,13 @@ export const Config = z.object({
       model: z.string().min(1).max(256).required(),
       thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).required(),
     })).max(64).default([]),
+    /** One external Agent Provider policy each; an absent entry inherits the global rule above. */
+    agentProviderOverrides: z.array(z.object({
+      provider: z.union([z.const('google-ai-plan'), z.const('grok-build')]).required(),
+      mode: z.union([z.const('percent'), z.const('tokens')]).required(),
+      thresholdPercent: z.number().min(1).max(100).step(1).required(),
+      thresholdTokens: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).required(),
+    })).max(MAX_AGENT_PROVIDER_OVERRIDES).default([]),
   }).volatile(),
   antigravity: z.object({
     enabled: z.boolean().default(false),

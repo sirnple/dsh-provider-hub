@@ -8,6 +8,7 @@ import {
   bindExternalCompactionPolicy,
   grokCompactionValue,
   notifyExternalCompactionChanged,
+  normalizeAgentProviderOverrides,
   scheduleOutsideHotReload,
   subscribeExternalCompaction,
   withExternalCompaction,
@@ -49,6 +50,44 @@ assert.equal(grokCompactionValue(overrides), '55')
 assert.equal(antigravityCompactionValue({ ...percent, thresholdPercent: 0 }), '100%')
 assert.equal(grokCompactionValue({ ...percent, thresholdPercent: 101 }), undefined)
 
+const split = {
+  ...percent,
+  thresholdPercent: 40,
+  agentProviderOverrides: [
+    { provider: 'google-ai-plan', mode: 'percent', thresholdPercent: 55, thresholdTokens: 200000 },
+    { provider: 'grok-build', mode: 'percent', thresholdPercent: 65, thresholdTokens: 200000 },
+  ],
+}
+assert.equal(antigravityCompactionValue(split), '55%', 'Antigravity uses its own Agent Provider percentage')
+assert.equal(grokCompactionValue(split), '65', 'Grok uses its own Agent Provider percentage')
+assert.equal(
+  antigravityCompactionValue({ ...split, agentProviderOverrides: [split.agentProviderOverrides[0]] }),
+  '55%',
+)
+assert.equal(
+  grokCompactionValue({ ...split, agentProviderOverrides: [split.agentProviderOverrides[0]] }),
+  '40',
+  'Grok without its own entry inherits the global percentage',
+)
+assert.equal(
+  antigravityCompactionValue({ ...split, agentProviderOverrides: [split.agentProviderOverrides[1]] }),
+  '40%',
+  'Antigravity without its own entry inherits the global percentage',
+)
+const antigravityTokens = {
+  ...split,
+  agentProviderOverrides: [
+    { provider: 'google-ai-plan', mode: 'tokens', thresholdPercent: 55, thresholdTokens: 333000 },
+  ],
+}
+assert.equal(antigravityCompactionValue(antigravityTokens), '333000', 'Antigravity supports a fixed Agent Provider budget')
+assert.equal(grokCompactionValue(antigravityTokens), '40', 'Grok falls back to the global percentage when its separate entry is absent')
+assert.equal(normalizeAgentProviderOverrides([{ provider: 'grok-build', mode: 'tokens', thresholdPercent: 65, thresholdTokens: 211000 }]).length, 0, 'Grok rejects an unsupported token override instead of converting it to a percentage')
+assert.equal(grokCompactionValue({ ...tokens, agentProviderOverrides: [{ provider: 'grok-build', mode: 'tokens', thresholdPercent: 65, thresholdTokens: 211000 }] }), undefined, 'an unsupported Grok token entry cannot override a global token rule')
+assert.equal(normalizeAgentProviderOverrides([{ provider: 'unknown', mode: 'percent', thresholdPercent: 50, thresholdTokens: 1 }]).length, 0)
+assert.equal(normalizeAgentProviderOverrides([{ provider: 'grok-build', mode: 'percent', thresholdPercent: 0, thresholdTokens: 1 }]).length, 0)
+assert.equal(normalizeAgentProviderOverrides(split.agentProviderOverrides).length, 2)
+
 // The provider-accounts entry exposes a live volatile ref; updates are visible without re-import.
 let current = { configured: true, mode: 'percent', thresholdPercent: 40 }
 const ref = { get: () => current }
@@ -65,6 +104,10 @@ assert.equal(grokCompactionValue(), undefined)
 unsubscribe()
 notifyExternalCompactionChanged()
 assert.equal(notifications, 1)
+bindExternalCompactionPolicy(split)
+assert.equal(antigravityCompactionValue(), '55%')
+assert.equal(grokCompactionValue(), '65')
+assert.equal(withExternalCompaction({ GROK_HOME: 'home' }).GROK_AUTO_COMPACT_THRESHOLD_PERCENT, '65')
 
 const execution = new AsyncLocalStorage()
 let observedOutsideReload
