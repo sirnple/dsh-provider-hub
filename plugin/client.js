@@ -54,13 +54,6 @@ window.__ModuleLoader__.load({
 			{ id: 'google-ai-plan', labelKey: 'compactionAgentGoogle' },
 			{ id: 'grok-build', labelKey: 'compactionAgentGrok' },
 		])
-		/** Native default reserve before output; percentage mode inherits this headroom. */
-		const COMPACTION_HEADROOM_TOKENS = 65536
-		/** Neutral policy hook proposed to dsh-context, plus the legacy key used by the local compatibility patch. */
-		const COMPACTION_DISPLAY_HOOKS = Object.freeze([
-			Symbol.for('dsh-context.compaction-policy'),
-			Symbol.for('dsh-provider-hub.compaction.display'),
-		])
 		/** Locale dictionary namespace owned by this plugin. */
 		const LOCALE_NS = 'provider-accounts'
 		/** Settings namespace holding the pi-ai route table. */
@@ -872,60 +865,6 @@ select.pa-input{cursor:pointer;max-width:240px}
 						provider: entry.provider,
 						thresholdPercent: positiveInteger(entry.thresholdPercent),
 					})),
-			}
-		}
-		/**
-		 * Resolve the token count displayed by dsh-context's overview from the same
-		 * policy the hub installed on the native engine. Return undefined for an
-		 * unconfigured native route so dsh-context keeps its own estimate, and null
-		 * for an external Agent on vendor default so no DSH threshold is claimed.
-		 */
-		function estimateCompactionDisplayLine(policy, request) {
-			if (policy?.configured !== true || request === null || typeof request !== 'object') return undefined
-			const contextWindow = request.contextWindow
-			if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) return undefined
-			const rawOutput = request.maxOutputTokens
-			const output = Number.isFinite(rawOutput) && rawOutput > 0 ? Math.min(Math.floor(rawOutput), contextWindow) : 0
-			const capacity = contextWindow - output
-			if (capacity <= 0) return undefined
-			const provider = typeof request.provider === 'string' ? request.provider.trim() : ''
-			const normalized = normalizeCompaction(policy)
-			const externalAgent = provider === 'acp-google-ai-plan'
-				? 'google-ai-plan'
-				: provider === 'acp-grok' || provider === 'acp-grok-build' || provider.startsWith('acp-grok-') ? 'grok-build' : undefined
-			if (externalAgent !== undefined && !normalized.agentProviderOverrideEnabled.includes(externalAgent)) return null
-			const percent = (externalAgent === undefined
-				? normalized.providerOverrides.find((entry) => entry.provider === provider)?.thresholdPercent
-				: normalized.agentProviderOverrides.find((entry) => entry.provider === externalAgent)?.thresholdPercent)
-				?? normalized.thresholdPercent
-			// Native percentage policy: min(floor(window * ratio), window - reservedOutput - headroomTokens).
-			const pressureBudget = capacity - COMPACTION_HEADROOM_TOKENS
-			if (pressureBudget <= 0) return undefined
-			const threshold = Math.floor(Math.min(contextWindow * percent / 100, pressureBudget))
-			return Object.freeze({ threshold, headroom: COMPACTION_HEADROOM_TOKENS, output, showTrigger: true, explicit: true })
-		}
-		/** Own the shared read-only estimator and return its publisher plus disposer. */
-		function installCompactionDisplayBridge() {
-			let policy
-			const estimate = (request) => {
-				try {
-					return estimateCompactionDisplayLine(policy, request)
-				} catch {
-					return undefined
-				}
-			}
-			const bridge = Object.freeze({ version: 1, resolve: estimate, estimate })
-			const previous = COMPACTION_DISPLAY_HOOKS.map((hook) => [hook, Object.getOwnPropertyDescriptor(globalThis, hook)])
-			for (const hook of COMPACTION_DISPLAY_HOOKS) Object.defineProperty(globalThis, hook, { value: bridge, configurable: true })
-			return {
-				publish(next) { policy = next },
-				dispose() {
-					for (const [hook, descriptor] of previous) {
-						if (globalThis[hook] !== bridge) continue
-						delete globalThis[hook]
-						if (descriptor !== undefined) Object.defineProperty(globalThis, hook, descriptor)
-					}
-				},
 			}
 		}
 		/** Every distinct credential reference a provider list mentions. */
@@ -2169,9 +2108,8 @@ select.pa-input{cursor:pointer;max-width:240px}
 		 * mutated, so `useSyncExternalStore` can compare by identity.
 		 */
 		class ProviderAccountsStore {
-			constructor(loader, onSnapshot) {
+			constructor(loader) {
 				this.loader = loader
-				this.onSnapshot = onSnapshot
 				this.listeners = new Set()
 				this.pending = false
 				this.reloadRequested = false
@@ -2209,11 +2147,6 @@ select.pa-input{cursor:pointer;max-width:240px}
 			/** Publish a replaced snapshot and wake every subscriber. */
 			update(patch) {
 				this.snapshot = Object.freeze({ ...this.snapshot, ...patch })
-				try {
-					this.onSnapshot?.(this.snapshot)
-				} catch {
-					// A display observer must not interrupt settings persistence or loading.
-				}
 				for (const listener of [...this.listeners]) {
 					try {
 						listener()
@@ -6480,10 +6413,8 @@ function providerIdentity(id, name) {
 		 */
 		function apply(ctx) {
 			let store
-			const compactionDisplay = installCompactionDisplayBridge()
-			ctx.effect(() => () => compactionDisplay.dispose(), 'provider-accounts: compaction display bridge')
 			const operations = createOperations(ctx, () => store.getSnapshot())
-			store = new ProviderAccountsStore(() => operations.read(), (snapshot) => compactionDisplay.publish(snapshot.compaction))
+			store = new ProviderAccountsStore(() => operations.read())
 			/** The usage page's store is inert until its page mounts, so nothing is fetched on activation. */
 			const usage = createUsageStore()
 			/**

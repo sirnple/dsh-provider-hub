@@ -133,8 +133,6 @@ const setInput = async (element, value) => {
 }
 const input = (label) => container.querySelector(`input[aria-label="${label}"]`)
 const save = () => button('Save threshold settings')
-const displayBridge = () => globalThis[Symbol.for('dsh-context.compaction-policy')]
-const legacyDisplayBridge = () => globalThis[Symbol.for('dsh-provider-hub.compaction.display')]
 const providerRow = (id) => container.querySelector(`[data-model-provider-id="${id}"]`)
 const providerSwitch = (id) => providerRow(id)?.querySelector('button[role="switch"]')
 const agentRow = (id) => container.querySelector(`.pa-compactionCard [data-provider-id="${id}"]`)
@@ -147,7 +145,7 @@ check(container.querySelectorAll('input[type="range"]').length === 1 && containe
 check(container.querySelector('input[type="range"]')?.getAttribute('aria-label') === 'Global trigger ratio', 'global percentage uses the percentage-only label')
 check(!text().includes('Fixed token budget') && !text().includes('Per-model overrides') && !text().includes('Add model override'), 'fixed-token mode and per-model controls are absent from the editor')
 check(container.querySelector('input[aria-label="Global trigger input budget (tokens)"]') === null && container.querySelectorAll('.pa-compactionCard select').length === 0, 'no numeric budget input or native model selector is rendered')
-check(typeof displayBridge()?.estimate === 'function' && displayBridge().resolve === displayBridge().estimate && legacyDisplayBridge() === displayBridge(), 'read-only percentage estimator keeps its compatibility hooks')
+check(globalThis[Symbol.for('dsh-context.compaction-policy')] === undefined && globalThis[Symbol.for('dsh-provider-hub.compaction.display')] === undefined, 'Provider Hub no longer publishes proprietary dsh-context threshold hooks')
 
 check(providerRow('chatgpt') !== null && providerRow('opencode-go') !== null && providerRow('grok-build') === null && providerRow('acp-grok') === null, 'model-provider rows list native providers and exclude external Agent routes')
 check(providerSwitch('chatgpt')?.getAttribute('aria-checked') === 'false' && providerSwitch('opencode-go')?.getAttribute('aria-checked') === 'false', 'model-provider overrides start disabled')
@@ -167,8 +165,6 @@ check(saved.configured === true && saved.thresholdPercent === 40 && JSON.stringi
 check(!('mode' in saved) && !('thresholdTokens' in saved) && !('modelOverrides' in saved), 'saved payload contains no fixed-token mode, numeric budget, or per-model array')
 check(calls.at(-1).ops[0].path.join('.') === 'compaction', 'save writes compaction in one namespace operation')
 check(text().includes('Compaction percentages saved'), 'successful save announces percentage-only behavior')
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'opencode-go', model: 'any-model' })?.threshold === 400000, 'DSH native estimator applies the global 40 percent to an unconfigured provider')
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' }) === null && displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-grok', model: 'grok-4.7' }) === null, 'external default-off routes explicitly suppress the DSH threshold instead of falling back to stock 80 percent')
 
 await click(providerSwitch('chatgpt'), 'ChatGPT model-provider switch')
 await setInput(input('ChatGPT trigger ratio'), '55')
@@ -186,12 +182,6 @@ check(saved.thresholdPercent === 40 && saved.providerOverrides.length === 2
   && saved.providerOverrides.find((item) => item.provider === 'chatgpt')?.thresholdPercent === 55
   && saved.providerOverrides.find((item) => item.provider === 'opencode-go')?.thresholdPercent === 30, 'different percentages persist independently for ChatGPT and OpenCode Go', JSON.stringify(saved.providerOverrides))
 check(saved.providerOverrides.every((item) => Object.keys(item).sort().join(',') === 'provider,thresholdPercent') && !('modelOverrides' in saved) && !('thresholdTokens' in saved), 'provider overrides persist identifiers and percentages only')
-
-const chatgptLine = displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'chatgpt', model: 'gpt-6.2-astra' })
-const chatgptOther = displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'chatgpt', model: 'another-chatgpt-model' })
-const opencodeLine = displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'opencode-go', model: 'deepseek-v4.1-flash' })
-check(chatgptLine?.threshold === 550000 && chatgptOther?.threshold === 550000 && opencodeLine?.threshold === 300000, 'native estimator resolves provider overrides by provider across every routed model, independent of model ID', JSON.stringify({ chatgpt: chatgptLine, other: chatgptOther, opencode: opencodeLine }))
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'google', model: 'gemini-any' })?.threshold === 400000, 'an unconfigured native provider keeps the global percentage')
 
 await click(agentSwitch('grok-build'), 'Grok Build switch')
 check(agentRow('grok-build')?.getAttribute('data-override-mode') === 'dsh-threshold' && agentCustomSwitch('grok-build')?.getAttribute('aria-checked') === 'false' && input('Grok Build trigger ratio') === null && agentRow('grok-build')?.textContent.includes('Following the global rule (40%).'), 'enabling Grok override first follows the saved global percentage with no provider-specific value')
@@ -215,14 +205,12 @@ check(saved.thresholdPercent === 40 && saved.providerOverrides.length === 2
   && saved.agentProviderOverrides.find((item) => item.provider === 'google-ai-plan')?.thresholdPercent === 55
   && saved.agentProviderOverrides.find((item) => item.provider === 'grok-build')?.thresholdPercent === 65, 'model-provider and Agent Provider percentages persist independently in one revision', JSON.stringify(saved))
 check(saved.agentProviderOverrides.every((item) => Object.keys(item).sort().join(',') === 'provider,thresholdPercent'), 'Agent Provider entries persist only provider and percentage')
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' })?.threshold === 550000 && displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-grok-work', model: 'grok-4.7' })?.threshold === 650000, 'enabled external routes advertise their provider-specific percentages, including generated Grok account routes')
 
 await click(agentSwitch('grok-build'), 'Grok default-override switch')
 check(agentRow('grok-build')?.getAttribute('data-override-mode') === 'vendor-default' && agentCustomSwitch('grok-build') === undefined && input('Grok Build trigger ratio') === null, 'turning the master switch off hides saved custom controls')
 await click(save())
 saved = state.own.compaction
 check(JSON.stringify(saved.agentProviderOverrideEnabled) === '["google-ai-plan"]' && saved.agentProviderOverrides.length === 2, 'turning Grok off persists only Antigravity in the enabled list while retaining the saved Grok percentage for later opt-in', JSON.stringify(saved))
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-grok', model: 'grok-4.7' }) === null && displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' })?.threshold === 550000, 'Grok default-off suppresses its DSH threshold while enabled Antigravity keeps 55 percent')
 
 state.reject = 'settings/conflict'
 await setInput(container.querySelector('input[type="range"]'), '43')
@@ -236,12 +224,9 @@ saved = state.own.compaction
 check(saved.thresholdPercent === 80 && saved.providerOverrides.length === 0 && saved.agentProviderOverrideEnabled.length === 0 && saved.agentProviderOverrides.length === 0, 'restore defaults clears all provider percentages and switches and returns global to 80', JSON.stringify(saved))
 check(container.querySelector('input[type="range"]')?.value === '80' && providerSwitch('chatgpt')?.getAttribute('aria-checked') === 'false' && agentSwitch('grok-build')?.getAttribute('aria-checked') === 'false', 'restored editor shows 80 with every provider override disabled')
 check(button('Restore defaults')?.disabled === true, 'restore defaults is disabled when already default')
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'chatgpt', model: 'gpt-6.2-astra' })?.threshold === 800000, 'restoring defaults returns ChatGPT to the global 80 percent')
-check(displayBridge().estimate({ contextWindow: 1_000_000, maxOutputTokens: 0, provider: 'acp-google-ai-plan', model: 'gemini-4-neon' }) === null, 'restoring defaults returns external routes to vendor-default suppression mode')
-
 await act(async () => { root.unmount() })
 for (const dispose of disposers.reverse()) dispose()
-check(displayBridge() === undefined && legacyDisplayBridge() === undefined, 'unmounting provider-hub removes both shared display hooks')
+check(globalThis[Symbol.for('dsh-context.compaction-policy')] === undefined && globalThis[Symbol.for('dsh-provider-hub.compaction.display')] === undefined, 'unmounting Provider Hub leaves both proprietary dsh-context hooks absent')
 console.log(checks.length - failures.length + '/' + checks.length + ' checks passed')
 if (failures.length > 0) { console.log('FAILED: ' + failures.join(' | ')); process.exit(1) }
 console.log('COMPACTION DOM OK')
