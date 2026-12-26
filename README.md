@@ -29,14 +29,14 @@ Unified **Model Provider** and **Agent Provider** hub for [DeepSeek Harness](htt
 DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`），既看不到各账号实时余量与今日消耗，也无法直接纳管那些**不开放标准 API、上游禁止反代**的官方订阅制 Agent CLI。本插件把 **模型提供商** 与 **Agent 提供商** 统一到同一管理面板与本机账本中：
 
 - **核心一 · 全账号用量与配额可视化**：在 DSH 内置会话面板（悬停展开完整卡片）与设置页中，统一查看模型提供商与 Agent 提供商的配额进度条、余额、重置倒计时与今日 Token / 请求统计；支持同提供商多账号一键切换、额度耗尽自动换号，以及按提供商百分比统一配置自动压缩阈值
-- **核心二 · 免反代接入官方 Agent**：将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` 声明为必需 npm 依赖，由 Provider Hub 的 `plugin/cordis.patch.yml` 自动挂载其插件行，直接以官方 CLI 原生 ACP 协议接入 DSH 主会话——**不搭反代网关、不提取明文令牌**。当前支持 **Antigravity（`agy` / Google AI Plan）** 与 **Grok Build**，支持同会话具名切换模型、会话交接（`handoffHistoryTool: true`）、审批超时后直接恢复 Goal、多账号隔离目录与 DSH MCP 工具桥接
+- **核心二 · 免反代接入官方 Agent**：将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 声明为必需 npm 依赖，由 Provider Hub 的 `plugin/cordis.patch.yml` 自动挂载其插件行，直接以官方 CLI 原生 ACP 协议接入 DSH 主会话——**不搭反代网关、不提取明文令牌**。当前支持 **Antigravity（`agy` / Google AI Plan）** 与 **Grok Build**，支持同会话具名切换模型、会话交接（`handoffHistoryTool: true`）、审批超时后直接恢复 Goal、多账号隔离目录与 DSH MCP 工具桥接
 
 ## 能力
 
 | 能力 | 说明 |
 |---|---|
 | 统一用量与余额展示 | 注册到 DSH 内置会话面板的「环境」下方（`conversation.session.panel.section`，`order: 50`），与「设置 → 用量与余额」共用快照；面板可见时每 15s 轮询，悬停账号行在左侧展开完整详情卡片。覆盖模型提供商（ChatGPT 订阅窗口、opencode-zen、DeepSeek、OpenRouter、xAI 等）与 Agent 提供商（如 `agy usage --json` 与 Grok 提示归账） |
-| 免反代 Agent 提供商接入 | 将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` 声明为必需 npm 依赖，由 Provider Hub 的 bundle patch 自动挂载，不搭建反代网关、不读取官方明文令牌，通过官方 CLI 原生 ACP 协议接入 DSH 主会话。当前支持：**Antigravity（`agy`）**（`agy-acp-proxy.js`，多隔离目录账号、同会话切换 `gemini-4-neon ↔ gemini-4-carbon`、每连接精确放行 `mcp(dshteam_<nonce>/*)`）与 **Grok Build**（`grok-acp-proxy.js`，多 `GROK_HOME` 账号、同会话切换 `grok-4.7-build-fast ↔ grok-4.7`、`GROK_SUBAGENTS=0` 接入 DSH 成员树、会话交接与审批超时直连恢复 Goal）；同时保留一次性子代理工具后备 |
+| 免反代 Agent 提供商接入 | 将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 声明为必需 npm 依赖，由 Provider Hub 的 bundle patch 自动挂载，不搭建反代网关、不读取官方明文令牌，通过官方 CLI 原生 ACP 协议接入 DSH 主会话。当前支持：**Antigravity（`agy`）**（`agy-acp-proxy.js`，多隔离目录账号、同会话切换 `gemini-4-neon ↔ gemini-4-carbon`、每连接精确放行 `mcp(dshteam_<nonce>/*)`）与 **Grok Build**（`grok-acp-proxy.js`，多 `GROK_HOME` 账号、同会话切换 `grok-4.7-build-fast ↔ grok-4.7`、`GROK_SUBAGENTS=0` 接入 DSH 成员树、会话交接与审批超时直连恢复 Goal）；同时保留一次性子代理工具后备 |
 | 模型提供商接入 | 支持 pi-ai 内置目录提供商（API Key）、自定义兼容端点（`openai-completions` / `anthropic-messages` / `openai-responses`）、ChatGPT 订阅设备码 OAuth，以及一键导入已有 `llm-pi-ai` 路由 |
 | 多账号与一键切换 | 同一模型提供商保存任意多个凭据引用（`<ROUTE>_API_KEY_0`、`_1`…），切换仅改写 `llm-pi-ai.providers.<route>.apiKeyEnv`，下一次请求即时生效，无需重启；Agent 提供商通过独立隔离目录切换活动账号 |
 | 自动换号 | 模型请求在产出内容前失败于 `QUOTA` / `AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` 时自动切换至下一个账号，单请求最多 2 跳，可按错误码配置或关闭 |

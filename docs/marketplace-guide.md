@@ -37,14 +37,14 @@
 2026-12-26 核对到的状态：
 
 - `npm view @sirnple/dsh-provider-hub version dist-tags --json`：npm 上最新版本为 `0.3.6`，`0.4.0` 尚未发布。本仓库 `plugin/package.json` 已准备为 `0.4.0`。
-- `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` 是 Provider Hub 的必需 npm 依赖，但该 fork 版本尚未发布；当前本机通过指向 `dsh-acp-adapter` 仓库的本地 junction 验证挂载。发布 Provider Hub 前必须先发布并核对适配器，否则安装时无法解析依赖。
+- `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 是 Provider Hub 的必需 npm 依赖，但该 fork 版本尚未发布；当前本机通过指向 `dsh-acp-adapter` 仓库的本地 junction 验证挂载。发布 Provider Hub 前必须先发布并核对适配器，否则安装时无法解析依赖。
 - `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json` 的条目摘要与版本来自目录索引和已发布 npm 元数据。在 `0.4.0` 发布并被目录收录之前，市场详情保持上一版是预期行为。
 
 所以在 npm 发布和目录构建完成前，市场详情保持旧状是预期行为；GitHub 已推送和已建 Release 都不会自动替代 npm 版本的 README。
 
 ## 下一次明确发布时怎么做
 
-1. **先发布适配器 fork。** 在本机发布 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` 并核对 `npm view` 可解析；发布前完成适配器仓库自己的构建、类型检查和测试。若使用独立 dist-tag，不要覆盖其他发布通道。
+1. **先发布适配器 fork。** 在本机发布 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 并核对 `npm view` 可解析；发布前完成适配器仓库自己的构建、类型检查和测试。若使用独立 dist-tag，不要覆盖其他发布通道。
 2. **合入文档与素材并发布 Provider Hub `0.4.0`。** 本批包含 README、GIF、市场截图、locale 与 `package.json files`。确认 `version` 为 `0.4.0`、依赖版本已能从 npm 获取；GitHub 标签、Release 附件与 npm 版本保持一致。
 3. **验证打包文件清单。**
 

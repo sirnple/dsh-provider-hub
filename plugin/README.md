@@ -37,7 +37,7 @@
 
 越来越多订阅制产品不再开放通用 API Key，并且上游会封禁第三方反代或非官方 OAuth 客户端。如果只为了把它们接进 DSH 而自行搭反代、抓包转发，既不稳定也容易触发封号风险。
 
-本插件通过 **Agent 提供商** 架构解决这个问题：将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` 声明为必需 npm 依赖并由 bundle patch 自动挂载，安装 Provider Hub 时由 npm 同时装入该包，让官方 CLI 以自身原本的登录态和原生 ACP 协议直接运行，把能力映射到 DSH 主会话。下面以 **Antigravity（`agy`）** 与 **Grok Build** 为例说明效果：
+本插件通过 **Agent 提供商** 架构解决这个问题：将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 声明为必需 npm 依赖并由 bundle patch 自动挂载，安装 Provider Hub 时由 npm 同时装入该包，让官方 CLI 以自身原本的登录态和原生 ACP 协议直接运行，把能力映射到 DSH 主会话。下面以 **Antigravity（`agy`）** 与 **Grok Build** 为例说明效果：
 
 ![动图：免反代接入官方 Agent 提供商示例，在 DSH 主会话中通过模型菜单使用 Antigravity (agy) 与 Grok Build，支持同会话切换模型、会话交接与统一用量记账](assets/guide/main-agent.gif)
 
@@ -99,7 +99,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 完成安装或更新后，请**完整退出并重新打开 DSH**。Host 侧与随包挂载的 ACP 适配器只在应用启动时加载，仅刷新界面不足以启用新版本后台代码。
 
-> 提示：本包已将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.5` 声明为必需 npm 依赖，并在 `cordis.patch.yml` 自动挂载其插件行。npm 发布该依赖版本后，安装 Provider Hub 时会由 npm 自动装入适配器；如果旧 profile 中曾手动安装过独立的 `@zaimokuza/dsh-acp-adapter` 或 `@sirnple/dsh-acp-adapter` bundle，建议在插件管理中停用旧条目，避免重复。
+> 提示：本包已将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.6` 声明为必需 npm 依赖，并在 `cordis.patch.yml` 自动挂载其插件行。npm 发布该依赖版本后，安装 Provider Hub 时会由 npm 自动装入适配器；如果旧 profile 中曾手动安装过独立的 `@zaimokuza/dsh-acp-adapter` 或 `@sirnple/dsh-acp-adapter` bundle，建议在插件管理中停用旧条目，避免重复。
 
 安装后可在 DSH 中使用两个设置页与一个会话侧栏分栏：
 
