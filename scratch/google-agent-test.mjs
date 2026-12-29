@@ -1,49 +1,434 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, rmSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { GoogleAiPlanProvider, registerGoogleAgent, resolveAgy } from '../plugin/google-agent.js'
 
 const command = resolveAgy('')
 assert.ok(existsSync(command), 'official agy executable discovered')
-const providers = new Map()
-const routes = new Map()
-const ctx = {
-  subagents: { registerProvider(p) { providers.set(p.name, p) } },
-  inject(_deps, callback) { callback({ connection: { fetch: { register(route) { routes.set(route.path, route); return () => {} } } }, effect(fn) { fn() } }) },
+
+const realStatePath = join(homedir(), '.dsh', 'provider-google-accounts.json')
+const realStateBefore = existsSync(realStatePath) ? readFileSync(realStatePath) : null
+const temp = mkdtempSync(join(tmpdir(), 'dsh-google-agent-test-'))
+const previousDshHome = process.env.DSH_HOME
+process.env.DSH_HOME = join(temp, 'dsh')
+
+try {
+  const providers = new Map()
+  const routes = new Map()
+  const ctx = {
+    subagents: { registerProvider(p) { providers.set(p.name, p) } },
+    inject(_deps, callback) { callback({ connection: { fetch: { register(route) { routes.set(route.path, route); return () => {} } } }, effect(fn) { fn() } }) },
+  }
+  registerGoogleAgent(ctx, { enabled: true, command, model: '' })
+  assert.ok(providers.has('google-ai-plan'))
+  const provider = providers.get('google-ai-plan')
+  assert.ok(provider instanceof GoogleAiPlanProvider)
+  assert.equal(provider.name, 'google-ai-plan')
+  assert.equal(provider.inheritsParentContext, false)
+
+  const run = await provider.start({ prompt: 'Reply exactly GOOGLE_PLAN_TEST_OK', parent: { session: { header: { cwd: process.cwd() } } } })
+  const result = await run.result
+  await run.dispose()
+  assert.equal(result.stopReason, 'completed')
+  assert.equal(result.output[0].text.trim(), 'GOOGLE_PLAN_TEST_OK')
+
+  const route = routes.get('/api/provider-google-accounts')
+  assert.ok(route)
+  const get = async () => (await route.fetch(new Request('http://local/api/provider-google-accounts', { method: 'GET' }))).json()
+  const post = async (body) => {
+    const res = await route.fetch(new Request('http://local/api/provider-google-accounts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }))
+    return { status: res.status, body: await res.json() }
+  }
+
+  // A fresh temporary DSH_HOME starts empty; GET mirrors the real signed-in host `agy` account once.
+  const initial = await get()
+  assert.equal(initial.ok, true)
+  assert.equal(initial.registered, true)
+  assert.equal(initial.accounts.length, 1, JSON.stringify(initial))
+  const synced = initial.accounts[0]
+  assert.equal(synced.id, 'google-host')
+  assert.equal(synced.system, false)
+  assert.equal(synced.source, 'synced')
+  assert.equal(synced.ready, true)
+  assert.equal(synced.inUse, false, 'idle Google account reports inUse=false')
+  assert.equal(synced.inUseCount, 0, 'idle Google account reports inUseCount=0')
+  assert.equal(synced.active, true)
+  assert.match(synced.email, /@/, 'host email is exposed for the synced account')
+  assert.equal(synced.label, synced.email)
+  assert.equal(synced.rawLabel, synced.email)
+  assert.equal(synced.alias, '')
+  assert.equal(initial.active, 'google-host')
+  assert.equal(initial.hostSyncAvailable, false)
+  assert.equal(initial.hostEmail, synced.email)
+  const hostEmail = synced.email
+
+  // Legacy system ids and missing targets are ordinary 404s; rename enforces 1-80 trimmed characters.
+  assert.equal((await post({ action: 'remove', id: 'system' })).status, 404)
+  assert.equal((await post({ action: 'activate', id: 'missing' })).status, 404)
+  assert.equal((await post({ action: 'rename', id: 'missing', label: 'x' })).status, 404)
+  assert.equal((await post({ action: 'rename', id: 'google-host', label: '   ' })).status, 400)
+  assert.equal((await post({ action: 'rename', id: 'google-host', label: 'x'.repeat(81) })).status, 400)
+
+  const renamed = await post({ action: 'rename', id: 'google-host', label: '  Work Host  ' })
+  assert.equal(renamed.status, 200)
+  assert.equal(renamed.body.ok, true)
+  const renamedRow = renamed.body.accounts.find((account) => account.id === 'google-host')
+  assert.equal(renamedRow.alias, 'Work Host')
+  assert.equal(renamedRow.label, 'Work Host')
+  assert.equal(renamedRow.rawLabel, 'Work Host')
+  assert.equal(renamedRow.email, hostEmail)
+
+  const refreshed = await get()
+  const refreshedRow = refreshed.accounts.find((account) => account.id === 'google-host')
+  assert.equal(refreshedRow.alias, 'Work Host', 'alias survives a host resync refresh')
+  assert.equal(refreshedRow.label, 'Work Host')
+  assert.equal(refreshedRow.email, hostEmail)
+  const storeAfterRename = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-google-accounts.json'), 'utf8'))
+  assert.equal(storeAfterRename.accounts[0].alias, 'Work Host')
+
+  const tested = await post({ action: 'test', id: 'google-host' })
+  assert.equal(tested.status, 200)
+  assert.equal(tested.body.ok, true)
+  assert.equal(tested.body.id, 'google-host')
+  assert.equal(tested.body.email, hostEmail)
+  assert.equal(typeof tested.body.elapsedMs, 'number')
+  assert.ok(tested.body.elapsedMs >= 0)
+  assert.equal((await post({ action: 'test', id: 'missing' })).status, 404)
+
+  // Removing the synced row dismisses the host email without deleting the real agy login.
+  const removed = await post({ action: 'remove', id: 'google-host' })
+  assert.equal(removed.status, 200)
+  assert.equal(removed.body.ok, true)
+  assert.equal(removed.body.accounts.length, 0)
+  assert.equal(removed.body.active, '')
+  assert.equal(removed.body.hostSyncAvailable, true)
+  assert.equal(removed.body.hostEmail, hostEmail)
+  assert.equal((await post({ action: 'remove', id: 'google-host' })).status, 404)
+
+  const afterRemove = await get()
+  assert.equal(afterRemove.accounts.length, 0, 'GET does not immediately re-add a dismissed host account')
+  assert.equal(afterRemove.active, '')
+  assert.equal(afterRemove.hostSyncAvailable, true)
+  assert.equal(afterRemove.hostEmail, hostEmail)
+  const storeAfterRemove = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-google-accounts.json'), 'utf8'))
+  assert.deepEqual(storeAfterRemove.accounts, [])
+  assert.ok(storeAfterRemove.dismissedHostEmails.includes(hostEmail.toLowerCase()))
+
+  const resynced = await post({ action: 'sync-host' })
+  assert.equal(resynced.status, 200)
+  assert.equal(resynced.body.ok, true)
+  assert.equal(resynced.body.synced, true)
+  assert.equal(resynced.body.accounts.length, 1)
+  const restored = resynced.body.accounts[0]
+  assert.equal(restored.id, 'google-host')
+  assert.equal(restored.source, 'synced')
+  assert.equal(restored.ready, true)
+  assert.equal(restored.active, true)
+  assert.equal(restored.email, hostEmail)
+  assert.equal(resynced.body.active, 'google-host')
+  assert.equal(resynced.body.hostSyncAvailable, false)
+  const storeAfterSync = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-google-accounts.json'), 'utf8'))
+  assert.deepEqual(storeAfterSync.dismissedHostEmails, [])
+
+  const root = join(homedir(), '.dsh-provider-google-accounts')
+  const before = new Set(existsSync(root) ? readdirSync(root) : [])
+  const started = await post({ action: 'login-start' })
+  assert.equal(started.body.ok, true, `login-start should publish Google URL: ${JSON.stringify(started.body)}`)
+  assert.match(started.body.auth.url, /^https:\/\/accounts\.google\.com\//)
+  assert.equal(started.body.auth.phase, 'waiting')
+  const cancelled = await post({ action: 'login-cancel' })
+  assert.equal(cancelled.body.ok, true)
+  assert.equal(cancelled.body.auth.phase, 'idle')
+  const leftovers = existsSync(root) ? readdirSync(root).filter((name) => !before.has(name)) : []
+  assert.deepEqual(leftovers, [], 'cancelled login removes its temporary isolated directory')
+  if (before.size === 0) assert.equal(existsSync(root), false, 'cancelled login removes the now-empty .dsh-provider-google-accounts root')
+  else assert.equal(existsSync(root), true, 'cancelled login keeps the root when a sibling account directory exists')
+
+  // Isolated mock agy duplicate-account checks (login-status and login-submit).
+  const mockRoot = join(temp, 'google-duplicate-mock')
+  const mockHome = join(mockRoot, 'home')
+  const mockDsh = join(mockRoot, 'dsh')
+  mkdirSync(mockHome, { recursive: true })
+  mkdirSync(mockDsh, { recursive: true })
+  const mockScript = join(mockRoot, 'mock-agy.mjs')
+  writeFileSync(
+    mockScript,
+    [
+      "import { existsSync, mkdirSync, writeFileSync } from 'node:fs'",
+      "import { join } from 'node:path'",
+      "import readline from 'node:readline'",
+      'const args = process.argv.slice(2)',
+      "const appData = process.env.ANTIGRAVITY_APP_DATA_DIR || ''",
+      "const isolated = process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === '1'",
+      "if (args[0] === 'login' && args[1] === '--status') {",
+      "  if (isolated && appData && existsSync(join(appData, 'logged-in'))) { console.log('Signed in as existing@example.test'); process.exit(0) }",
+      "  console.log('Not signed in'); process.exit(1)",
+      '}',
+      "if (args[0] === 'login' && args[1] === '--no-browser') {",
+      "  console.log('Open https://accounts.google.com/o/oauth2/v2/auth?client_id=dup-fixture&scope=openid')",
+      "  const mode = process.env.MOCK_AGY_DUP_MODE || 'manual'",
+      "  const mark = () => { if (!isolated || !appData) process.exit(2); mkdirSync(appData, { recursive: true }); writeFileSync(join(appData, 'logged-in'), '1') }",
+      "  if (mode === 'auto-exit') { setTimeout(() => { mark(); process.exit(0) }, 40) } else {",
+      '    const rl = readline.createInterface({ input: process.stdin })',
+      "    rl.once('line', () => { if (mode === 'fail') process.exit(3); mark(); process.exit(0) })",
+      '  }',
+      '  process.stdin.on(\'end\', () => {})',
+      '} else if (args[0] !== \'login\') { process.exit(4) }',
+      '',
+    ].join('\n'),
+  )
+  const mockWrapper = join(mockRoot, process.platform === 'win32' ? 'mock-agy.exe' : 'mock-agy')
+  if (process.platform === 'win32') {
+    const csc = [
+      'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe',
+      'C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe',
+    ].find(existsSync)
+    assert.ok(csc, 'C# compiler is available to build the temporary mock agy wrapper')
+    execFileSync(csc, ['/nologo', '/target:exe', `/out:${mockWrapper}`, fileURLToPath(new URL('./fixtures/fake-agy.cs', import.meta.url))], { stdio: 'pipe' })
+  } else {
+    writeFileSync(mockWrapper, `#!/bin/sh\nexec "${process.execPath}" "${mockScript}" "$@"\n`, { mode: 0o755 })
+  }
+  const existingEmail = 'Existing@Example.Test'
+  const existingAlias = 'Existing Google'
+  const existingDir = join(mockHome, '.dsh-provider-google-accounts', 'existing-google')
+  mkdirSync(join(existingDir, '.app'), { recursive: true })
+  mkdirSync(join(existingDir, '.gemini'), { recursive: true })
+  writeFileSync(join(existingDir, '.app', 'logged-in'), '1')
+  writeFileSync(
+    join(mockDsh, 'provider-google-accounts.json'),
+    JSON.stringify({
+      version: 1,
+      accounts: [{
+        id: 'existing-google',
+        dir: existingDir,
+        source: 'isolated',
+        email: existingEmail,
+        alias: existingAlias,
+        label: existingEmail,
+        usageRef: 'GOOGLE_AI_PLAN_EXISTING_GOOGLE',
+      }],
+      active: 'existing-google',
+      dismissedHostEmails: [],
+      loadBalance: false,
+    }),
+  )
+  const savedMockEnv = new Map(['HOME', 'USERPROFILE', 'DSH_HOME', 'FAKE_AGY_NODE', 'FAKE_AGY_SCRIPT', 'MOCK_AGY_DUP_MODE', 'DSH_PROVIDER_HUB_NO_BROWSER'].map((key) => [key, process.env[key]]))
+  Object.assign(process.env, {
+    HOME: mockHome,
+    USERPROFILE: mockHome,
+    DSH_HOME: mockDsh,
+    FAKE_AGY_NODE: process.execPath,
+    FAKE_AGY_SCRIPT: mockScript,
+    DSH_PROVIDER_HUB_NO_BROWSER: '1',
+  })
+  delete process.env.MOCK_AGY_DUP_MODE
+  const mockRoutes = new Map()
+  const mockProviders = new Map()
+  registerGoogleAgent({
+    subagents: { registerProvider(p) { mockProviders.set(p.name, p) } },
+    inject(_deps, callback) { callback({ connection: { fetch: { register(route) { mockRoutes.set(route.path, route); return () => {} } } }, effect(fn) { fn() } }) },
+  }, { enabled: true, command: mockWrapper, model: '' })
+  const mockRoute = mockRoutes.get('/api/provider-google-accounts')
+  assert.ok(mockRoute)
+  const mockGet = async () => (await mockRoute.fetch(new Request('http://local/api/provider-google-accounts', { method: 'GET' }))).json()
+  const mockPost = async (body) => {
+    const res = await mockRoute.fetch(new Request('http://local/api/provider-google-accounts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }))
+    return { status: res.status, body: await res.json() }
+  }
+  const dupRoot = join(mockHome, '.dsh-provider-google-accounts')
+  const accountStorePath = join(mockDsh, 'provider-google-accounts.json')
+  const accountsInStore = () => JSON.parse(readFileSync(accountStorePath, 'utf8')).accounts
+  const duplicateText = `账号「${existingAlias}」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。`
+  try {
+    const listed = await mockGet()
+    assert.equal(listed.ok, true, JSON.stringify(listed))
+    assert.equal(listed.accounts.length, 1)
+    assert.equal(listed.accounts[0].id, 'existing-google')
+    assert.equal(listed.accounts[0].ready, true)
+    assert.equal(listed.accounts[0].email, 'existing@example.test')
+
+    // login-status completes an auto-exiting browser login and detects the duplicate email.
+    process.env.MOCK_AGY_DUP_MODE = 'auto-exit'
+    const beforeBrowser = new Set(readdirSync(dupRoot))
+    const browserStart = await mockPost({ action: 'login-start', mode: 'browser', alias: 'Duplicate Browser' })
+    assert.equal(browserStart.body.ok, true, JSON.stringify(browserStart.body))
+    assert.equal(browserStart.body.auth.phase, 'waiting')
+    assert.equal(browserStart.body.auth.mode, 'browser')
+    assert.match(browserStart.body.auth.url, /^https:\/\/accounts\.google\.com\//)
+    const browserNewDirs = readdirSync(dupRoot).filter((name) => !beforeBrowser.has(name))
+    assert.equal(browserNewDirs.length, 1, JSON.stringify(browserNewDirs))
+    assert.ok(existsSync(join(dupRoot, browserNewDirs[0])), 'login-start creates a temporary isolated dir')
+    let browserStatus
+    const browserDeadline = Date.now() + 4000
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      browserStatus = await mockPost({ action: 'login-status' })
+    } while (browserStatus.body.auth?.phase === 'waiting' && Date.now() < browserDeadline)
+    assert.equal(browserStatus.body.ok, false, JSON.stringify(browserStatus.body))
+    assert.equal(browserStatus.body.duplicate, true)
+    assert.equal(browserStatus.body.code, 'ACCOUNT_ALREADY_EXISTS')
+    assert.equal(browserStatus.body.auth.phase, 'duplicate')
+    assert.equal(browserStatus.body.auth.duplicate, true)
+    assert.equal(browserStatus.body.auth.mode, 'browser')
+    assert.equal(browserStatus.body.error, duplicateText)
+    assert.equal(browserStatus.body.auth.message, duplicateText)
+    assert.deepEqual(browserStatus.body.existingAccount, { id: 'existing-google', label: existingAlias, email: 'existing@example.test' })
+    assert.equal(browserStatus.body.accounts.length, 1, 'login-status duplicate does not add a second account')
+    assert.equal(browserStatus.body.accounts[0].email, 'existing@example.test')
+    assert.equal(accountsInStore().length, 1)
+    assert.deepEqual(readdirSync(dupRoot).filter((name) => !beforeBrowser.has(name)), [], 'login-status duplicate removes its temporary dir')
+    assert.equal(existsSync(join(dupRoot, browserNewDirs[0])), false)
+    assert.equal(existsSync(dupRoot), true, 'login-status duplicate keeps the root while sibling existing-google exists')
+    assert.deepEqual(readdirSync(dupRoot), ['existing-google'], 'login-status duplicate leaves only the sibling account directory')
+
+    // login-submit: manual authorization code exits 0, then duplicate email is rejected with cleanup.
+    process.env.MOCK_AGY_DUP_MODE = 'manual'
+    const beforeManual = new Set(readdirSync(dupRoot))
+    const manualStart = await mockPost({ action: 'login-start', mode: 'manual', alias: 'Duplicate Manual' })
+    assert.equal(manualStart.body.ok, true, JSON.stringify(manualStart.body))
+    assert.equal(manualStart.body.auth.phase, 'waiting')
+    assert.equal(manualStart.body.auth.mode, 'manual')
+    assert.match(manualStart.body.auth.url, /^https:\/\/accounts\.google\.com\//)
+    const manualNewDirs = readdirSync(dupRoot).filter((name) => !beforeManual.has(name))
+    assert.equal(manualNewDirs.length, 1, JSON.stringify(manualNewDirs))
+    const manualDir = join(dupRoot, manualNewDirs[0])
+    assert.ok(existsSync(manualDir), 'manual login-start creates a temporary isolated dir')
+    const submitted = await mockPost({ action: 'login-submit', code: 'fixture-auth-code', alias: 'Duplicate Manual' })
+    assert.equal(submitted.body.ok, false, JSON.stringify(submitted.body))
+    assert.equal(submitted.body.duplicate, true)
+    assert.equal(submitted.body.code, 'ACCOUNT_ALREADY_EXISTS')
+    assert.equal(submitted.body.auth.phase, 'duplicate')
+    assert.equal(submitted.body.auth.duplicate, true)
+    assert.equal(submitted.body.auth.mode, 'manual')
+    assert.equal(submitted.body.error, duplicateText)
+    assert.equal(submitted.body.auth.message, duplicateText)
+    assert.deepEqual(submitted.body.existingAccount, { id: 'existing-google', label: existingAlias, email: 'existing@example.test' })
+    assert.equal(submitted.body.accounts.length, 1, 'login-submit duplicate does not add a second account')
+    assert.equal(accountsInStore().length, 1)
+    assert.deepEqual(readdirSync(dupRoot).filter((name) => !beforeManual.has(name)), [], 'login-submit duplicate removes its temporary dir')
+    assert.equal(existsSync(manualDir), false)
+    assert.equal(existsSync(dupRoot), true, 'login-submit duplicate keeps the root while sibling existing-google exists')
+    assert.deepEqual(readdirSync(dupRoot), ['existing-google'], 'login-submit duplicate leaves only the sibling account directory')
+
+    // Failed login with a sibling account directory retains the parent root.
+    process.env.MOCK_AGY_DUP_MODE = 'fail'
+    const failedSiblingStart = await mockPost({ action: 'login-start', mode: 'manual', alias: 'Fail Sibling' })
+    assert.equal(failedSiblingStart.body.ok, true, JSON.stringify(failedSiblingStart.body))
+    assert.equal(failedSiblingStart.body.auth.phase, 'waiting')
+    const failedSibling = await mockPost({ action: 'login-submit', code: 'bad-code', alias: 'Fail Sibling' })
+    assert.equal(failedSibling.body.ok, false)
+    assert.equal(failedSibling.body.auth.phase, 'failed')
+    assert.match(failedSibling.body.error, /退出码 3/)
+    assert.equal(existsSync(dupRoot), true, 'failed login keeps the root while sibling existing-google exists')
+    assert.deepEqual(readdirSync(dupRoot), ['existing-google'], 'failed login removes only its temporary dir when a sibling exists')
+
+    // Cancelled login with a sibling account directory retains the parent root.
+    process.env.MOCK_AGY_DUP_MODE = 'manual'
+    const cancelSiblingStart = await mockPost({ action: 'login-start', mode: 'manual', alias: 'Cancel Sibling' })
+    assert.equal(cancelSiblingStart.body.ok, true, JSON.stringify(cancelSiblingStart.body))
+    assert.equal(cancelSiblingStart.body.auth.phase, 'waiting')
+    const cancelSibling = await mockPost({ action: 'login-cancel' })
+    assert.equal(cancelSibling.body.ok, true)
+    assert.equal(cancelSibling.body.auth.phase, 'idle')
+    assert.equal(existsSync(dupRoot), true, 'cancelled login keeps the root while sibling existing-google exists')
+    assert.deepEqual(readdirSync(dupRoot), ['existing-google'], 'cancelled login removes only its temporary dir when a sibling exists')
+
+    const switchMockHome = (name, store) => {
+      const home = join(mockRoot, name)
+      const dsh = join(mockRoot, `${name}-dsh`)
+      mkdirSync(home, { recursive: true })
+      mkdirSync(dsh, { recursive: true })
+      if (store !== undefined) writeFileSync(join(dsh, 'provider-google-accounts.json'), JSON.stringify(store))
+      process.env.HOME = home
+      process.env.USERPROFILE = home
+      process.env.DSH_HOME = dsh
+      return { home, dsh, root: join(home, '.dsh-provider-google-accounts') }
+    }
+
+    // Duplicate cleanup with no sibling account directory removes the now-empty parent root.
+    process.env.MOCK_AGY_DUP_MODE = 'auto-exit'
+    const emptyDup = switchMockHome('empty-dup-home', {
+      version: 1,
+      accounts: [{
+        id: 'existing-synced',
+        dir: '',
+        source: 'synced',
+        email: existingEmail,
+        alias: existingAlias,
+        label: existingEmail,
+        usageRef: 'GOOGLE_AI_PLAN_SYSTEM',
+      }],
+      active: 'existing-synced',
+      dismissedHostEmails: [],
+      loadBalance: false,
+    })
+    assert.equal(existsSync(emptyDup.root), false, 'empty duplicate home starts without .dsh-provider-google-accounts')
+    const emptyDupStart = await mockPost({ action: 'login-start', mode: 'browser', alias: 'Duplicate Empty Root' })
+    assert.equal(emptyDupStart.body.ok, true, JSON.stringify(emptyDupStart.body))
+    assert.equal(emptyDupStart.body.auth.phase, 'waiting')
+    assert.equal(existsSync(emptyDup.root), true, 'login-start creates the .dsh-provider-google-accounts root')
+    assert.equal(readdirSync(emptyDup.root).length, 1)
+    let emptyDupStatus
+    const emptyDupDeadline = Date.now() + 4000
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      emptyDupStatus = await mockPost({ action: 'login-status' })
+    } while (emptyDupStatus.body.auth?.phase === 'waiting' && Date.now() < emptyDupDeadline)
+    assert.equal(emptyDupStatus.body.ok, false, JSON.stringify(emptyDupStatus.body))
+    assert.equal(emptyDupStatus.body.duplicate, true)
+    assert.equal(emptyDupStatus.body.auth.phase, 'duplicate')
+    assert.equal(existsSync(emptyDup.root), false, 'duplicate cleanup removes the now-empty .dsh-provider-google-accounts root')
+
+    // Failed login with no sibling account directory removes the now-empty parent root.
+    const emptyFail = switchMockHome('empty-fail-home', undefined)
+    process.env.MOCK_AGY_DUP_MODE = 'fail'
+    const emptyFailStart = await mockPost({ action: 'login-start', mode: 'manual', alias: 'Fail Empty Root' })
+    assert.equal(emptyFailStart.body.ok, true, JSON.stringify(emptyFailStart.body))
+    assert.equal(emptyFailStart.body.auth.phase, 'waiting')
+    assert.equal(existsSync(emptyFail.root), true, 'failed login starts with a temporary root')
+    const emptyFailSubmit = await mockPost({ action: 'login-submit', code: 'bad-code', alias: 'Fail Empty Root' })
+    assert.equal(emptyFailSubmit.body.ok, false)
+    assert.equal(emptyFailSubmit.body.auth.phase, 'failed')
+    assert.match(emptyFailSubmit.body.error, /退出码 3/)
+    assert.equal(existsSync(emptyFail.root), false, 'failed login cleanup removes the now-empty .dsh-provider-google-accounts root')
+
+    // Cancel with no sibling account directory removes the now-empty parent root.
+    const emptyCancel = switchMockHome('empty-cancel-home', undefined)
+    process.env.MOCK_AGY_DUP_MODE = 'manual'
+    const emptyCancelStart = await mockPost({ action: 'login-start', mode: 'manual', alias: 'Cancel Empty Root' })
+    assert.equal(emptyCancelStart.body.ok, true, JSON.stringify(emptyCancelStart.body))
+    assert.equal(emptyCancelStart.body.auth.phase, 'waiting')
+    assert.equal(existsSync(emptyCancel.root), true, 'cancel starts with a temporary root')
+    const emptyCancelResult = await mockPost({ action: 'login-cancel' })
+    assert.equal(emptyCancelResult.body.ok, true)
+    assert.equal(emptyCancelResult.body.auth.phase, 'idle')
+    assert.equal(existsSync(emptyCancel.root), false, 'cancel cleanup removes the now-empty .dsh-provider-google-accounts root')
+  } finally {
+    try { await mockPost({ action: 'login-cancel' }) } catch {}
+    for (const [key, value] of savedMockEnv) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+
+  const realStateAfter = existsSync(realStatePath) ? readFileSync(realStatePath) : null
+  if (realStateBefore === null) assert.equal(realStateAfter, null, 'test must not create the real DSH state file')
+  else assert.deepEqual(realStateAfter, realStateBefore, 'test must not modify the real DSH state file')
+
+  console.log('google-agent: real agy call, host auto-sync, rename/test/remove/sync-host, login URL, cancel cleanup, mock agy duplicate login-status/login-submit, empty-root cleanup/sibling retention and isolated DSH state passed')
+} finally {
+  if (previousDshHome === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = previousDshHome
+  rmSync(temp, { recursive: true, force: true })
 }
-registerGoogleAgent(ctx, { enabled: true, command, model: '' })
-assert.ok(providers.has('google-ai-plan'))
-const provider = providers.get('google-ai-plan')
-assert.equal(provider.name, 'google-ai-plan')
-assert.equal(provider.inheritsParentContext, false)
-const run = await provider.start({ prompt: 'Reply exactly GOOGLE_PLAN_TEST_OK', parent: { session: { header: { cwd: process.cwd() } } } })
-const result = await run.result
-await run.dispose()
-assert.equal(result.stopReason, 'completed')
-assert.equal(result.output[0].text.trim(), 'GOOGLE_PLAN_TEST_OK')
-
-const route = routes.get('/api/provider-google-accounts')
-assert.ok(route)
-const get = async () => (await route.fetch(new Request('http://local/api/provider-google-accounts', { method: 'GET' }))).json()
-const post = async (body) => { const res = await route.fetch(new Request('http://local/api/provider-google-accounts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })); return { status: res.status, body: await res.json() } }
-const initial = await get()
-assert.equal(initial.ok, true)
-const system = initial.accounts.find(a => a.system)
-assert.equal(system.ready, true, 'official system login is detected')
-assert.equal(system.active, true)
-assert.equal((await post({ action: 'remove', id: 'system' })).status, 400)
-assert.equal((await post({ action: 'activate', id: 'missing' })).status, 404)
-
-const root = join(homedir(), '.dsh-provider-google-accounts')
-const before = new Set(existsSync(root) ? readdirSync(root) : [])
-const started = await post({ action: 'login-start' })
-assert.equal(started.body.ok, true, `login-start should publish Google URL: ${JSON.stringify(started.body)}`)
-assert.match(started.body.auth.url, /^https:\/\/accounts\.google\.com\//)
-assert.equal(started.body.auth.phase, 'waiting')
-const cancelled = await post({ action: 'login-cancel' })
-assert.equal(cancelled.body.ok, true)
-assert.equal(cancelled.body.auth.phase, 'idle')
-const leftovers = readdirSync(root).filter(name => !before.has(name))
-assert.deepEqual(leftovers, [], 'cancelled login removes its temporary isolated directory')
-console.log('google-agent: real agy call, system status, login URL, cancel, invalid mutations passed')

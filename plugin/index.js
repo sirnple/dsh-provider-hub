@@ -68,6 +68,9 @@ import {
   readGeminiTokens,
   startGeminiLogin,
 } from './gemini.js'
+import { openSystemBrowser } from './browser-open.js'
+import { checkAccountInUse, decrementInFlight, incrementInFlight } from './account-leases.js'
+import { selectBalancedAccount } from './account-balancer.js'
 import { loadStore as loadGrokUsageStore } from './agent-accounts.js'
 import {
   GOOGLE_AGENT_PROVIDER,
@@ -76,6 +79,11 @@ import {
   queryGoogleUsage,
   refreshGoogleSystemIdentity,
 } from './google-agent.js'
+import {
+  EXTERNAL_AGENT_IDS,
+  listExternalAgentUsageProviders,
+  projectExternalAgentsAcp,
+} from './external-agents.js'
 import { installUsageHooks } from './usage-hooks.js'
 import { dispatchAcpUsageEvent, drainUsageEvents } from './usage-spool.js'
 import { installHandoffTitles } from './handoff-title.js'
@@ -115,6 +123,7 @@ const DEFAULT_FAILOVER = Object.freeze({
 
 /** Where the page reads the ledger: authenticated exact Fetch routes on the `/api` bridge. */
 const USAGE_ROUTE = '/api/provider-accounts-usage'
+const IN_USE_ROUTE = '/api/provider-accounts-in-use'
 const BALANCE_ROUTE = '/api/provider-accounts-balance'
 const TEST_ROUTE = '/api/provider-accounts-test'
 const CHATGPT_ROUTE = '/api/provider-accounts-chatgpt'
@@ -157,6 +166,8 @@ export const Config = z.object({
      * are simply not probed.
      */
     balanceKind: z.string(),
+    /** Session-sticky round-robin across this provider's accounts when true. */
+    loadBalance: z.boolean().default(false),
     /** One provider's credentials; `ref` is a credential-store reference name. */
     accounts: z.array(z.object({
       id: z.string().required(),
@@ -266,7 +277,7 @@ function agentUsageProviders() {
     const activeRef = (accounts.find(account => account.active) ?? accounts[0])?.ref
     if (activeRef !== undefined) providers.push({
       id: GOOGLE_AGENT_PROVIDER,
-      name: 'Google AI Plan',
+      name: 'Antigravity',
       catalog: false,
       balanceKind: GOOGLE_AGENT_PROVIDER,
       activeRef,
@@ -294,6 +305,12 @@ function agentUsageProviders() {
         accounts,
         usageOnly: true,
       })
+    }
+  } catch {
+  }
+  try {
+    for (const provider of listExternalAgentUsageProviders()) {
+      providers.push(provider)
     }
   } catch {
   }
@@ -476,6 +493,77 @@ function activeOAuthRef(config, providerId, fallback) {
   const provider = configuredProviders(config).find((candidate) => candidate.id === providerId)
   const first = Array.isArray(provider?.accounts) ? provider.accounts.find((account) => typeof account?.ref === 'string' && account.ref.length > 0) : undefined
   return first?.ref ?? fallback
+}
+
+/**
+ * Pick the OAuth credential for one native provider request. With
+ * `loadBalance === true` and two or more accounts, `selectBalancedAccount()`
+ * spreads new sessions round-robin and binds each session to its first
+ * account; otherwise (and without a session id) the active/first account is
+ * kept exactly as before.
+ */
+function balancedOAuthRef(config, providerId, fallback, sessionId) {
+  const provider = configuredProviders(config).find((candidate) => candidate.id === providerId)
+  const accounts = Array.isArray(provider?.accounts)
+    ? provider.accounts.filter((account) => typeof account?.ref === 'string' && account.ref.length > 0)
+    : []
+  const first = activeAccount(provider)
+  const firstRef = typeof first?.ref === 'string' && first.ref.length > 0 ? first.ref : (accounts[0]?.ref ?? fallback)
+  if (accounts.length === 0) return fallback
+  const hasSession = (typeof sessionId === 'string' && sessionId.trim().length > 0) || typeof sessionId === 'number'
+  const loadBalance = liveValue(provider?.loadBalance, false) === true
+  if (!loadBalance || !hasSession || accounts.length < 2) return firstRef
+  try {
+    const selection = selectBalancedAccount({
+      providerId,
+      accounts,
+      activeId: first?.id ?? accounts[0]?.id,
+      loadBalance: true,
+      sessionId,
+      env: process.env,
+    })
+    const ref = selection?.account?.ref
+    return typeof ref === 'string' && ref.length > 0 ? ref : firstRef
+  } catch {
+    return firstRef
+  }
+}
+
+const duplicateMessage = (display) => `账号「${display}」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。`
+
+/**
+ * Find an already-configured OAuth account with the same non-sensitive
+ * identity (userId or normalized email). Never reads or logs token secrets.
+ */
+async function findDuplicateOAuthAccount(ctx, config, providerId, targetRef, identity, readTokensFn) {
+  // `gemini-oauth` is listed as a retired model provider (hidden from model
+  // routes), but its native OAuth accounts can still be configured; fall back
+  // to the raw provider rows so duplicate detection covers them too.
+  const rawProviders = liveValue(config?.providers, [])
+  const provider = configuredProviders(config).find((candidate) => candidate.id === providerId)
+    ?? (Array.isArray(rawProviders) ? rawProviders.find((candidate) => candidate?.id === providerId) : undefined)
+  const accounts = Array.isArray(provider?.accounts) ? provider.accounts : []
+  const targetUserId = typeof identity?.userId === 'string' ? identity.userId.trim() : ''
+  const targetEmail = typeof identity?.email === 'string' ? identity.email.trim().toLowerCase() : ''
+  if (!targetUserId && !targetEmail) return undefined
+  for (const account of accounts) {
+    const otherRef = typeof account?.ref === 'string' ? account.ref : ''
+    if (!otherRef || otherRef === targetRef) continue
+    let existing
+    try { existing = await readTokensFn(ctx, otherRef) } catch { continue }
+    if (!existing || typeof existing !== 'object') continue
+    const existingUserId = typeof existing.userId === 'string' ? existing.userId.trim() : ''
+    const existingEmail = typeof existing.email === 'string' ? existing.email.trim().toLowerCase() : ''
+    const sameUser = targetUserId.length > 0 && existingUserId.length > 0 && targetUserId === existingUserId
+    const sameEmail = targetEmail.length > 0 && existingEmail.length > 0 && targetEmail === existingEmail
+    if (!sameUser && !sameEmail) continue
+    return {
+      ref: otherRef,
+      label: account.label || existing.email || otherRef,
+      email: existing.email || '',
+    }
+  }
+  return undefined
 }
 
 /**
@@ -1129,9 +1217,14 @@ BALANCE_ADAPTERS.set(GOOGLE_AGENT_PROVIDER, async ({ account }) => queryGoogleUs
 BALANCE_ADAPTERS.set('grok-build', async () => {
   throw new Error("grok usage: this CLI route cannot read the plan limit; retained the last cached reading")
 })
+for (const agentId of EXTERNAL_AGENT_IDS) {
+  BALANCE_ADAPTERS.set(agentId, async () => {
+    throw new Error(`${agentId} usage: this CLI route cannot read the plan limit; local prompt/token accounting remains active`)
+  })
+}
 
 /** Agent adapters authenticate through their own official CLI, not a stored key. */
-const KEYLESS_BALANCE_KINDS = new Set([GOOGLE_AGENT_PROVIDER, 'grok-build'])
+const KEYLESS_BALANCE_KINDS = new Set([GOOGLE_AGENT_PROVIDER, 'grok-build', ...EXTERNAL_AGENT_IDS])
 
 /**
  * Balance adapters inferred from a route id when the provider entry predates the
@@ -1782,8 +1875,9 @@ function usageStream(provider, ref, next) {
     let tokenUsage
     let failure
     let completed = false
-    recordAttempt(provider.id, ref)
+    incrementInFlight(provider.id, ref)
     try {
+      recordAttempt(provider.id, ref)
       for await (const chunk of next()) {
         if (chunk !== null && typeof chunk === 'object') {
           if (chunk.type === 'usage' && chunk.usage !== undefined) tokenUsage = chunk.usage
@@ -1797,7 +1891,8 @@ function usageStream(provider, ref, next) {
     } finally {
       // The failure wrapper breaks at the terminal chunk, which closes this
       // iterator: only a finally block can still account the attempt.
-      recordOutcome(provider.id, ref, tokenUsage, failure, completed)
+      try { recordOutcome(provider.id, ref, tokenUsage, failure, completed) }
+      finally { decrementInFlight(provider.id, ref) }
     }
   })()
 }
@@ -1909,6 +2004,7 @@ export function apply(ctx, config) {
           if (await migrateLegacyCompactionPolicy(child)) return
           await retireModelProviderEntries(child, config)
           await projectGoogleAcp(child, undefined, config.compaction)
+          await projectExternalAgentsAcp(child)
         } catch (error) {
           if (!disposed && /HMR transactions cannot be nested/i.test(String(error?.message ?? error)) && attempts < 20) {
             attempts += 1
@@ -1982,7 +2078,7 @@ export function apply(ctx, config) {
   // also owned by this plugin, so no llm-pi-ai route is created for it.
   ctx.effect(() => {
     try {
-      return ctx.llm.registerAdapter([CHATGPT_PROVIDER], bindChatGptAdapter(createChatGptAdapter(), ctx, () => activeOAuthRef(config, CHATGPT_PROVIDER, CHATGPT_REF)))
+      return ctx.llm.registerAdapter([CHATGPT_PROVIDER], bindChatGptAdapter(createChatGptAdapter(), ctx, (sessionId) => balancedOAuthRef(config, CHATGPT_PROVIDER, CHATGPT_REF, sessionId)))
     } catch (error) {
       warn(ctx, 'chatgpt adapter registration failed', error)
       return () => {}
@@ -2041,12 +2137,37 @@ export function apply(ctx, config) {
       try { value = new URL(request.url).searchParams.get('ref') ?? undefined } catch { value = undefined }
       return oauthRef(value, pattern, fallback)
     }
-    route(CHATGPT_ROUTE + '/start', ['POST'], async () => ({ ok: true, device: await startChatGptDevice() }))
+    route(CHATGPT_ROUTE + '/start', ['POST'], async () => {
+      const device = await startChatGptDevice()
+      const browserOpened = openSystemBrowser(device?.verificationUriComplete ?? device?.verificationUri)
+      return { ok: true, device: { ...device, browserOpened } }
+    })
     route(CHATGPT_ROUTE + '/poll', ['POST'], async (request) => {
       const input = await body(request)
       const deviceCode = typeof input.deviceCode === 'string' ? input.deviceCode : ''
       if (deviceCode.length === 0) return { ok: false, error: 'missing deviceCode' }
-      return { ok: true, ...(await pollChatGptDevice(ctx, deviceCode, oauthRef(input.ref, chatgptRefPattern, CHATGPT_REF))) }
+      const ref = oauthRef(input.ref, chatgptRefPattern, CHATGPT_REF)
+      const result = await pollChatGptDevice(ctx, deviceCode, ref)
+      if (result?.status === 'authorized' || result?.status === 'ok') {
+        const identity = result.tokens && typeof result.tokens === 'object' ? result.tokens : result
+        const dup = await findDuplicateOAuthAccount(ctx, config, CHATGPT_PROVIDER, ref, identity, readChatGptTokens)
+        if (dup) {
+          await clearChatGptTokens(ctx, ref)
+          const email = typeof result.email === 'string' ? result.email : (typeof identity?.email === 'string' ? identity.email : '')
+          const message = duplicateMessage(email || dup.label)
+          return {
+            ok: true,
+            status: 'duplicate',
+            duplicate: true,
+            code: 'ACCOUNT_ALREADY_EXISTS',
+            email,
+            existingRef: dup.ref,
+            existingLabel: dup.label,
+            message,
+          }
+        }
+      }
+      return { ok: true, ...result }
     })
     route(CHATGPT_ROUTE + '/status', ['GET'], async (request) => {
       const ref = queryRef(request, chatgptRefPattern, CHATGPT_REF)
@@ -2075,12 +2196,33 @@ export function apply(ctx, config) {
       await clearChatGptTokens(ctx, oauthRef(input.ref, chatgptRefPattern, CHATGPT_REF))
       return { ok: true }
     })
-    route(GEMINI_ROUTE + '/start', ['POST'], async () => ({ ok: true, login: startGeminiLogin() }))
+    route(GEMINI_ROUTE + '/start', ['POST'], async () => {
+      const login = startGeminiLogin()
+      const browserOpened = openSystemBrowser(login?.authUrl)
+      return { ok: true, login: { ...login, browserOpened } }
+    })
     route(GEMINI_ROUTE + '/complete', ['POST'], async (request) => {
       const input = await body(request)
       const ref = oauthRef(input.ref, geminiRefPattern, GEMINI_REF)
       try {
-        const tokens = await completeGeminiLogin(ctx, input.flowId, input.code, ref)
+        let tokens = await completeGeminiLogin(ctx, input.flowId, input.code, ref)
+        if (!tokens.email || !tokens.userId) tokens = await enrichGeminiIdentity(ctx, tokens, ref)
+        const dup = await findDuplicateOAuthAccount(ctx, config, GEMINI_PROVIDER, ref, tokens, readGeminiTokens)
+        if (dup) {
+          await clearGeminiTokens(ctx, ref)
+          const email = typeof tokens.email === 'string' ? tokens.email : ''
+          const message = duplicateMessage(email || dup.label)
+          return {
+            ok: false,
+            duplicate: true,
+            code: 'ACCOUNT_ALREADY_EXISTS',
+            email,
+            existingRef: dup.ref,
+            existingLabel: dup.label,
+            error: message,
+            message,
+          }
+        }
         return { ok: true, tokens: { email: tokens.email, userId: tokens.userId, expiresAt: tokens.expiresAt } }
       } catch (error) {
         return { ok: false, error: String(error?.message ?? error).slice(0, 300) }
@@ -2139,6 +2281,29 @@ export function apply(ctx, config) {
           await Promise.race([repair, new Promise((resolve) => setTimeout(resolve, 4_000))])
         }
         return jsonResponse(await usageSnapshotLive(ctx, config))
+      },
+    }))
+    child.effect(() => child.connection.fetch.register({
+      path: IN_USE_ROUTE,
+      methods: ['GET'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        let provider = ''
+        let ref = ''
+        try {
+          const url = new URL(request.url)
+          provider = url.searchParams.get('provider') ?? ''
+          ref = url.searchParams.get('ref') ?? ''
+        } catch {}
+        const check = checkAccountInUse({ providerId: provider, accountId: ref })
+        return jsonResponse({
+          ok: true,
+          provider,
+          ref,
+          inUse: check.inUse,
+          count: check.count,
+          message: check.message,
+        })
       },
     }))
     child.effect(() => child.connection.fetch.register({
@@ -2210,7 +2375,9 @@ export function apply(ctx, config) {
       if (typeof providerId !== 'string' || providerId.length === 0) return next()
       const provider = configuredProviders(config).find((candidate) => candidate.id === providerId)
       if (provider === undefined) return next()
-      const ref = currentRef(ctx, provider)
+      const ref = providerId === CHATGPT_PROVIDER
+        ? balancedOAuthRef(config, CHATGPT_PROVIDER, CHATGPT_REF, options?.sessionId)
+        : currentRef(ctx, provider)
       if (typeof ref !== 'string' || ref.length === 0) return next()
       return usageStream(provider, ref, next)
     } catch (error) {

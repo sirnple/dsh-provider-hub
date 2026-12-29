@@ -4,6 +4,8 @@ import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { applyGrokLoadBalance } from './account-balancer.js'
+import { acquireAccountLease } from './account-leases.js'
 import { loadStore } from './agent-accounts.js'
 import { childCompactionEnv, GROK_COMPACTION_ENV } from './external-compaction.js'
 import {
@@ -106,6 +108,29 @@ function comparableHome(value) {
   return process.platform === 'win32' ? home.toLowerCase() : home
 }
 
+const GROK_AGENT_PROVIDER = 'grok-build'
+
+function resolveGrokAccountId(selection, env = process.env) {
+  if (selection?.balanced === true && typeof selection.accountId === 'string' && selection.accountId.length > 0) {
+    return selection.accountId
+  }
+  try {
+    const accounts = loadStore()?.accounts
+    if (!Array.isArray(accounts)) return ''
+    const grokHome = typeof env?.GROK_HOME === 'string' ? env.GROK_HOME.trim() : ''
+    if (grokHome.length > 0) {
+      const wanted = comparableHome(grokHome)
+      const byHome = accounts.find(account => typeof account?.home === 'string' && account.home.length > 0
+        && comparableHome(account.home) === wanted)
+      if (byHome !== undefined) return byHome.id
+    }
+    const active = accounts.find(account => account?.active === true) ?? accounts[0]
+    return typeof active?.id === 'string' ? active.id : ''
+  } catch {
+    return ''
+  }
+}
+
 /** Resolve the ledger ref from GROK_HOME without adding profile environment keys. */
 export function grokUsageRef(env = process.env, store) {
   if (typeof env?.GROK_HOME !== 'string' || env.GROK_HOME.length === 0) return GROK_USAGE_REF
@@ -126,17 +151,50 @@ export function grokUsageRef(env = process.env, store) {
 export function startGrokAcpProxy(argv, io = process) {
   const [command, ...args] = argv
   if (typeof command !== 'string' || command.length === 0) throw new Error('grok-acp-proxy: missing official CLI executable')
+  // One proxy process is one new agent session. With loadBalance on and two or
+  // more ready accounts the selected account's GROK_HOME and ledger ref replace
+  // the active account's ones; otherwise the legacy env and usage ref are kept.
+  const selection = applyGrokLoadBalance({ args, env: process.env })
   const usageTracker = createAcpUsageTracker({
     providerId: GROK_ACP_PROVIDER,
-    ref: grokUsageRef(process.env),
+    ref: selection.balanced ? selection.usageRef : grokUsageRef(process.env),
     write: event => writeUsageEvent(event, usageSpoolDir(process.env)),
   })
-  const childEnv = childCompactionEnv(process.env, GROK_COMPACTION_ENV)
-  const child = spawn(command, args, { cwd: process.cwd(), env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  const childEnv = childCompactionEnv(selection.env, GROK_COMPACTION_ENV)
+  const accountId = resolveGrokAccountId(selection, process.env)
+  const lease = acquireAccountLease({ providerId: GROK_AGENT_PROVIDER, accountId })
+  const releaseLease = () => lease.release()
+  let child
+  try {
+    child = spawn(command, args, { cwd: process.cwd(), env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  } catch (error) {
+    releaseLease()
+    throw error
+  }
+  const onSigint = () => {
+    releaseLease()
+    try { child.kill('SIGINT') } catch {}
+    process.exit(130)
+  }
+  const onSigterm = () => {
+    releaseLease()
+    try { child.kill('SIGTERM') } catch {}
+    process.exit(143)
+  }
+  const detachLeaseHooks = () => {
+    process.removeListener('exit', releaseLease)
+    process.removeListener('SIGINT', onSigint)
+    process.removeListener('SIGTERM', onSigterm)
+  }
+  process.on('exit', releaseLease)
+  process.on('SIGINT', onSigint)
+  process.on('SIGTERM', onSigterm)
   child.stderr.pipe(io.stderr)
   // A failed launch can close stdin while a forwarded frame is still written.
   child.stdin.on('error', () => {})
   child.on('error', (error) => {
+    releaseLease()
+    detachLeaseHooks()
     usageTracker.childExited(`grok ACP launch failed: ${error.message}`)
     io.stderr.write(`grok-acp-proxy: official CLI launch failed: ${error.message}\n`)
     process.exitCode = 1
@@ -167,6 +225,8 @@ export function startGrokAcpProxy(argv, io = process) {
     if (!io.stdout.destroyed) io.stdout.write(`${line}\n`)
   })
   child.on('exit', (code, signal) => {
+    releaseLease()
+    detachLeaseHooks()
     if (signal !== null && code === null) {
       // Preserve a graceful piped-EOF shutdown; the owner terminates the tree
       // on cancellation and does not need the wrapper to invent another exit.
@@ -177,6 +237,8 @@ export function startGrokAcpProxy(argv, io = process) {
   })
   // 'close' follows stdout drain, so recorded responses precede pending failures.
   child.on('close', (code, signal) => {
+    releaseLease()
+    detachLeaseHooks()
     usageTracker.childExited(`grok ACP process exited (${code ?? signal}) before the prompt response`)
   })
   return child

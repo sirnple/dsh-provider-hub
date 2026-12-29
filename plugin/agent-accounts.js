@@ -3,10 +3,11 @@
  * official CLI GROK_HOME/auth.json; this module stores only labels, paths,
  * active account and generated ACP route mapping.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkAccountInUse } from './account-leases.js'
 import { withExternalCompaction } from './external-compaction.js'
 
 export const ACCOUNT_ID = /^[a-z][a-z0-9-]{0,31}$/
@@ -16,7 +17,7 @@ export const GROK_DSH_ALLOW_RULE = 'MCPTool(dshteam_*__*)'
 const statePath = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'provider-agent-accounts.json')
 
 export function defaultStore() {
-  return { version: 1, accounts: [] }
+  return { version: 1, accounts: [], loadBalance: false }
 }
 
 /** Read only public display identity from official auth.json; never expose credential fields. */
@@ -29,10 +30,32 @@ export function readAuthIdentity(home) {
       const first = typeof value.first_name === 'string' ? value.first_name.trim() : ''
       const last = typeof value.last_name === 'string' ? value.last_name.trim() : ''
       const name = email || [first, last].filter(Boolean).join(' ')
-      if (name) return { name, email, fullName: [first, last].filter(Boolean).join(' ') }
+      const rawUserId = value.user_id ?? value.userId ?? value.sub
+      const userId = typeof rawUserId === 'string' ? rawUserId.trim() : (typeof rawUserId === 'number' ? String(rawUserId) : '')
+      if (name || userId) {
+        return {
+          name,
+          email,
+          fullName: [first, last].filter(Boolean).join(' '),
+          ...(userId ? { userId } : {}),
+        }
+      }
     }
   } catch {}
   return undefined
+}
+
+/** Non-sensitive public duplicate key for one Grok identity. */
+export function grokIdentityKey(identity) {
+  if (!identity || typeof identity !== 'object') return ''
+  const email = typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : ''
+  if (email) return `email:${email}`
+  const rawUserId = identity.userId
+  const userId = typeof rawUserId === 'string' ? rawUserId.trim().toLowerCase() : (typeof rawUserId === 'number' ? String(rawUserId).toLowerCase() : '')
+  if (userId) return `uid:${userId}`
+  const name = typeof identity.name === 'string' ? identity.name.trim().toLowerCase() : ''
+  if (name) return `name:${name}`
+  return ''
 }
 
 export function loadStore() {
@@ -51,6 +74,7 @@ export function loadStore() {
         const id = String(account.id ?? '').replace(/[^a-z0-9]+/gi, '_').toUpperCase()
         account.usageRef = index === 0 ? 'GROK_BUILD_OAUTH' : `GROK_BUILD_OAUTH_${id}`
       })
+      value.loadBalance = value.loadBalance === true
       return value
     }
   } catch {}
@@ -70,6 +94,7 @@ export function routeOf(id) { return `acp-${id}` }
 function profile(settings, route, account, name, compaction) {
   return {
     name,
+    catalogId: 'grok-build',
     runtime: 'grok',
     command: process.execPath,
     // Only server-qualified tools on the DSH bridge server prefix are allowed
@@ -92,13 +117,9 @@ export function buildUpstreamConfig(current, settings, store, compaction) {
     if (id !== 'grok' && !id.startsWith('grok-')) agents[id] = raw
   }
   if (active !== undefined) {
-    // One route per account: the active account owns the conventional route;
-    // inactive accounts keep their own stable route. Never project both.
-    agents.grok = profile(settings, 'acp-grok', active, `Grok Build · ${active.label}（当前）`, compaction)
-    for (const account of store.accounts) {
-      if (account.id === active.id) continue
-      agents[account.id] = profile(settings, routeOf(account.id), account, `Grok Build · ${account.label}`, compaction)
-    }
+    // Match Antigravity: project only the active account to the single
+    // provider route (`acp-grok`); switching accounts updates that profile.
+    agents.grok = profile(settings, 'acp-grok', active, `Grok Build · ${active.label}`, compaction)
   }
   return {
     ...base,
@@ -121,18 +142,27 @@ export async function applyAccountStore(ctx, settings, store, compaction) {
 
 export function listAccounts(store) {
   const active = store.accounts.find(a => a.active) ?? store.accounts[0]
-  return store.accounts.map(a => ({
-    id: a.id, label: a.label, home: a.home, active: a.active === true,
-    route: active !== undefined && a.id === active.id ? 'acp-grok' : routeOf(a.id),
-    authFilePresent: existsSync(join(a.home, 'auth.json')),
-    loginHint: `set GROK_HOME=${a.home} && grok login`,
-  }))
+  return store.accounts.map((a) => {
+    const usageCheck = checkAccountInUse({ providerId: 'grok-build', accountId: a.id })
+    return {
+      id: a.id, label: a.label, home: a.home, active: a.active === true,
+      route: active !== undefined && a.id === active.id ? 'acp-grok' : '',
+      authFilePresent: (statSync(join(a.home, 'auth.json'), { throwIfNoEntry: false })?.size ?? 0) > 0,
+      inUse: usageCheck.inUse,
+      inUseCount: usageCheck.count,
+      loginHint: `set GROK_HOME=${a.home} && grok login`,
+    }
+  })
 }
 
 /** Pure catalog mutation used by HTTP handler; returns a new store. */
 export function mutateAccounts(store, input) {
   const next = structuredClone(store)
   const action = input?.action
+  if (action === 'load-balance' || action === 'set-load-balance') {
+    next.loadBalance = input?.enabled === true
+    return next
+  }
   if (action === 'add') {
     const label = String(input.label ?? '').trim()
     let id = String(input.id ?? '').trim().toLowerCase()

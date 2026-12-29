@@ -71,11 +71,6 @@
       "env": "HUAWEI_MAAS_API_KEY",
       "baseURL": "https://api.modelarts-maas.com/openai/v1",
       "api": "openai-completions",
-      "models": [
-        "glm-5.3",
-        "deepseek-v4.1-flash-1017",
-        "DeepSeek-V4.1-Flash-1214"
-      ],
       "hintKey": "presetHuaweiMaasHint",
       "kind": "model"
     },
@@ -164,10 +159,90 @@
     },
     {
       "id": "google-ai-plan",
-      "name": "Google AI Plan",
+      "name": "Antigravity",
       "kind": "agent",
       "runtime": "agy-acp",
       "login": "official-agy"
+    },
+    {
+      "id": "github-copilot",
+      "name": "GitHub Copilot",
+      "kind": "agent",
+      "runtime": "copilot-acp",
+      "catalogId": "github-copilot-cli",
+      "login": "official-cli"
+    },
+    {
+      "id": "codebuddy",
+      "name": "CodeBuddy / WorkBuddy Code",
+      "kind": "agent",
+      "runtime": "codebuddy-acp",
+      "catalogId": "codebuddy-code",
+      "login": "official-cli"
+    },
+    {
+      "id": "kiro",
+      "name": "Kiro CLI",
+      "kind": "agent",
+      "runtime": "kiro-acp",
+      "catalogId": "kiro",
+      "login": "official-cli"
+    },
+    {
+      "id": "devin",
+      "name": "Devin CLI",
+      "kind": "agent",
+      "runtime": "devin-acp",
+      "catalogId": "devin",
+      "login": "official-cli"
+    },
+    {
+      "id": "qoder",
+      "name": "Qoder CLI",
+      "kind": "agent",
+      "runtime": "qoder-acp",
+      "catalogId": "qoder",
+      "login": "official-cli"
+    },
+    {
+      "id": "auggie",
+      "name": "Auggie CLI",
+      "kind": "agent",
+      "runtime": "auggie-acp",
+      "catalogId": "auggie",
+      "login": "official-cli"
+    },
+    {
+      "id": "amp",
+      "name": "Amp",
+      "kind": "agent",
+      "runtime": "amp-acp",
+      "catalogId": "amp-acp",
+      "login": "official-cli"
+    },
+    {
+      "id": "factory-droid",
+      "name": "Factory Droid",
+      "kind": "agent",
+      "runtime": "droid-acp",
+      "catalogId": "factory-droid",
+      "login": "official-cli"
+    },
+    {
+      "id": "junie",
+      "name": "JetBrains Junie",
+      "kind": "agent",
+      "runtime": "junie-acp",
+      "catalogId": "junie",
+      "login": "official-cli"
+    },
+    {
+      "id": "muse-code",
+      "name": "Muse Code",
+      "kind": "agent",
+      "runtime": "muse-acp",
+      "catalogId": "muse-code",
+      "login": "official-cli"
     }
   ]
 }

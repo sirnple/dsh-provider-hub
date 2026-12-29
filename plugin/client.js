@@ -83,7 +83,7 @@ window.__ModuleLoader__.load({
 			{ id: 'mistral', name: 'Mistral AI Studio', env: 'MISTRAL_API_KEY' },
 			{ id: 'xai', name: 'xAI API', env: 'XAI_API_KEY' },
 			{ id: 'chatgpt', name: 'ChatGPT Subscription', env: 'CHATGPT_OAUTH', oauth: true },
-			{ id: 'huawei-maas', name: '华为云 MaaS', env: 'HUAWEI_MAAS_API_KEY', baseURL: 'https://api.modelarts-maas.com/openai/v1', api: 'openai-completions', models: ['glm-5.3', 'deepseek-v4.1-flash-1017', 'DeepSeek-V4.1-Flash-1214'], hintKey: 'presetHuaweiMaasHint' },
+			{ id: 'huawei-maas', name: '华为云 MaaS', env: 'HUAWEI_MAAS_API_KEY', baseURL: 'https://api.modelarts-maas.com/openai/v1', api: 'openai-completions', hintKey: 'presetHuaweiMaasHint' },
 			{ id: 'workbuddy', name: 'WorkBuddy（网关）', env: 'WORKBUDDY_API_KEY', baseURL: 'http://127.0.0.1:8000/v1', api: 'openai-completions', hintKey: 'presetWorkbuddyHint' },
 			{ id: 'zai', name: 'Z.AI API', env: 'ZAI_API_KEY' },
 			{ id: 'zai-coding-cn', name: 'Z.AI Coding CN', env: 'ZAI_CODING_CN_API_KEY' },
@@ -104,12 +104,16 @@ window.__ModuleLoader__.load({
 			openai: 'OpenAI API', anthropic: 'Claude Platform', deepseek: 'DeepSeek API',
 			openrouter: 'OpenRouter API', google: 'Gemini API', groq: 'Groq API',
 			mistral: 'Mistral AI Studio', xai: 'xAI API', chatgpt: 'ChatGPT Subscription',
-			'google-ai-plan': 'Google AI Plan', zai: 'Z.AI API', moonshotai: 'Moonshot AI API',
+			'google-ai-plan': 'Antigravity', zai: 'Z.AI API', moonshotai: 'Moonshot AI API',
 			minimax: 'MiniMax API', cerebras: 'Cerebras Inference', together: 'Together AI',
 			fireworks: 'Fireworks AI', nvidia: 'NVIDIA API Catalog', huggingface: 'Hugging Face Inference Providers',
 		}
 		function displayProviderName(provider) {
-			return PROVIDER_DISPLAY_NAMES[provider.id] ?? provider.name
+			const id = asString(provider?.id)
+			const name = asString(provider?.name)?.trim()
+			const mapped = id === undefined ? undefined : PROVIDER_DISPLAY_NAMES[id]
+			if (name !== undefined && name.length > 0 && name !== id) return name
+			return mapped ?? (name !== undefined && name.length > 0 ? name : id ?? '')
 		}
 		const LATIN_NAME_COLLATOR = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
 		/** Pinyin initial anchors let Chinese names join the same A–Z groups as Latin names. */
@@ -318,19 +322,20 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pa-advanced{display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:.5px solid var(--dsw-alias-border-l2)}
 .pa-disclosure{display:inline-flex;align-items:center;gap:6px;width:fit-content;padding:2px 4px;border:none;border-radius:var(--dsw-radius-sm);background:0 0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:18px;cursor:pointer}
 .pa-disclosure:hover{color:var(--dsw-alias-label-primary)}
-.pa-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px}
+.pa-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px}
 .pa-mask{position:absolute;inset:0;background:var(--dsw-alias-bg-mask-1);backdrop-filter:var(--dsw-mask-blur)}
-.pa-dialog{position:relative;z-index:1;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;width:min(520px,100%);max-height:calc(100dvh - 48px);overflow:hidden;border-radius:var(--dsw-radius-panel);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent)}
+.pa-dialog{position:relative;z-index:1;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;width:min(560px,calc(100vw - 32px));max-width:100%;max-height:calc(100dvh - 32px);overflow:hidden;border-radius:var(--dsw-radius-panel);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent)}
 .pa-dialog:focus{outline:none}
-.pa-dialogContent{display:flex;flex-direction:column;gap:16px;min-height:0;overflow-y:auto;overscroll-behavior:contain}
-.pa-dialogHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:22px 14px 0 24px}
-.pa-dialogTitle{margin:0;color:var(--dsw-alias-label-primary);font-size:16px;font-weight:500;line-height:24px}
+.pa-dialogContent{display:flex;flex-direction:column;gap:16px;min-height:0;min-width:0;overflow-y:auto;overscroll-behavior:contain}
+.pa-dialogHead{display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;padding:22px 14px 0 24px}
+.pa-dialogTitle{margin:0;min-width:0;color:var(--dsw-alias-label-primary);font-size:16px;font-weight:500;line-height:24px;overflow-wrap:anywhere}
 .pa-close{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:0 0;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .pa-close:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
 .pa-close:disabled{opacity:.5;cursor:default}
-.pa-dialogDesc{margin:0;padding:0 24px;color:var(--dsw-alias-label-secondary);font-size:14px;line-height:22px}
-.pa-dialogBody{display:flex;flex-direction:column;gap:14px;min-width:0;padding:0 24px}
-.pa-dialogActions{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 24px 24px}
+.pa-dialogDesc{margin:0;padding:0 24px;color:var(--dsw-alias-label-secondary);font-size:14px;line-height:22px;overflow-wrap:anywhere}
+.pa-dialogBody{display:flex;flex-direction:column;gap:14px;min-width:0;padding:0 24px 4px}
+.pa-dialogContent:last-child .pa-dialogBody{padding-bottom:24px}
+.pa-dialogActions{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:0 24px 24px}
 .pa-tabs{display:inline-flex;align-self:flex-start;gap:4px;padding:2px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform)}
 .pa-tab{padding:5px 10px;border:none;border-radius:var(--dsw-radius-sm);background:0 0;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
 .pa-tab[data-active=true]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
@@ -442,7 +447,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pu-providerMark[data-logo] > svg{display:block;width:100%;height:100%}
 .pu-providerMark[data-logo='xai']{padding:1px;background:#050505;box-shadow:none}
 .pu-providerMark[data-logo='groq']{padding:0;background:#f43e01;box-shadow:none}
-.pu-providerMark[data-logo='workbuddy'],.pu-providerMark[data-logo='zai'],.pu-providerMark[data-logo='zai-coding-cn']{padding:0;background:transparent;box-shadow:none}
+.pu-providerMark[data-logo='workbuddy'],.pu-providerMark[data-logo='codebuddy'],.pu-providerMark[data-logo='zai'],.pu-providerMark[data-logo='zai-coding-cn'],.pu-providerMark[data-logo='amp']{padding:0;background:transparent;box-shadow:none}
 .pu-blockName{flex:0 1 auto;min-width:0;overflow:hidden;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);font-weight:600;line-height:20px;text-overflow:ellipsis;white-space:nowrap}
 .pu-blockHead > .pu-statusIcon{flex:none;margin-left:auto}
 .pu-rows{display:flex;flex-direction:column;gap:0;min-width:0;margin:0;padding:0 8px 6px 6px;list-style:none}
@@ -520,7 +525,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pa-section{max-width:840px;gap:14px}
 .ps-top{display:flex;align-items:center;justify-content:space-between;gap:20px}
 .ps-title{margin:0;font-size:26px;line-height:34px;font-weight:600;letter-spacing:-.02em;color:var(--dsw-alias-label-primary)}
-.ps-add{height:34px;padding:0 14px;border:0;border-radius:9px;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff);font:inherit;font-size:13px;font-weight:550;cursor:pointer}
+.ps-add{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:none;gap:6px;height:34px;padding:0 14px;border:0;border-radius:9px;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff);font:inherit;font-size:13px;font-weight:550;line-height:1;white-space:nowrap;text-decoration:none;cursor:pointer}
 .ps-add:hover:not(:disabled){filter:brightness(1.08)}
 .ps-add:disabled{opacity:.45;cursor:default}
 .ps-surface{border:1px solid var(--dsw-alias-border-l2,#e3e6eb);border-radius:14px;background:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-1));box-shadow:0 1px 2px rgba(20,30,45,.035);overflow:hidden}
@@ -528,27 +533,28 @@ select.pa-input{cursor:pointer;max-width:240px}
 .ps-seg{display:inline-flex;gap:2px;padding:3px;border-radius:9px;background:var(--dsw-alias-bg-module-platform,#eef0f3)}
 .ps-seg button{border:0;background:transparent;border-radius:7px;height:28px;padding:0 13px;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;font-weight:550;cursor:pointer}
 .ps-seg button[aria-selected=true]{background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(20,30,45,.1)}
-.ps-count{font-size:12px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.ps-count{font-size:12px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ps-label{padding:7px 14px 1px;color:var(--dsw-alias-label-tertiary);font-size:11px;font-weight:650;letter-spacing:.04em}
 .ps-rows{padding:0 14px}
-.ps-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:58px;padding:8px 0}
+.ps-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;min-height:58px;min-width:0;padding:8px 0}
 .ps-row+.ps-row{border-top:1px solid var(--dsw-alias-border-l2,#eef0f3)}
-.ps-accountRow{flex-direction:column;align-items:stretch;gap:8px}
+.ps-accountRow{flex-direction:column;align-items:stretch;gap:8px;min-width:0}
 .ps-provider+.ps-provider{border-top:1px solid var(--dsw-alias-border-l2,#eef0f3)}
 .ps-providerHead{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px;padding:2px 0}
 .ps-accounts{display:flex;flex-direction:column;margin:0 0 4px 8px;padding-left:12px;border-left:1px solid var(--dsw-alias-border-l2,#e8ebef)}
-.ps-provider .ps-accountRow{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;min-height:30px;padding:0}
-.ps-accountIdentity{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap}
-.ps-accountName{font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ps-accountsDialog{display:flex;flex-direction:column}
-.ps-accountsDialog .ps-accountRow{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;min-height:38px;padding:2px 0}
+.ps-provider .ps-accountRow{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;min-height:30px;padding:0}
+.ps-accountIdentity{display:flex;align-items:center;gap:7px;min-width:0;max-width:100%;flex:1 1 180px;flex-wrap:wrap}
+.ps-accountName{max-width:100%;font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-accountsDialog{display:flex;flex-direction:column;min-width:0}
+.ps-accountsDialog .ps-accountRow{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;min-height:40px;min-width:0;padding:8px 0}
 .ps-accountsDialog .ps-accountRow+.ps-accountRow{border-top:1px solid var(--dsw-alias-border-l2,#eef0f3)}
-.ps-identity{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
-.ps-name{font-size:14px;font-weight:570;letter-spacing:-.005em;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ps-tag{font-size:10px;line-height:19px;font-weight:600;border-radius:5px;padding:0 6px;background:var(--dsw-alias-bg-module-platform,#f0f2f5);color:var(--dsw-alias-label-tertiary)}
+.ps-identity{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;flex:1 1 200px;flex-wrap:wrap}
+.ps-name{max-width:100%;font-size:14px;font-weight:570;letter-spacing:-.005em;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-tag{flex:none;font-size:10px;line-height:19px;font-weight:600;border-radius:5px;padding:0 6px;background:var(--dsw-alias-bg-module-platform,#f0f2f5);color:var(--dsw-alias-label-tertiary)}
 .ps-ok{background:var(--dsw-alias-state-success-bg,#eaf6ef);color:var(--dsw-alias-state-success-primary,#24734a)}
-.ps-rowActions{display:flex;align-items:center;gap:8px;flex:none}
-.ps-textBtn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);border-radius:7px;height:28px;padding:0 8px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.ps-rowActions{display:flex;align-items:center;gap:4px 8px;flex:0 1 auto;flex-wrap:wrap;max-width:100%;margin-left:auto}
+		.ps-textBtn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);border-radius:7px;height:28px;padding:0 8px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+		.ps-textBtn.danger{color:var(--dsw-alias-state-error-primary)}
 .ps-textBtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,#f2f4f7);color:var(--dsw-alias-label-primary)}
 .ps-textBtn.accent{color:var(--dsw-alias-state-business-primary,#245dba);font-weight:560}
 .ps-textBtn:disabled{opacity:.4;cursor:default}
@@ -573,8 +579,14 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pah-segButton:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 .pah-addHint{margin:0;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px}
 .pah-addPanel{display:flex;flex-direction:column;gap:14px;min-width:0}
-.pah-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 16px;align-items:start}
-.pah-span2{grid-column:1/-1;min-width:0}
+		.pah-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 16px;align-items:start}
+		.pah-envEditor{display:flex;flex-direction:column;gap:8px;min-width:0}
+		.pah-envRow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+		.pah-envRow input.pa-input{flex:1 1 120px;width:auto;max-width:100%;min-width:0;box-sizing:border-box}
+		.pah-envRow [data-env-key]{flex:0 1 140px}
+		.pah-envRow .ps-textBtn{flex:0 0 auto}
+		.pah-envEditor>.pah-outlineButton{align-self:flex-start;max-width:100%}
+		.pah-span2{grid-column:1/-1;min-width:0}
 .pah-fieldsStack,.pah-modelsBlock{display:flex;flex-direction:column;gap:12px;min-width:0}
 .pah-modelsHeading{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
 .pah-inlineActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -600,7 +612,57 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pah-details[open]>summary::before{transform:rotate(45deg)}
 .pah-details>summary:hover{color:var(--dsw-alias-label-primary)}
 .pah-oauthBox{display:flex;flex-direction:column;gap:12px;padding:12px 14px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1)}
-.pah-modelList{display:flex;flex-direction:column;gap:8px}
+		.pah-agentSection{display:flex;flex-direction:column;gap:10px;min-width:0;padding-top:10px;border-top:.5px solid var(--dsw-alias-border-l2,#e3e6eb)}
+		.pah-agentSection>.ps-identity,.pah-agentSection [data-external-agent-add]>.ps-identity,.pah-agentSection [data-builtin-agent-add]>.ps-identity{flex:none}
+.pah-modelEditor{display:flex;flex-direction:column;gap:8px;min-width:0}
+.pah-modelToolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.pah-modelToolbar .ps-textBtn{height:26px;padding:0 7px}
+.pah-modelSearch{flex:1 1 150px;width:auto;min-width:0;height:28px;padding:0 8px;font-size:12px;line-height:18px}
+.pah-modelList{display:flex;flex-direction:column;gap:0;margin:0;padding:0;list-style:none;max-height:220px;overflow-y:auto;overflow-x:hidden;border:.5px solid var(--dsw-alias-border-l2,#e3e6eb);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1,#fff);box-sizing:border-box}
+.pah-modelRow{display:flex;align-items:center;gap:8px;box-sizing:border-box;min-height:34px;padding:4px 8px;min-width:0;border-bottom:.5px solid var(--dsw-alias-border-l2,#e3e6eb)}
+.pah-modelRow:last-child{border-bottom:0}
+.pah-modelCheck{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;cursor:pointer;color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px}
+.pah-modelCheck input{flex:none;width:14px;height:14px;margin:0;accent-color:var(--dsw-alias-state-business-primary,#245dba)}
+.pah-modelId{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary)}
+.pah-modelName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.pah-modelMeta{display:inline-flex;align-items:center;gap:4px;flex:none;min-width:0}
+.pah-modelTag{display:inline-flex;align-items:center;flex:none;padding:0 5px;height:18px;border:.5px solid var(--dsw-alias-border-l2,#e3e6eb);border-radius:999px;color:var(--dsw-alias-label-secondary);font-size:10px;line-height:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pah-modelRemove{flex:none;width:24px;height:24px;min-width:24px;padding:0;font-size:15px;line-height:1}
+.pah-modelEmpty{margin:0}
+.pah-modelNoMatch{margin:0;padding:4px 2px 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
+.pah-modelAddRow{display:flex;align-items:center;gap:8px;min-width:0}
+.pah-modelAddRow .pa-input{flex:1 1 auto;width:auto;min-width:0;height:32px;padding:0 10px;font-size:12px;line-height:18px}
+.pah-modelAddRow .pah-outlineButton{flex:none;height:32px}
+.pah-editFooter{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;flex-wrap:wrap}
+.pah-editFooterActions{display:flex;align-items:center;gap:8px;margin-left:auto}
+.pah-clientPanel{display:flex;flex-direction:column;gap:5px;min-width:0;padding:0 0 12px;border-bottom:1px solid var(--dsw-alias-border-l2,#eef0f3);box-sizing:border-box}
+.pah-clientPanelCompact{padding:8px 0;border-top:.5px solid var(--dsw-alias-border-l2,#eef0f3);border-bottom:.5px solid var(--dsw-alias-border-l2,#eef0f3)}
+.pah-clientHead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-width:0}
+.pah-clientStatusRow{display:flex;align-items:center;gap:6px;flex:1 1 180px;flex-wrap:wrap;min-width:0;max-width:100%}
+.pah-clientLabel{color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;font-weight:500;white-space:nowrap}
+.pah-clientPath{margin:0;color:var(--dsw-alias-label-tertiary);font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:11px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:all}
+.pah-clientHint{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.pah-clientConfirm{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0;padding-top:4px}
+.pah-clientConfirmInfo{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
+.pah-clientConfirmInfo code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:11px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;user-select:all}
+.pah-clientActions{display:flex;align-items:center;gap:4px;flex-wrap:wrap;flex:0 1 auto;max-width:100%}
+.pah-loginBox{display:flex;flex-direction:column;gap:12px;min-width:0;max-width:100%}
+.pah-loginCodeRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-width:0;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-module-platform,#f3f4f6)}
+.pah-loginCode{font-size:18px;font-weight:600;letter-spacing:.08em;user-select:all;font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}
+.pah-loginCmd{padding:8px 10px;border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-module-platform,#f3f4f6);user-select:all;overflow-wrap:anywhere;font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary)}
+.pah-loginFooter{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0}
+.pah-loginFallback{display:inline-flex;align-items:center;height:28px;padding:0 8px;border-radius:7px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;text-decoration:none;white-space:nowrap}
+.pah-loginFallback:hover{background:var(--dsw-alias-interactive-bg-hover-solid,#f2f4f7);color:var(--dsw-alias-label-primary)}
+.pah-clientJob{display:flex;flex-direction:column;gap:5px;min-width:0;padding-top:4px}
+.pah-clientJobHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pah-clientJobTitle{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;font-weight:500}
+.pah-clientProgress{height:4px;width:100%;overflow:hidden;border-radius:999px;background:var(--dsw-alias-bg-layer-3,#e8ebef)}
+.pah-clientProgressBar{height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary,#245dba);transition:width 160ms ease}
+.pah-clientLogs{min-width:0}
+.pah-clientLogs>summary{cursor:pointer;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;user-select:none}
+.pah-clientLogs pre{margin:4px 0 0;padding:6px 8px;max-height:140px;overflow:auto;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2,#f7f8fa);color:var(--dsw-alias-label-secondary);font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:11px;line-height:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.pah-clientSuccess{margin:0;color:var(--dsw-alias-state-success-primary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.pah-clientError{margin:0;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .pah-error{margin:0;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}
 @media(max-width:640px){.pah-grid{grid-template-columns:minmax(0,1fr)}.pah-span2{grid-column:auto}.pah-seg{max-width:100%}.pah-segButton{padding:0 12px}}
 .pu-gaugeFillOk{background:var(--dsw-alias-state-success-primary)}
@@ -797,6 +859,99 @@ select.pa-input{cursor:pointer;max-width:240px}
 			}
 			return models
 		}
+		/**
+		 * Merge discovered or manually supplied model metadata into checklist items
+		 * (`{ model, selected }`), de-duplicating by `model.id`. A model already in
+		 * the list receives the incoming metadata (richer fields win, missing ones
+		 * stay) and becomes selected; a new model takes `defaultSelected`.
+		 */
+		function mergeModelItems(currentItems, incomingModels, defaultSelected = true) {
+			const items = []
+			const indexById = new Map()
+			const mergeModel = (existing, incoming) => {
+				const next = { ...existing }
+				if (typeof incoming.name === 'string' && incoming.name.length > 0 && (incoming.name !== incoming.id || next.name === undefined || next.name === next.id)) next.name = incoming.name
+				if (incoming.contextWindow !== undefined) next.contextWindow = incoming.contextWindow
+				if (incoming.maxTokens !== undefined) next.maxTokens = incoming.maxTokens
+				if (Array.isArray(incoming.input) && incoming.input.length > 0) next.input = [...incoming.input]
+				if (next.name === undefined) next.name = next.id
+				return next
+			}
+			for (const entry of Array.isArray(currentItems) ? currentItems : []) {
+				if (entry === null || typeof entry !== 'object') continue
+				const raw = entry.model !== undefined && entry.model !== null && typeof entry.model === 'object' ? entry.model : entry
+				const model = normalizeModel(raw)
+				if (model === undefined) continue
+				const existingIndex = indexById.get(model.id)
+				if (existingIndex === undefined) {
+					indexById.set(model.id, items.length)
+					items.push({ model, selected: entry.selected !== false })
+					continue
+				}
+				const previous = items[existingIndex]
+				items[existingIndex] = { model: mergeModel(previous.model, model), selected: previous.selected }
+			}
+			const incomingById = new Map()
+			const incomingOrder = []
+			for (const raw of Array.isArray(incomingModels) ? incomingModels : []) {
+				if (raw === null || typeof raw !== 'object') continue
+				const model = normalizeModel(raw)
+				if (model === undefined) continue
+				if (incomingById.has(model.id)) incomingById.set(model.id, mergeModel(incomingById.get(model.id), model))
+				else { incomingById.set(model.id, model); incomingOrder.push(model.id) }
+			}
+			for (const id of incomingOrder) {
+				const incoming = incomingById.get(id)
+				const existingIndex = indexById.get(id)
+				if (existingIndex === undefined) {
+					indexById.set(id, items.length)
+					items.push({ model: incoming, selected: defaultSelected !== false })
+					continue
+				}
+				const previous = items[existingIndex]
+				items[existingIndex] = { model: mergeModel(previous.model, incoming), selected: true }
+			}
+			return items
+		}
+		/** Checked models plus any IDs still waiting in the add draft, de-duplicated by id. */
+		function selectedModelsOf(items, pendingDraft = '') {
+			const selected = (Array.isArray(items) ? items : [])
+				.filter((entry) => entry !== null && typeof entry === 'object' && entry.selected === true)
+				.map((entry) => entry.model)
+			return mergeModelLists(selected, manualModelsFromText(pendingDraft))
+		}
+		/** Compact context-window label: 128000/131072 → 128K, 262144 → 256K, 1000000 → 1M. */
+		function formatContextK(value) {
+			if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined
+			if (value >= 1_000_000) {
+				const binaryM = value / 1_048_576
+				if (Math.abs(binaryM * 2 - Math.round(binaryM * 2)) < 0.02) return `${Number(binaryM.toFixed(1))}M`
+				return `${Number((value / 1_000_000).toFixed(1))}M`
+			}
+			const decimalK = value / 1000
+			if (Math.abs(decimalK - Math.round(decimalK)) < 0.05) return `${Math.round(decimalK)}K`
+			const binaryK = value / 1024
+			if (Math.abs(binaryK - Math.round(binaryK)) < 0.05) return `${Math.round(binaryK)}K`
+			return `${Math.round(decimalK)}K`
+		}
+		/** Normalize preset-supplied model IDs/objects so the checklist can preselect them. */
+		function presetModelValues(values) {
+			const models = []
+			for (const value of Array.isArray(values) ? values : []) {
+				if (typeof value === 'string') {
+					const id = value.trim()
+					if (id.length === 0) continue
+					const model = discoveredModel({ id })
+					if (model !== undefined) models.push(model)
+				} else if (value !== null && typeof value === 'object') {
+					const id = asString(value.id)
+					if (id === undefined || id.trim().length === 0) continue
+					const model = discoveredModel({ id: id.trim(), name: asString(value.name), contextWindow: value.contextWindow, maxTokens: value.maxTokens, inputModalities: value.input })
+					if (model !== undefined) models.push(model)
+				}
+			}
+			return models
+		}
 		/** One account row from stored settings, or `undefined` when it names no reference. */
 		function normalizeAccount(raw) {
 			if (raw === null || typeof raw !== 'object') return undefined
@@ -809,7 +964,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			if (raw === null || typeof raw !== 'object') return undefined
 			const id = asString(raw.id)
 			if (id === undefined || id.length === 0) return undefined
-			const provider = { id, name: asString(raw.name) ?? id, catalog: raw.catalog === true, accounts: [] }
+			const provider = { id, name: asString(raw.name) ?? id, catalog: raw.catalog === true, loadBalance: raw.loadBalance === true, accounts: [] }
 			const api = asString(raw.api)
 			if (api !== undefined && api.length > 0) provider.api = api
 			const baseURL = asString(raw.baseURL)
@@ -927,6 +1082,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			switchGroupLabel: 'Accounts of {provider}',
 			switchHint: 'takes effect on the next model request',
 			switchedTo: 'Switched to {account}.',
+			switchFailed: 'Failed to switch accounts. Please try again.',
 			activate: 'Use',
 			test: 'Test',
 			testing: 'Testing…',
@@ -976,12 +1132,51 @@ select.pa-input{cursor:pointer;max-width:240px}
 			accountLabelN: 'Account {n}',
 			addProvider: 'Add provider',
 			addProviderTitle: 'Add a provider',
-			modeCatalog: 'Third-party model providers',
+			modeCatalog: 'Third-party providers',
 			modeCustom: 'Custom model API',
-			addCatalogHint: 'Choose a provider from the built-in catalog, then enter its API key to use its models.',
+			modeCustomAgent: 'Custom Agent (ACP)',
+			addCatalogHint: 'Choose a provider from the built-in catalog to configure its credentials or official CLI.',
 			addCustomHint: 'Connect a relay, self-hosted service, or another OpenAI / Anthropic compatible API. Enter its address, protocol, and models.',
+			addCustomAgentHint: 'Launch any ACP-speaking CLI over stdio. Only the launch command is required; environment variables are optional.',
+			customAgentName: 'Display name (optional)',
+			customAgentNamePlaceholder: 'Optional (defaults to command name)',
+			customAgentCommand: 'Launch command',
+			customAgentCommandHint: 'A command name on PATH or an absolute path to an executable file.',
+			customAgentCommandPlaceholder: 'my-agent or /absolute/path/to/my-agent',
+			customAgentArgs: 'ACP launch arguments',
+			customAgentArgsHint: 'Space-separated; single or double quotes keep arguments containing spaces together.',
+			customAgentArgsPlaceholder: '--acp --stdio',
+			customAgentEnv: 'Static environment variables',
+			customAgentEnvHint: 'Set static variables for every launch. Names may contain letters, digits, and underscores, and cannot start with a digit.',
+			customAgentEnvValuePlaceholder: 'Value',
+			customAgentEnvRemove: 'Remove',
+			customAgentEnvAdd: '+ Add variable',
+			customAgentEnvEmpty: 'No environment variables yet.',
+			customAgentEnvKey: 'Variable name',
+			customAgentEnvValue: 'Value',
+			customAgentEnvKeyRequired: 'Variable name cannot be empty',
+			customAgentEnvKeyInvalid: 'Invalid environment variable name',
+			customAgentEnvDuplicate: 'Duplicate environment variable name',
+			customAgentLoginHint: 'Login command hint',
+			customAgentLoginHintHint: 'Optional hint shown in the account dialog.',
+			customAgentSummary: 'Short description',
+			customAgentSummaryPlaceholder: 'Describe what this agent is for',
+			customAgentTest: 'Test ACP handshake',
+			customAgentTesting: 'Testing ACP handshake…',
+			customAgentTestOk: 'Handshake succeeded: {agent} · {elapsedMs} ms',
+			customAgentArgsInvalid: 'ACP launch arguments have an unclosed quote.',
+			customAgentCommandRequired: 'Enter a launch command.',
+			customAgentEdit: 'Edit ACP config',
+			customAgentSave: 'Save',
+			customAgentSaved: 'ACP configuration saved.',
+			customAgentBadge: 'Custom ACP',
+			customAgentManageAccounts: 'Manage accounts',
+			customAgentAddAccount: 'Add account',
+			customAgentAccountLabelPlaceholder: 'Account label (optional)',
+			customAgentConfirm: 'Confirm',
 			providerField: 'Provider',
 			providerSelectPlaceholder: 'Choose a provider',
+			providerGroupModels: 'Models',
 			providerGroupAgents: 'Agents',
 			providerName: 'Display name',
 			providerNamePlaceholder: 'Shown in this list',
@@ -1019,7 +1214,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			grokSignedIn: 'Signed in as {account}.',
 			grokLoginFailed: 'Sign-in failed.',
 			grokCodeExpired: 'The device code expired; start again.',
-			grokOpenLink: 'Open the sign-in page',
+			grokOpenLink: 'Reopen sign-in page',
 			grokQuota: 'Monthly quota',
 			grokProbe: 'Test connection',
 			grokProbing: 'Testing…',
@@ -1041,7 +1236,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			geminiSignedOut: 'Not signed in. Signing in uses your Google account for Google AI Plan, not a Gemini API key.',
 			geminiSignedIn: 'Signed in as {account}.',
 			geminiLoginFailed: 'Gemini sign-in failed.',
-			geminiOpenLink: 'Open Google sign-in page',
+			geminiOpenLink: 'Reopen Google sign-in page',
 			geminiCodeLabel: 'Google verification code (authorization code)',
 			geminiCodePlaceholder: 'Paste the verification code shown by Google',
 			geminiWaiting: 'Google may call this a “verification code” or “authorization code”. Paste the string shown on the Google page here; this DSH dialog completes the exchange.',
@@ -1069,8 +1264,18 @@ select.pa-input{cursor:pointer;max-width:240px}
 			modelsReady: 'Models to save: {count}',
 			modelsSectionTitle: 'Models',
 			manualModels: 'Model IDs',
-			manualModelsHint: 'One ID per line, or separated by commas. Discovery fills this list on success. You can skip probing and even leave this empty to save the provider and key now; add models later from its card.',
+			manualModelsHint: 'Tick the models to save, or remove a row with ×. Add model IDs below with Enter or the Add button; several IDs can be separated by commas, spaces, or new lines. Discovery adds the models it finds to this list. You can skip probing and even leave it empty to save the provider and key now; add models later from its card.',
 			manualModelsPlaceholder: 'e.g. gpt-4.1-mini',
+			addModelAction: 'Add',
+			modelAddPlaceholder: 'Add a model ID, or paste several separated by commas',
+			modelAddInputLabel: 'Model ID to add',
+			modelListEmpty: 'No models yet. Click "Discover models" to fetch them automatically, or add model IDs below (you can also save empty for now).',
+			modelSearchPlaceholder: 'Search models',
+			modelSelectAll: 'Select all',
+			modelDeselectAll: 'Deselect all',
+			modelClearAll: 'Clear',
+			modelNoMatch: 'No models match your search.',
+			modelRemoveAria: 'Remove model {model}',
 			catalogTag: 'Catalog',
 			createProvider: 'Add provider',
 			creating: 'Adding…',
@@ -1099,7 +1304,16 @@ select.pa-input{cursor:pointer;max-width:240px}
 			providerNeedsModels: 'No model IDs are configured yet. The provider and its API key are saved, but it has no active llm-pi-ai route. Add model IDs here when you are ready.',
 			editModels: 'Edit models',
 			editModelsTitle: 'Edit models for {provider}',
-			editModelsDescription: 'Enter one model ID per line, or separate them with commas. Adding at least one model creates or updates the provider route. Saving an empty list removes the live route but keeps the provider, accounts and keys.',
+			editModelsDescription: 'Tick the models to save, or remove rows with ×; add model IDs below with Enter or the Add button (several IDs can be separated by commas, spaces, or new lines). Saving at least one checked model creates or updates the provider route. Saving an empty list removes the live route but keeps the provider, accounts and keys.',
+			editProviderTitle: 'Edit {provider}',
+			editProviderAction: 'Edit',
+			editProviderOauthDescription: 'Change the display name shown in this list. Sign-in and routing stay unchanged.',
+			editProviderCatalogDescription: 'Edit the display name and endpoint override. The provider keeps using its built-in catalog until you discover or add models to override it.',
+			editProviderDefaultBaseUrl: 'Leave empty to use the default endpoint',
+			modelCatalogInUse: 'Using built-in catalog',
+			modelCatalogEmptyHint: 'Using the built-in model catalog. Discover models or add one below to override it.',
+			restoreBuiltinCatalog: 'Restore built-in catalog',
+			removeProviderAction: 'Remove provider',
 			saveModels: 'Save models',
 			modelsSaved: 'Models for {provider} saved. The route is active.',
 			modelsSavedInactive: 'Saved {provider} without models. The provider and key are kept; no route is active.',
@@ -1224,7 +1438,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			compactionSaving: 'Saving…',
 			compactionReset: 'Restore defaults',
 			compactionSaved: 'Compaction percentages saved. Native checks use them from the next pressure check; external Agents at their next launch.',
-			compactionAgentGoogle: 'Google AI Plan / Antigravity',
+			compactionAgentGoogle: 'Antigravity',
 			compactionAgentGrok: 'Grok Build',
 			compactionInvalid: 'Fix the highlighted fields before saving.',
 			compactionUnsaved: 'Unsaved changes',
@@ -1283,6 +1497,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			switchGroupLabel: '{provider} 的账号',
 			switchHint: '下一次模型请求生效',
 			switchedTo: '已切换到 {account}。',
+			switchFailed: '切换账号失败，请重试。',
 			activate: '使用',
 			test: '测试',
 			testing: '测试中…',
@@ -1332,12 +1547,51 @@ select.pa-input{cursor:pointer;max-width:240px}
 			accountLabelN: '账号 {n}',
 			addProvider: '添加提供商',
 			addProviderTitle: '添加提供商',
-			modeCatalog: '第三方模型提供商',
+			modeCatalog: '第三方提供商',
 			modeCustom: '自定义模型 API',
-			addCatalogHint: '从内置目录中选择提供商，填入 API 密钥后即可使用其模型。',
+			modeCustomAgent: '自定义 Agent（ACP）',
+			addCatalogHint: '从内置目录中选择提供商，配置凭据或官方 CLI 后即可使用。',
 			addCustomHint: '连接中转站、自部署服务或其他兼容 OpenAI / Anthropic 协议的接口，需填写 API 地址、协议和模型。',
+			addCustomAgentHint: '通过标准输入输出启动任意支持 ACP 的 CLI。只有启动命令必填，环境变量可选。',
+			customAgentName: '显示名称（可选）',
+			customAgentNamePlaceholder: '可选（留空默认使用命令名）',
+			customAgentCommand: '启动命令',
+			customAgentCommandHint: 'PATH 中的命令名，或可执行文件的绝对路径。',
+			customAgentCommandPlaceholder: 'my-agent 或 /可执行文件/绝对路径',
+			customAgentArgs: 'ACP 启动参数',
+			customAgentArgsHint: '空格分词，支持用单引号或双引号包裹含空格的参数。',
+			customAgentArgsPlaceholder: '--acp --stdio',
+			customAgentEnv: '静态环境变量',
+			customAgentEnvHint: '为每次启动设置静态变量。变量名只能包含字母、数字和下划线，且不能以数字开头。',
+			customAgentEnvValuePlaceholder: '变量值',
+			customAgentEnvRemove: '删除',
+			customAgentEnvAdd: '＋ 添加环境变量',
+			customAgentEnvEmpty: '暂未添加环境变量。',
+			customAgentEnvKey: '变量名',
+			customAgentEnvValue: '变量值',
+			customAgentEnvKeyRequired: '变量名不能为空',
+			customAgentEnvKeyInvalid: '非法环境变量名',
+			customAgentEnvDuplicate: '环境变量名重复',
+			customAgentLoginHint: '登录命令提示',
+			customAgentLoginHintHint: '可选，显示在账号弹窗中的登录提示。',
+			customAgentSummary: '简短说明',
+			customAgentSummaryPlaceholder: '一句话说明这个智能体的用途',
+			customAgentTest: '测试 ACP 握手',
+			customAgentTesting: '正在测试 ACP 握手…',
+			customAgentTestOk: '握手成功：{agent} · {elapsedMs} ms',
+			customAgentArgsInvalid: 'ACP 启动参数格式错误：存在未闭合的引号。',
+			customAgentCommandRequired: '请填写启动命令。',
+			customAgentEdit: '编辑 ACP 配置',
+			customAgentSave: '保存',
+			customAgentSaved: 'ACP 配置已保存。',
+			customAgentBadge: '自定义 ACP',
+			customAgentManageAccounts: '管理账号',
+			customAgentAddAccount: '添加账号',
+			customAgentAccountLabelPlaceholder: '账号备注（可选）',
+			customAgentConfirm: '确认',
 			providerField: '提供商',
 			providerSelectPlaceholder: '选择一个提供商',
+			providerGroupModels: '模型',
 			providerGroupAgents: '智能体',
 			providerName: '显示名称',
 			providerNamePlaceholder: '在此列表中显示',
@@ -1375,7 +1629,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			grokSignedIn: '已登录：{account}。',
 			grokLoginFailed: '登录失败。',
 			grokCodeExpired: '设备码已过期，请重新开始。',
-			grokOpenLink: '打开登录页面',
+			grokOpenLink: '未弹出？重新打开',
 			grokQuota: '月度配额',
 			grokProbe: '测试连接',
 			grokProbing: '测试中…',
@@ -1397,7 +1651,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			geminiSignedOut: '未登录。登录使用你的 Google 账号访问 Google AI Plan，不使用 Gemini API Key。',
 			geminiSignedIn: '已登录：{account}。',
 			geminiLoginFailed: 'Gemini 登录失败。',
-			geminiOpenLink: '打开 Google 登录页面',
+			geminiOpenLink: '未弹出？重新打开',
 			geminiCodeLabel: 'Google 验证码（授权码）',
 			geminiCodePlaceholder: '粘贴 Google 显示的验证码',
 			geminiWaiting: 'Google 可能把这一步叫作“验证码”或“授权码”。请把 Google 页面显示的那串字符粘贴到这里，由本 DSH 对话框完成交换。',
@@ -1425,8 +1679,18 @@ select.pa-input{cursor:pointer;max-width:240px}
 			modelsReady: '将保存 {count} 个模型',
 			modelsSectionTitle: '模型',
 			manualModels: '模型 ID',
-			manualModelsHint: '每行一个，或用逗号分隔。探测成功会自动填入；也可以完全不探测，甚至留空先保存提供商和密钥，稍后在卡片上填写模型 ID。',
+			manualModelsHint: '勾选要保存的模型，点 × 可移除行。可在下方输入模型 ID 后按回车或点「添加」；也可一次输入或粘贴多个 ID，用逗号、空格或换行分隔。探测成功会把发现的模型加入此列表；也可以完全不探测，甚至留空先保存提供商和密钥，稍后在卡片上填写模型 ID。',
 			manualModelsPlaceholder: '例如 gpt-4.1-mini',
+			addModelAction: '添加',
+			modelAddPlaceholder: '输入模型 ID，多个可用逗号或空格分隔',
+			modelAddInputLabel: '要添加的模型 ID',
+			modelListEmpty: '暂无模型。可点击「探测模型」自动获取，或在下方手动添加模型 ID（也可以先留空保存）。',
+			modelSearchPlaceholder: '搜索模型',
+			modelSelectAll: '全选',
+			modelDeselectAll: '取消全选',
+			modelClearAll: '清空',
+			modelNoMatch: '没有匹配的模型',
+			modelRemoveAria: '移除模型 {model}',
 			catalogTag: '目录',
 			createProvider: '添加提供商',
 			creating: '添加中…',
@@ -1455,7 +1719,16 @@ select.pa-input{cursor:pointer;max-width:240px}
 			providerNeedsModels: '尚未填写模型 ID。提供商和 API Key 已保存，但当前没有生效的 llm-pi-ai 路由；需要时在这里补填模型即可。',
 			editModels: '编辑模型',
 			editModelsTitle: '编辑 {provider} 的模型',
-			editModelsDescription: '每行一个模型 ID，或用逗号分隔。填写至少一个模型后会创建或更新提供商路由；清空并保存会移除生效路由，但保留提供商、账号和密钥。',
+			editModelsDescription: '勾选要保存的模型，或点 × 移除行；可在下方输入模型 ID 后按回车或点「添加」（多个 ID 可用逗号、空格或换行分隔）。保存至少一个已勾选模型后会创建或更新提供商路由；清空并保存会移除生效路由，但保留提供商、账号和密钥。',
+			editProviderTitle: '编辑 {provider}',
+			editProviderAction: '编辑',
+			editProviderOauthDescription: '修改列表中显示的提供商名称；登录状态与路由保持不变。',
+			editProviderCatalogDescription: '可修改显示名称与端点覆盖。未探测或手动添加模型前，此提供商使用内置模型目录。',
+			editProviderDefaultBaseUrl: '留空使用默认端点',
+			modelCatalogInUse: '使用内置目录',
+			modelCatalogEmptyHint: '当前使用内置模型目录，可探测或手动添加模型以覆盖。',
+			restoreBuiltinCatalog: '恢复内置目录',
+			removeProviderAction: '移除提供商',
 			saveModels: '保存模型',
 			modelsSaved: '已保存 {provider} 的模型，路由已生效。',
 			modelsSavedInactive: '已保存 {provider}，未配置模型。提供商与密钥保留，当前没有生效路由。',
@@ -1580,7 +1853,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 			compactionSaving: '正在保存…',
 			compactionReset: '恢复默认设置',
 			compactionSaved: '自动压缩百分比已保存：DSH 原生压缩从下一次压力检查起生效，外部 Agent 从下一次启动或恢复会话起生效。',
-			compactionAgentGoogle: 'Google AI Plan / Antigravity',
+			compactionAgentGoogle: 'Antigravity',
 			compactionAgentGrok: 'Grok Build',
 			compactionInvalid: '请修正标出的输入后再保存。',
 			compactionUnsaved: '有未保存的修改',
@@ -1730,8 +2003,101 @@ select.pa-input{cursor:pointer;max-width:240px}
 					}
 				}
 			}
+			/**
+			 * Update one provider entry and, when needed, its llm-pi-ai route.
+			 * Native OAuth providers only rename their page entry; catalog providers
+			 * keep using built-in defaults unless baseURL/models overrides remain;
+			 * declarative providers create or remove their own route from the list.
+			 */
+			async function updateProviderRecord({ providerIndex, provider, name, baseURL, api, models, modelsOverridden }) {
+				const trimmedName = String(name ?? '').trim()
+				if (trimmedName.length === 0) return invalid('displayNameRequired')
+				const snapshot = getSnapshot()
+				const live = snapshot.providers[providerIndex] ?? provider
+				if (live === undefined) return invalid('modelsReadOnly')
+				if (isNativeProvider(live.id)) {
+					const written = await mutate(NS, [{ op: 'set', path: ['providers', String(providerIndex), 'name'], value: trimmedName }])
+					return written.kind === 'written' ? { kind: 'ok', routeActive: true } : written
+				}
+				const route = snapshot.routes?.[live.id]
+				const trimmedBaseURL = String(baseURL ?? '').trim()
+				const index = String(providerIndex)
+				const collectModels = () => {
+					const list = []
+					for (const model of Array.isArray(models) ? models : []) {
+						if (model === null || typeof model !== 'object' || typeof model.id !== 'string' || model.id.trim().length === 0) return undefined
+						list.push(plainModel({ ...model, id: model.id.trim(), name: asString(model.name)?.trim() || model.id.trim() }))
+					}
+					return list
+				}
+				if (live.catalog === true) {
+					if (trimmedBaseURL.length > 0 && !isHttpUrl(trimmedBaseURL)) return invalid('customBaseUrlInvalid')
+					if (models !== undefined && models !== null && !Array.isArray(models)) return invalid('customModelsInvalid')
+					const plainModels = collectModels()
+					if (plainModels === undefined) return invalid('customModelsInvalid')
+					const storedModels = plainModels.map((model) => ({ ...model, input: [...(model.input ?? ['text'])] }))
+					const overridden = modelsOverridden === true && plainModels.length > 0
+					const llmNeeded = route !== undefined || trimmedBaseURL.length > 0 || overridden
+					if (llmNeeded) {
+						const llmOps = [{ op: 'set', path: ['providers', live.id, 'displayName'], value: trimmedName }]
+						if (trimmedBaseURL.length > 0) llmOps.push({ op: 'set', path: ['providers', live.id, 'baseURL'], value: trimmedBaseURL })
+						else if (route?.baseURL !== undefined) llmOps.push({ op: 'unset', path: ['providers', live.id, 'baseURL'] })
+						if (overridden) llmOps.push({ op: 'set', path: ['providers', live.id, 'models'], value: plainModels })
+						else if (route?.models !== undefined) llmOps.push({ op: 'unset', path: ['providers', live.id, 'models'] })
+						const routed = await mutate(LLM_NS, llmOps)
+						if (routed.kind !== 'written') return routed
+					}
+					const ownOps = [{ op: 'set', path: ['providers', index, 'name'], value: trimmedName }]
+					if (trimmedBaseURL.length > 0) ownOps.push({ op: 'set', path: ['providers', index, 'baseURL'], value: trimmedBaseURL })
+					else if (live.baseURL !== undefined) ownOps.push({ op: 'unset', path: ['providers', index, 'baseURL'] })
+					if (overridden) ownOps.push({ op: 'set', path: ['providers', index, 'models'], value: storedModels })
+					else if (live.models !== undefined) ownOps.push({ op: 'unset', path: ['providers', index, 'models'] })
+					const written = await mutate(NS, ownOps)
+					return written.kind === 'written' ? { kind: 'ok', routeActive: true } : written
+				}
+				if (!PROTOCOLS.some((protocol) => protocol.value === api)) return invalid('customNeedsApi')
+				if (trimmedBaseURL.length === 0) return invalid('customNeedsBaseUrl')
+				if (!isHttpUrl(trimmedBaseURL)) return invalid('customBaseUrlInvalid')
+				if (!Array.isArray(models)) return invalid('customModelsInvalid')
+				const plainModels = collectModels()
+				if (plainModels === undefined) return invalid('customModelsInvalid')
+				const storedModels = plainModels.map((model) => ({ ...model, input: [...(model.input ?? ['text'])] }))
+				if (plainModels.length > 0) {
+					const ref = asString(route?.apiKeyEnv) ?? live.accounts?.find((account) => typeof account?.ref === 'string' && account.ref.length > 0)?.ref
+					if (ref === undefined) return invalid('refInvalid')
+					const routed = await mutate(LLM_NS, [{ op: 'set', path: ['providers', live.id], value: { apiKeyEnv: ref, api, baseURL: trimmedBaseURL, displayName: trimmedName, models: plainModels } }])
+					if (routed.kind !== 'written') return routed
+				} else if (route !== undefined) {
+					const routed = await mutate(LLM_NS, [{ op: 'unset', path: ['providers', live.id] }])
+					if (routed.kind !== 'written') return routed
+				}
+				const ownOps = []
+				if (live.name !== trimmedName) ownOps.push({ op: 'set', path: ['providers', index, 'name'], value: trimmedName })
+				if (live.api !== api) ownOps.push({ op: 'set', path: ['providers', index, 'api'], value: api })
+				if ((live.baseURL ?? '') !== trimmedBaseURL) ownOps.push({ op: 'set', path: ['providers', index, 'baseURL'], value: trimmedBaseURL })
+				ownOps.push({ op: 'set', path: ['providers', index, 'models'], value: storedModels })
+				const written = await mutate(NS, ownOps)
+				return written.kind === 'written' ? { kind: 'ok', routeActive: plainModels.length > 0 } : written
+			}
+
+			/** Check whether a model account is used by an active session; unsupported/failed probes never block deletion. */
+			async function checkAccountInUse({ providerId, ref } = {}) {
+				try {
+					const query = `provider=${encodeURIComponent(providerId ?? '')}&ref=${encodeURIComponent(ref ?? '')}`
+					const response = await fetch(`/api/provider-accounts-in-use?${query}`, { credentials: 'same-origin' })
+					if (!response?.ok) return { inUse: false }
+					const body = await response.json()
+					if (body?.ok === true && body.inUse === true) {
+						return { inUse: true, message: body.message || '该账号当前正被活跃会话使用中，请先关闭或切换相关会话后再移除。' }
+					}
+					return { inUse: false }
+				} catch {
+					return { inUse: false }
+				}
+			}
 
 			return {
+				checkAccountInUse,
 				/**
 				 * Read the page: both namespaces, the key states, and route
 				 * diagnostics. A throw becomes the same `{ ok: false }` shape a
@@ -1879,6 +2245,12 @@ select.pa-input{cursor:pointer;max-width:240px}
 					return written.kind === 'written' ? { kind: 'ok' } : written
 				}),
 
+				/** Persist one provider's session-sticky load-balancing switch. */
+				setProviderLoadBalance: guarded(async ({ providerIndex, enabled }) => {
+					const written = await mutate(NS, [{ op: 'set', path: ['providers', String(providerIndex), 'loadBalance'], value: enabled === true }])
+					return written.kind === 'written' ? { kind: 'ok' } : written
+				}),
+
 				/** Point the provider's route at an existing account. */
 				activateAccount: guarded(async ({ providerIndex, account, provider }) => {
 					if (isNativeProvider(provider.id)) {
@@ -1908,6 +2280,8 @@ select.pa-input{cursor:pointer;max-width:240px}
 
 				/** Remove one account, repointing or clearing the route when it was the active one. */
 				removeAccount: guarded(async ({ providerIndex, accountIndex, provider, account, removeCredential }) => {
+					const inUse = await checkAccountInUse({ providerId: provider.id, ref: account.ref })
+					if (inUse.inUse === true) return { kind: 'in-use', message: inUse.message }
 					const remaining = provider.accounts.filter((_, index) => index !== accountIndex)
 					const written = await mutate(NS, [{ op: 'unset', path: ['providers', String(providerIndex), 'accounts', String(accountIndex)] }])
 					if (written.kind !== 'written') return written
@@ -1994,47 +2368,24 @@ select.pa-input{cursor:pointer;max-width:240px}
 					return written.kind === 'written' ? { kind: 'ok', needsModels: plainModels.length === 0 } : written
 				}),
 
-				/**
-				 * Change the manually configured models of a saved endpoint.
-				 * Adding a model creates or updates its live route. Clearing the list
-				 * removes the route while keeping the provider entry and credentials.
-				 */
+				/** Update the display name, endpoint, protocol and models of any model provider. */
+				updateProvider: guarded(updateProviderRecord),
+
+				/** Backwards-compatible custom-provider model-only update. */
 				updateProviderModels: guarded(async ({ providerIndex, provider, models }) => {
 					const snapshot = getSnapshot()
 					const live = snapshot.providers[providerIndex] ?? provider
 					if (live === undefined || live.catalog !== false || isNativeProvider(live.id)) return invalid('modelsReadOnly')
-					if (!Array.isArray(models)) return invalid('customModelsInvalid')
-					const plainModels = []
-					for (const model of models) {
-						if (model === null || typeof model !== 'object' || typeof model.id !== 'string' || model.id.trim().length === 0) return invalid('customModelsInvalid')
-						plainModels.push(plainModel({ ...model, id: model.id.trim(), name: asString(model.name)?.trim() || model.id.trim() }))
-					}
 					const route = snapshot.routes?.[live.id]
-					const api = asString(live.api) ?? asString(route?.api)
-					const endpoint = asString(live.baseURL) ?? asString(route?.baseURL)
-					if (!PROTOCOLS.some((protocol) => protocol.value === api)) return invalid('customNeedsApi')
-					if (endpoint === undefined || endpoint.trim().length === 0) return invalid('customNeedsBaseUrl')
-					if (!isHttpUrl(endpoint.trim())) return invalid('customBaseUrlInvalid')
-					if (plainModels.length > 0) {
-						const ref = asString(route?.apiKeyEnv) ?? live.accounts?.find((account) => typeof account?.ref === 'string' && account.ref.length > 0)?.ref
-						if (ref === undefined) return invalid('refInvalid')
-						const ops = route === undefined
-							? [{ op: 'set', path: ['providers', live.id], value: { apiKeyEnv: ref, api, baseURL: endpoint.trim(), displayName: live.name, models: plainModels } }]
-							: [
-								{ op: 'set', path: ['providers', live.id, 'api'], value: api },
-								{ op: 'set', path: ['providers', live.id, 'baseURL'], value: endpoint.trim() },
-								{ op: 'set', path: ['providers', live.id, 'models'], value: plainModels },
-								...(asString(route.apiKeyEnv) === undefined ? [{ op: 'set', path: ['providers', live.id, 'apiKeyEnv'], value: ref }] : []),
-							]
-						const routed = await mutate(LLM_NS, ops)
-						if (routed.kind !== 'written') return routed
-					} else if (route !== undefined) {
-						const routed = await mutate(LLM_NS, [{ op: 'unset', path: ['providers', live.id] }])
-						if (routed.kind !== 'written') return routed
-					}
-					const storedModels = plainModels.map((model) => ({ ...model, input: [...model.input ?? ['text']] }))
-					const written = await mutate(NS, [{ op: 'set', path: ['providers', String(providerIndex), 'models'], value: storedModels }])
-					return written.kind === 'written' ? { kind: 'ok', routeActive: plainModels.length > 0 } : written
+					return updateProviderRecord({
+						providerIndex,
+						provider,
+						name: live.name,
+						baseURL: asString(live.baseURL) ?? asString(route?.baseURL) ?? '',
+						api: asString(live.api) ?? asString(route?.api) ?? '',
+						models,
+						modelsOverridden: true,
+					})
 				}),
 
 				/** Delete a provider: its route first, then the page entry, then its unused keys. */
@@ -2808,6 +3159,7 @@ function usageSlice(data, providerId, account) {
 				this.listeners = new Set()
 				/** One in-flight read at a time: a poll never stacks behind a slow Host. */
 				this.pending = false
+				this.reloadQueued = false
 				this.balancePending = false
 				/** Whether the page has been on screen, which gates polling. */
 				this.opened = false
@@ -2860,30 +3212,38 @@ function usageSlice(data, providerId, account) {
 			 * @param options - `{ silent: true }` for a background poll (no spinner).
 			 */
 			async load(options) {
-				if (this.pending) return
 				const silent = options !== null && typeof options === 'object' && options.silent === true
+				if (this.pending) {
+					this.reloadQueued = true
+					return
+				}
 				this.pending = true
 				if (!silent) this.update({ loading: true })
-				let result
 				try {
-					result = await this.loader()
-				} catch (error) {
-					result = { kind: 'network', message: messageOf(error) }
+					let result
+					try {
+						result = await this.loader()
+					} catch (error) {
+						result = { kind: 'network', message: messageOf(error) }
+					}
+					if (result.kind === 'ok') {
+						this.update({ loading: false, status: 'ready', data: result.data, error: null, fetchedAt: Date.now() })
+					} else if (result.kind === 'unsupported') {
+						this.update({ loading: false, status: 'unsupported', error: null, fetchedAt: Date.now() })
+					} else {
+						this.update({
+							loading: false,
+							status: this.snapshot.data === null ? 'error' : 'ready',
+							error: { kind: result.kind, status: result.status, message: result.message },
+						})
+					}
+				} finally {
+					this.pending = false
+					if (this.reloadQueued) {
+						this.reloadQueued = false
+						void this.load({ silent: true })
+					}
 				}
-				this.pending = false
-				if (result.kind === 'ok') {
-					this.update({ loading: false, status: 'ready', data: result.data, error: null, fetchedAt: Date.now() })
-					return
-				}
-				if (result.kind === 'unsupported') {
-					this.update({ loading: false, status: 'unsupported', error: null, fetchedAt: Date.now() })
-					return
-				}
-				this.update({
-					loading: false,
-					status: this.snapshot.data === null ? 'error' : 'ready',
-					error: { kind: result.kind, status: result.status, message: result.message },
-				})
 			}
 			/**
 			 * Ask the Host to re-probe provider balances, then adopt the snapshot it
@@ -3013,6 +3373,24 @@ function usageSlice(data, providerId, account) {
 				className: 'pa-switch',
 				onClick: () => onChange(!checked),
 			}, h('span', { className: 'pa-thumb' }))
+		}
+		const LOAD_BALANCE_TITLE = '多账号负载均衡'
+		const LOAD_BALANCE_HINT = '新会话轮询使用不同账号，同会话保持绑定'
+		function LoadBalanceRow({ testAttribute, testValue = 'true', checked = false, disabled = false, onToggle }) {
+			const attrs = {
+				style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', minWidth: 0 },
+			}
+			attrs[testAttribute] = testValue
+			return h('div', attrs,
+				h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', flex: '1 1 180px', minWidth: 0 } },
+					h('p', { className: 'pa-cardTitle', style: { margin: 0, overflowWrap: 'anywhere' } }, LOAD_BALANCE_TITLE),
+					h('p', { className: 'pa-hint', style: { margin: 0, overflowWrap: 'anywhere' } }, LOAD_BALANCE_HINT)),
+				h(Switch, {
+					checked: checked === true,
+					onChange: (next) => { if (typeof onToggle === 'function') onToggle(next === true) },
+					label: LOAD_BALANCE_TITLE,
+					disabled: disabled === true,
+				}))
 		}
 		/** A checkbox row for a destructive dialog's optional key deletion. */
 		function CheckRow({ t, checked, onChange, disabled }) {
@@ -3208,6 +3586,7 @@ function usageSlice(data, providerId, account) {
 			const [error, setError] = React.useState(null)
 			const [busy, setBusy] = React.useState(false)
 			const mounted = React.useRef(true)
+			const autoStarted = React.useRef(false)
 			React.useEffect(() => () => { mounted.current = false }, [])
 			const start = async () => {
 				if (busy || status === 'starting' || status === 'exchanging') return
@@ -3224,6 +3603,9 @@ function usageSlice(data, providerId, account) {
 						setError(body?.error ?? t('geminiLoginFailed'))
 						return
 					}
+					if (next.browserOpened !== true && typeof window !== 'undefined' && typeof window.open === 'function') {
+						try { window.open(next.authUrl, '_blank', 'noopener,noreferrer') } catch {}
+					}
 					setLogin(next)
 					setStatus('waiting')
 				} catch (caught) {
@@ -3232,6 +3614,11 @@ function usageSlice(data, providerId, account) {
 					setError(messageOf(caught))
 				}
 			}
+			React.useEffect(() => {
+				if (autoStarted.current) return
+				autoStarted.current = true
+				void start()
+			}, [])
 			const complete = async () => {
 				if (busy || login === null || code.trim().length === 0) return
 				setBusy(true)
@@ -3247,10 +3634,10 @@ function usageSlice(data, providerId, account) {
 					})
 					const result = await response.json()
 					if (!mounted.current) return
-					if (!response.ok || result?.ok !== true) {
+					if (result?.duplicate === true || !response.ok || result?.ok !== true) {
 						setBusy(false)
 						setStatus('waiting')
-						setError(result?.error ?? t(failedKey))
+						setError(result?.error ?? result?.message ?? t(failedKey))
 						return
 					}
 					const tokens = result.tokens ?? {}
@@ -3326,7 +3713,6 @@ function usageSlice(data, providerId, account) {
 					})),
 				login === null ? null : h(React.Fragment, null,
 					h('p', { className: 'pa-hint' }, t('geminiWaiting')),
-					h('a', { className: 'pa-btnLink', href: login.authUrl, target: '_blank', rel: 'noreferrer' }, t('geminiOpenLink')),
 					h(Field, { id: `${fieldId}-code`, label: t('geminiCodeLabel') },
 						h('input', {
 							id: `${fieldId}-code`,
@@ -3339,8 +3725,10 @@ function usageSlice(data, providerId, account) {
 							autoComplete: 'off',
 							placeholder: t('geminiCodePlaceholder'),
 							onChange: (event) => setCode(event.target.value),
-						}))),
-				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
+						})),
+					h('div', { className: 'pah-loginFooter', style: { justifyContent: 'flex-start' } },
+						h('a', { className: 'pah-loginFallback', href: login.authUrl, target: '_blank', rel: 'noreferrer' }, t('geminiOpenLink')))),
+				error === null ? null : h('p', { className: 'pa-error', role: 'alert', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, error))
 		}
 
 		/**
@@ -3362,8 +3750,10 @@ function usageSlice(data, providerId, account) {
 			const [device, setDevice] = React.useState(null)
 			const [error, setError] = React.useState(null)
 			const [busy, setBusy] = React.useState(false)
+			const [copiedCode, setCopiedCode] = React.useState(false)
 			const timer = React.useRef(null)
 			const mounted = React.useRef(true)
+			const autoStarted = React.useRef(false)
 			const stopPolling = () => {
 				if (timer.current !== null) clearInterval(timer.current)
 				timer.current = null
@@ -3378,6 +3768,7 @@ function usageSlice(data, providerId, account) {
 				setStatus('starting')
 				setError(null)
 				setDevice(null)
+				setCopiedCode(false)
 				const failedKey = isGpt ? 'chatgptLoginFailed' : 'grokLoginFailed'
 				try {
 					const response = await fetch(endpoint + '/start', { method: 'POST', credentials: 'same-origin' })
@@ -3391,6 +3782,13 @@ function usageSlice(data, providerId, account) {
 						return
 					}
 					if (!mounted.current) return
+					const targetUrl = next.verificationUriComplete ?? next.verificationUri
+					if (next.browserOpened !== true && targetUrl && typeof window !== 'undefined' && typeof window.open === 'function') {
+						try { window.open(targetUrl, '_blank', 'noopener,noreferrer') } catch {}
+					}
+					if (next.userCode && typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+						navigator.clipboard.writeText(next.userCode).then(() => { if (mounted.current) setCopiedCode(true) }).catch(() => {})
+					}
 					setDevice(next)
 					setStatus('waiting')
 					const deadline = Date.now() + (Number(next.expiresInMs) > 0 ? Number(next.expiresInMs) : 900_000)
@@ -3412,6 +3810,15 @@ function usageSlice(data, providerId, account) {
 								body: JSON.stringify({ deviceCode: next.deviceCode, ref: credentialRef }),
 							})
 							const result = await poll.json()
+							if (result?.status === 'duplicate' || result?.duplicate === true) {
+								stopPolling()
+								if (mounted.current) {
+									setDevice(null)
+									setStatus('failed')
+									setError(result.message ?? result.error ?? t(failedKey))
+								}
+								return
+							}
 							if (poll.ok && result?.ok === true && result.status === 'ok') {
 								stopPolling()
 								if (!mounted.current) return
@@ -3471,6 +3878,11 @@ function usageSlice(data, providerId, account) {
 					}
 				}
 			}
+			React.useEffect(() => {
+				if (autoStarted.current) return
+				autoStarted.current = true
+				void start()
+			}, [])
 			const waiting = status === 'starting' || status === 'waiting'
 			const confirmLabel = status === 'failed' ? 'retry' : (editing ? 'grokRelogin' : 'addOAuthAccount')
 			return h(Modal, {
@@ -3482,43 +3894,65 @@ function usageSlice(data, providerId, account) {
 				onClose,
 				busy,
 				footer: h(React.Fragment, null,
+					device === null ? null : h('a', {
+						className: 'pah-loginFallback',
+						style: { marginRight: 'auto' },
+						href: device.verificationUriComplete ?? device.verificationUri,
+						target: '_blank',
+						rel: 'noreferrer',
+					}, t('grokOpenLink')),
 					h('button', { type: 'button', className: 'pa-btnSecondary', disabled: busy, onClick: onClose }, t('cancel')),
-					h('button', {
+					status === 'failed' ? h('button', {
 						type: 'button',
 						className: 'pa-btnPrimary',
-						disabled: busy || waiting,
+						disabled: busy,
 						onClick: () => { void start() },
-					}, t(waiting ? 'grokWaitingShort' : confirmLabel))),
+					}, t('retry')) : null),
 			},
-				h('p', { className: 'pa-hint' }, t(isGpt ? 'chatgptOauthExplain' : 'grokOauthExplain')),
 				h(Field, { id: `${fieldId}-label`, label: t('accountLabel') },
 					h('input', {
 						id: `${fieldId}-label`,
 						className: 'pa-input',
 						type: 'text',
 						value: label,
-						disabled: busy || waiting,
+						disabled: busy,
 						placeholder: t(isGpt ? 'chatgptAccount' : 'grokAccount'),
-						'data-autofocus': '',
 						onChange: (event) => setLabel(event.target.value),
 					})),
-				device === null ? null : h('div', { className: 'pa-grokCode' },
-					h('span', { className: 'pa-grokCodeValue' }, device.userCode),
-					h('a', {
-						className: 'pa-btnLink',
-						href: device.verificationUriComplete ?? device.verificationUri,
-						target: '_blank',
-						rel: 'noreferrer',
-					}, t('grokOpenLink'))),
-				status === 'waiting' ? h('p', { className: 'pa-hint' }, t('grokWaiting')) : null,
-				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
+				device === null ? null : h('div', { className: 'pah-loginCodeRow' },
+					h('code', { className: 'pah-loginCode' }, device.userCode),
+					h('button', {
+						type: 'button',
+						className: 'ps-textBtn accent',
+						onClick: () => {
+							if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+								navigator.clipboard.writeText(device.userCode).then(() => { if (mounted.current) setCopiedCode(true) }).catch(() => {})
+							}
+						},
+					}, copiedCode ? '已复制' : '复制设备码')),
+				status === 'starting' ? h('p', { className: 'pa-hint', role: 'status' }, '正在打开官方登录页…') : null,
+				status === 'waiting' ? h('p', { className: 'pa-hint', role: 'status' }, '已在浏览器中打开官方登录页，输入设备码完成授权后将自动返回。') : null,
+				error === null ? null : h('p', { className: 'pa-error', role: 'alert', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, error))
 		}
 
 		/** Confirm deleting one account, optionally with its stored key. */
-		function DeleteAccountDialog({ t, operations, controller, request, onClose, onSaved }) {
+		function DeleteAccountDialog({ t, state, operations, controller, request, onClose, onSaved }) {
 			const [busy, setBusy] = React.useState(false)
 			const [removeCredential, setRemoveCredential] = React.useState(false)
 			const [error, setError] = React.useState(null)
+			const liveProvider = state?.providers?.[request.providerIndex] ?? request.provider
+			const accounts = Array.isArray(liveProvider?.accounts) ? liveProvider.accounts : []
+			const route = state?.routes?.[liveProvider?.id ?? request.provider?.id]
+			const activeRef = asString(route?.apiKeyEnv)
+			const active = accounts.find((account) => account.ref === activeRef) ?? accounts[0]
+			const removed = request.account
+			const isActive = active !== undefined && removed !== undefined && (active === removed || active.ref === removed.ref)
+			const next = accounts.find((account) => account !== removed && account.ref !== removed?.ref) ?? accounts.find((account) => account.id !== removed?.id)
+			const impact = accounts.length <= 1
+				? '这是最后一个账号，移除后该提供商将无可用账号。'
+				: isActive
+					? `该账号为当前默认账号，移除后将自动切换为「${next?.label || next?.ref || ''}」。`
+					: null
 			const submit = async () => {
 				if (busy) return
 				setBusy(true)
@@ -3533,6 +3967,10 @@ function usageSlice(data, providerId, account) {
 				setBusy(false)
 				if (result.kind === 'ok') {
 					onSaved(t('accountSaved'))
+					return
+				}
+				if (result.kind === 'in-use') {
+					setError(result.message)
 					return
 				}
 				if (result.kind === 'conflict') {
@@ -3558,6 +3996,7 @@ function usageSlice(data, providerId, account) {
 				}),
 			},
 				h('p', { className: 'pa-hint' }, `${request.account.label} · ${request.account.ref}`),
+				impact === null ? null : h('p', { className: 'pa-hint', 'data-delete-account-impact': 'true', style: { margin: 0, overflowWrap: 'anywhere' } }, impact),
 				h(CheckRow, { t, checked: removeCredential, onChange: setRemoveCredential, disabled: busy }),
 				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
 		}
@@ -3622,24 +4061,242 @@ function usageSlice(data, providerId, account) {
 					h('span', { className: 'pa-candidateMeta' }, preset.kind === 'agent' ? `Agent · ${preset.runtime}` : preset.env)))
 		}
 
-		function EditModelsDialog({ t, operations, controller, request, onClose, onSaved }) {
-			const provider = request.provider
-			const [text, setText] = React.useState(() => modelIdsToText(provider?.models))
+		/**
+		 * Checklist editor shared by the declared endpoint form, the custom API
+		 * form and the model edit dialog. Rows keep their own checked state until
+		 * toggled, removed or cleared; discovery only merges into the list.
+		 */
+		function ModelListEditor({ t, scope, items, onChange, draft, onDraftChange, disabled = false, inputId, emptyHint }) {
+			const [search, setSearch] = React.useState('')
+			const list = Array.isArray(items) ? items : []
+			React.useEffect(() => {
+				if (list.length === 0 && search !== '') setSearch('')
+			}, [list.length, search])
+			const text = typeof draft === 'string' ? draft : ''
+			const query = search.trim().toLowerCase()
+			const visible = query.length === 0 ? list : list.filter((item) => {
+				const id = String(item.model.id ?? '').toLowerCase()
+				const name = String(item.model.name ?? '').toLowerCase()
+				return id.includes(query) || name.includes(query)
+			})
+			const allVisibleSelected = visible.length > 0 && visible.every((item) => item.selected === true)
+			const update = (next) => { if (typeof onChange === 'function') onChange(next) }
+			const setDraft = (value) => { if (typeof onDraftChange === 'function') onDraftChange(value) }
+			const toggleItem = (id, selected) => {
+				update(list.map((item) => item.model.id === id ? { ...item, selected } : item))
+			}
+			const removeItem = (id) => {
+				const next = list.filter((item) => item.model.id !== id)
+				update(next)
+				if (next.length === 0) setSearch('')
+			}
+			const setVisibleSelected = (selected) => {
+				const ids = new Set(visible.map((item) => item.model.id))
+				update(list.map((item) => ids.has(item.model.id) ? { ...item, selected } : item))
+			}
+			const clearAll = () => {
+				update([])
+				setSearch('')
+			}
+			const addDraft = () => {
+				if (disabled || text.trim().length === 0) return
+				const parsed = manualModelsFromText(text)
+				if (parsed.length === 0) { setDraft(''); return }
+				const incomingIds = new Set(parsed.map((model) => model.id))
+				const knownIds = new Set(list.map((item) => item.model.id))
+				const additions = parsed.filter((model) => !knownIds.has(model.id))
+				const reselected = list.map((item) => incomingIds.has(item.model.id) && item.selected !== true ? { ...item, selected: true } : item)
+				update(mergeModelItems(reselected, additions, true))
+				setDraft('')
+			}
+			const contextTag = (model) => {
+				const label = formatContextK(model.contextWindow)
+				return label === undefined ? null : h('span', { key: 'ctx', className: 'pah-modelTag' }, label)
+			}
+			const visionTag = (model) => Array.isArray(model.input) && model.input.includes('image')
+				? h('span', { key: 'vision', className: 'pah-modelTag' }, 'vision')
+				: null
+			const rows = visible.map((item) => {
+				const context = contextTag(item.model)
+				const vision = visionTag(item.model)
+				const meta = context === null && vision === null ? null : h('span', { className: 'pah-modelMeta' }, context, vision)
+				return h('li', {
+					key: item.model.id,
+					className: 'pah-modelRow',
+					'data-model-id': item.model.id,
+					'data-selected': item.selected === true ? 'true' : 'false',
+				},
+					h('label', { className: 'pah-modelCheck' },
+						h('input', {
+							type: 'checkbox',
+							checked: item.selected === true,
+							disabled,
+							onChange: (event) => toggleItem(item.model.id, event.target.checked),
+						}),
+						h('span', { className: 'pah-modelId' }, item.model.id),
+						typeof item.model.name === 'string' && item.model.name.length > 0 && item.model.name !== item.model.id
+							? h('span', { className: 'pah-modelName' }, item.model.name)
+							: null),
+					meta,
+					h('button', {
+						type: 'button',
+						className: 'ps-textBtn pah-modelRemove',
+						'data-model-remove': item.model.id,
+						'aria-label': copy(t('modelRemoveAria'), { model: item.model.id }),
+						title: copy(t('modelRemoveAria'), { model: item.model.id }),
+						disabled,
+						onClick: () => removeItem(item.model.id),
+					}, '×'))
+			})
+			const toolbar = list.length === 0 ? null : h('div', { className: 'pah-modelToolbar' },
+				list.length > 6 ? h('input', {
+					type: 'search',
+					className: 'pa-input pah-modelSearch',
+					'data-model-search': 'true',
+					value: search,
+					disabled,
+					spellCheck: false,
+					placeholder: t('modelSearchPlaceholder'),
+					'aria-label': t('modelSearchPlaceholder'),
+					onChange: (event) => setSearch(event.target.value),
+				}) : null,
+				allVisibleSelected
+					? h('button', { type: 'button', className: 'ps-textBtn accent', 'data-model-deselect-all': 'true', disabled, onClick: () => setVisibleSelected(false) }, t('modelDeselectAll'))
+					: h('button', { type: 'button', className: 'ps-textBtn accent', 'data-model-select-all': 'true', disabled, onClick: () => setVisibleSelected(true) }, t('modelSelectAll')),
+				h('button', { type: 'button', className: 'ps-textBtn', 'data-model-clear': 'true', disabled, onClick: clearAll }, t('modelClearAll')))
+			const listBody = list.length === 0
+				? h('p', { className: 'pa-hint pah-modelEmpty', 'data-model-empty': 'true' }, emptyHint ?? t('modelListEmpty'))
+				: h(React.Fragment, null,
+					h('ul', { className: 'pah-modelList', 'data-model-list': 'true', role: 'list' }, rows),
+					visible.length === 0 ? h('p', { className: 'pah-modelNoMatch', 'data-model-no-match': 'true', role: 'status' }, t('modelNoMatch')) : null)
+			const addRow = h('div', { className: 'pah-modelAddRow' },
+				h('input', {
+					id: inputId,
+					type: 'text',
+					className: 'pa-input',
+					'data-model-add-input': 'true',
+					value: text,
+					disabled,
+					spellCheck: false,
+					autoComplete: 'off',
+					placeholder: t('modelAddPlaceholder'),
+					'aria-label': t('modelAddInputLabel'),
+					onPaste: (event) => {
+						const clipboard = event.clipboardData
+						if (disabled || clipboard === undefined || clipboard === null || typeof clipboard.getData !== 'function') return
+						const pasted = clipboard.getData('text/plain')
+						if (typeof pasted !== 'string' || !/[\r\n]/.test(pasted)) return
+						event.preventDefault()
+						const normalized = pasted.replace(/[\r\n]+/g, ' ')
+						const target = event.currentTarget
+						const start = typeof target.selectionStart === 'number' ? target.selectionStart : text.length
+						const end = typeof target.selectionEnd === 'number' ? target.selectionEnd : text.length
+						setDraft(text.slice(0, start) + normalized + text.slice(end))
+					},
+					onChange: (event) => setDraft(event.target.value),
+					onKeyDown: (event) => {
+						if (event.key === 'Enter') {
+							event.preventDefault()
+							addDraft()
+						}
+					},
+				}),
+				h('button', {
+					type: 'button',
+					className: 'pah-outlineButton',
+					'data-model-add-btn': 'true',
+					disabled: disabled || text.trim().length === 0,
+					onClick: addDraft,
+				}, t('addModelAction')))
+			return h('div', { className: 'pah-modelEditor', 'data-model-list-editor': scope }, toolbar, listBody, addRow)
+		}
+
+		/**
+		 * Edit a model provider's display name, endpoint, protocol and models.
+		 * Handles both the new `provider-edit` request and the legacy
+		 * `provider-models` request.
+		 */
+		function EditProviderDialog({ t, state, operations, controller, request, onClose, onNext, onSaved }) {
+			const provider = request?.provider
+			const route = state?.routes?.[provider?.id]
+			const native = isNativeProvider(provider?.id)
+			const isCatalog = !native && provider?.catalog === true
+			const isCustom = !native && !isCatalog
+			const initialModels = normalizeModels(provider?.models) ?? normalizeModels(route?.models) ?? []
+			const fieldId = React.useId()
+			const [name, setName] = React.useState(() => provider?.name ?? '')
+			const [baseURL, setBaseURL] = React.useState(() => asString(provider?.baseURL) ?? asString(route?.baseURL) ?? '')
+			const [api, setApi] = React.useState(() => asString(provider?.api) ?? asString(route?.api) ?? PROTOCOLS[0].value)
+			const [items, setItems] = React.useState(() => mergeModelItems([], initialModels, true))
+			const [draft, setDraft] = React.useState('')
+			const [modelsOverridden, setModelsOverridden] = React.useState(() => Array.isArray(initialModels) && initialModels.length > 0)
 			const [busy, setBusy] = React.useState(false)
+			const [discovering, setDiscovering] = React.useState(false)
 			const [error, setError] = React.useState(null)
+			const [probeError, setProbeError] = React.useState(null)
 			if (provider === undefined) return null
+			const effectiveModels = selectedModelsOf(items, draft)
+			const willOverride = isCatalog ? modelsOverridden || effectiveModels.length > 0 : true
+			const catalogInUse = isCatalog && !willOverride
+			const handleItemsChange = (next) => {
+				setItems(next)
+				if (isCatalog && next.length > 0 && !modelsOverridden) setModelsOverridden(true)
+			}
+			const resetCatalog = () => {
+				if (busy) return
+				setItems([])
+				setDraft('')
+				setModelsOverridden(false)
+				setProbeError(null)
+			}
+			const probe = async () => {
+				if (busy || discovering) return
+				setDiscovering(true)
+				setProbeError(null)
+				const trimmed = baseURL.trim()
+				const target = {
+					provider: provider.id,
+					...(trimmed.length > 0 ? { baseURL: trimmed } : {}),
+					...(isCustom ? { api } : {}),
+				}
+				let result
+				try {
+					result = await operations.discover(target)
+				} catch (failure) {
+					setDiscovering(false)
+					setProbeError(messageOf(failure))
+					return
+				}
+				setDiscovering(false)
+				if (result.kind !== 'found') {
+					setProbeError(copy(t('probeFailedOptional'), { error: result.message ?? t('testFailedLoad') }))
+					return
+				}
+				const found = result.models.map(discoveredModel).filter((model) => model !== undefined)
+				if (found.length === 0) {
+					setProbeError(t('discoverEmptyOptional'))
+					return
+				}
+				setItems((previous) => mergeModelItems(previous, found, true))
+				setModelsOverridden(true)
+			}
 			const submit = async () => {
 				if (busy) return
 				setBusy(true)
 				setError(null)
-				const result = await operations.updateProviderModels({
+				const trimmedName = name.trim()
+				const result = await operations.updateProvider({
 					providerIndex: request.providerIndex,
 					provider,
-					models: manualModelsFromText(text),
+					name: trimmedName,
+					baseURL: native ? undefined : baseURL,
+					api: isCustom ? api : undefined,
+					models: native ? [] : effectiveModels,
+					modelsOverridden: native ? false : (isCatalog ? willOverride : true),
 				})
 				setBusy(false)
 				if (result.kind === 'ok') {
-					onSaved(copy(t(result.routeActive === true ? 'modelsSaved' : 'modelsSavedInactive'), { provider: provider.name }))
+					onSaved(copy(t(result.routeActive === true ? 'modelsSaved' : 'modelsSavedInactive'), { provider: trimmedName }))
 					return
 				}
 				if (result.kind === 'conflict') {
@@ -3649,33 +4306,256 @@ function usageSlice(data, providerId, account) {
 				}
 				setError(result.key === undefined ? result.message ?? '' : t(result.key))
 			}
+			const remove = () => {
+				if (busy) return
+				onClose()
+				onNext({ kind: 'provider-delete', providerIndex: request.providerIndex, provider })
+			}
+			const nameField = h(Field, { key: 'name', id: `${fieldId}-name`, label: t('providerName') },
+				h('input', {
+					id: `${fieldId}-name`,
+					className: 'pa-input',
+					type: 'text',
+					value: name,
+					disabled: busy,
+					spellCheck: false,
+					'data-edit-provider-name': 'true',
+					onChange: (event) => setName(event.target.value),
+				}))
+			const baseUrlField = native ? null : h(Field, { key: 'baseurl', id: `${fieldId}-baseurl`, label: t('baseUrl') },
+				h('input', {
+					id: `${fieldId}-baseurl`,
+					className: 'pa-input',
+					type: 'url',
+					value: baseURL,
+					disabled: busy,
+					spellCheck: false,
+					placeholder: isCatalog ? t('editProviderDefaultBaseUrl') : t('baseUrlPlaceholder'),
+					'data-edit-provider-baseurl': 'true',
+					onChange: (event) => setBaseURL(event.target.value),
+				}))
+			const apiField = isCustom ? h(Field, { key: 'api', id: `${fieldId}-api`, label: t('customApi') },
+				h('select', {
+					id: `${fieldId}-api`,
+					className: 'pa-input',
+					value: api,
+					disabled: busy,
+					'data-edit-provider-api': 'true',
+					onChange: (event) => setApi(event.target.value),
+				}, PROTOCOLS.map((option) => h('option', { key: option.value, value: option.value }, t(option.key))))) : null
+			const description = native ? t('editProviderOauthDescription') : isCatalog ? t('editProviderCatalogDescription') : t('editModelsDescription')
+			const countBadge = willOverride && effectiveModels.length > 0
+				? h('span', { key: 'count', className: 'pa-chip', 'data-edit-provider-model-count': 'true' }, copy(t('modelsReady'), { count: effectiveModels.length }))
+				: isCatalog && !willOverride
+					? h('span', { key: 'catalog', className: 'pa-chip', 'data-model-catalog-badge': 'true' }, t('modelCatalogInUse'))
+					: null
+			const modelsSection = native ? null : h('div', { key: 'models', className: 'pah-modelsBlock' },
+				h('div', { className: 'pah-sectionHead' },
+					h('div', { className: 'pah-modelsHeading' },
+						h('h3', { className: 'pah-sectionTitle' }, t('modelsSectionTitle')),
+						countBadge),
+					h('div', { className: 'pah-inlineActions' },
+						isCatalog && modelsOverridden ? h('button', {
+							type: 'button',
+							className: 'pah-outlineButton',
+							'data-model-reset-catalog': 'true',
+							disabled: busy || discovering,
+							onClick: resetCatalog,
+						}, t('restoreBuiltinCatalog')) : null,
+						h('button', {
+							type: 'button',
+							className: 'pah-outlineButton',
+							'data-edit-provider-discover': 'true',
+							disabled: busy || discovering,
+							onClick: () => { void probe() },
+						}, t(discovering ? 'discovering' : 'discover')))),
+				probeError === null ? null : h('p', { className: 'pa-error', role: 'alert', 'data-edit-provider-probe-error': 'true' }, probeError),
+				h(ModelListEditor, {
+					key: 'edit-models',
+					t,
+					scope: 'edit',
+					items,
+					onChange: handleItemsChange,
+					draft,
+					onDraftChange: setDraft,
+					disabled: busy,
+					inputId: `${fieldId}-models`,
+					emptyHint: catalogInUse ? t('modelCatalogEmptyHint') : undefined,
+				}))
+			const footer = h('div', { className: 'pah-editFooter' },
+				h('button', {
+					type: 'button',
+					className: 'pa-btnDanger',
+					'data-edit-provider-remove': 'true',
+					disabled: busy,
+					onClick: remove,
+				}, t('removeProviderAction')),
+				h('div', { className: 'pah-editFooterActions' },
+					h(DialogActions, {
+						t,
+						busy,
+						confirmLabel: 'saveModels',
+						onCancel: onClose,
+						onConfirm: () => { void submit() },
+					})))
 			return h(Modal, {
 				t,
-				title: copy(t('editModelsTitle'), { provider: provider.name }),
-				description: t('editModelsDescription'),
+				title: copy(t('editProviderTitle'), { provider: provider.name }),
+				description,
 				onClose,
 				busy,
-				footer: h(DialogActions, {
-					t,
-					busy,
-					confirmLabel: 'saveModels',
-					onCancel: onClose,
-					onConfirm: () => { void submit() },
-				}),
+				footer,
 			},
-				h(Field, { key: 'models', id: 'provider-models-editor', label: t('manualModels'), hint: t('manualModelsHint') },
-					h('textarea', {
-						id: 'provider-models-editor',
-						className: 'pa-input',
-						rows: 5,
-						value: text,
-						disabled: busy,
-						spellCheck: false,
-						placeholder: t('manualModelsPlaceholder'),
-						'data-edit-models': 'true',
-						onChange: (event) => setText(event.target.value),
-					})),
+				h('div', { className: 'pah-fieldsStack' },
+					nameField,
+					baseUrlField,
+					apiField),
+				modelsSection,
 				error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
+		}
+
+		/** Split an ACP launch-argument line into argv entries, honoring quotes. */
+		function parseAcpArgsInput(text) {
+			const source = String(text ?? '')
+			const args = []
+			let current = ''
+			let token = false
+			let quote = null
+			for (let index = 0; index < source.length; index += 1) {
+				const ch = source[index]
+				if (quote !== null) {
+					if (ch === quote) { quote = null; continue }
+					if (ch === '\\' && quote === '"' && index + 1 < source.length) {
+						current += source[index + 1]
+						index += 1
+						continue
+					}
+					current += ch
+					token = true
+					continue
+				}
+				if (ch === '"' || ch === "'") { quote = ch; token = true; continue }
+				if (ch === '\\' && index + 1 < source.length) {
+					current += source[index + 1]
+					index += 1
+					token = true
+					continue
+				}
+				if (/\s/.test(ch)) {
+					if (token) { args.push(current); current = ''; token = false }
+					continue
+				}
+				current += ch
+				token = true
+			}
+			if (quote !== null) return { ok: false }
+			if (token) args.push(current)
+			return { ok: true, args }
+		}
+
+		/** Format argv entries for the inline editor without losing spaces inside an argument. */
+		function formatAcpArgsInput(args) {
+			return (Array.isArray(args) ? args : []).map((arg) => {
+				const value = String(arg)
+				return /[\s"'\\]/.test(value) ? JSON.stringify(value) : value
+			}).join(' ')
+		}
+
+		const CUSTOM_AGENT_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
+		let customEnvRowSequence = 0
+		function nextCustomEnvRowId() {
+			customEnvRowSequence += 1
+			return `env-row-${customEnvRowSequence}`
+		}
+
+		/** Build editable env rows from a provider snapshot's staticEnv map. */
+		function staticEnvToRows(env) {
+			if (env === null || typeof env !== 'object') return []
+			return Object.entries(env).map(([key, value]) => ({
+				id: nextCustomEnvRowId(),
+				key,
+				value: value === null || value === undefined ? '' : String(value),
+			}))
+		}
+
+		/** Validate structured env rows and fold them into the staticEnv record. */
+		function rowsToCustomStaticEnv(rows, t) {
+			const env = {}
+			const seen = new Set()
+			const list = Array.isArray(rows) ? rows : []
+			for (const row of list) {
+				const key = String(row?.key ?? '').trim()
+				const value = String(row?.value ?? '')
+				if (key.length === 0 && value === '') continue
+				if (key.length === 0) return { ok: false, message: t('customAgentEnvKeyRequired') }
+				if (!CUSTOM_AGENT_ENV_KEY_PATTERN.test(key)) return { ok: false, message: t('customAgentEnvKeyInvalid') }
+				if (seen.has(key)) return { ok: false, message: t('customAgentEnvDuplicate') }
+				seen.add(key)
+				Object.defineProperty(env, key, { value, enumerable: true, configurable: true, writable: true })
+			}
+			return { ok: true, env }
+		}
+
+		/** Structured key/value editor shared by the add form and the ACP config editor. */
+		function EnvVarListEditor({ t, rows, onChange, disabled = false, edit = false }) {
+			const list = Array.isArray(rows) ? rows : []
+			const patchRow = (index, field, value) => onChange(list.map((row, at) => at === index ? { ...row, [field]: value } : row))
+			const addRow = () => onChange([...list, { id: nextCustomEnvRowId(), key: '', value: '' }])
+			const removeRow = (index) => onChange(list.filter((_, at) => at !== index))
+			return h('div', {
+				className: 'pah-envEditor',
+				'data-custom-agent-env-editor': 'true',
+				...(edit ? { 'data-custom-agent-edit-env-editor': 'true' } : {}),
+			},
+				list.length === 0 ? h('p', { key: 'env-empty', className: 'pa-hint', style: { margin: 0, overflowWrap: 'anywhere' } }, t('customAgentEnvEmpty')) : null,
+				...list.map((row, index) => h('div', { key: row.id ?? index, className: 'pah-envRow', 'data-env-row': index },
+					h('input', {
+						className: 'pa-input',
+						type: 'text',
+						value: row.key ?? '',
+						disabled,
+						spellCheck: false,
+						autoCapitalize: 'off',
+						placeholder: 'API_BASE_URL',
+						'aria-label': t('customAgentEnvKey'),
+						'data-env-key': 'true',
+						onChange: (event) => patchRow(index, 'key', event.target.value),
+					}),
+					h('input', {
+						className: 'pa-input',
+						type: 'text',
+						value: row.value ?? '',
+						disabled,
+						spellCheck: false,
+						placeholder: t('customAgentEnvValuePlaceholder'),
+						'aria-label': t('customAgentEnvValue'),
+						'data-env-value': 'true',
+						onChange: (event) => patchRow(index, 'value', event.target.value),
+					}),
+					h('button', {
+						type: 'button',
+						className: 'ps-textBtn',
+						disabled,
+						'data-env-remove': 'true',
+						onClick: () => removeRow(index),
+					}, t('customAgentEnvRemove')))),
+				h('button', {
+					key: 'env-add',
+					type: 'button',
+					className: 'pah-outlineButton',
+					disabled,
+					'data-env-add': 'true',
+					onClick: addRow,
+				}, t('customAgentEnvAdd')))
+		}
+
+		/** Derive a readable display name from the launch command basename. */
+		function deriveCustomAgentName(command) {
+			const raw = String(command ?? '').trim()
+			if (raw.length === 0) return ''
+			const unquoted = raw.replace(/^['"]|['"]$/g, '')
+			const basename = unquoted.split(/[\\/]/).filter((part) => part.length > 0).pop() ?? unquoted
+			return basename.replace(/\.(?:exe|cmd|bat|com|ps1|sh|mjs|cjs|js)$/i, '') || basename
 		}
 
 		/** Add a provider: catalog preset or hand-declared endpoint. */
@@ -3707,8 +4587,17 @@ function usageSlice(data, providerId, account) {
 			const [customKey, setCustomKey] = React.useState('')
 			const [customLabel, setCustomLabel] = React.useState(t('primaryAccountLabel'))
 			const [customRef, setCustomRef] = React.useState('')
-			const [models, setModels] = React.useState([])
-			const [customManualModels, setCustomManualModels] = React.useState('')
+			const [customItems, setCustomItems] = React.useState([])
+			const [customDraft, setCustomDraft] = React.useState('')
+			// Custom Agent (ACP) mode draft.
+			const [acpAgentName, setAcpAgentName] = React.useState('')
+			const [acpCommand, setAcpCommand] = React.useState('')
+			const [acpArgsText, setAcpArgsText] = React.useState('')
+			const [acpEnvRows, setAcpEnvRows] = React.useState([])
+			const [acpLoginHint, setAcpLoginHint] = React.useState('')
+			const [acpSummary, setAcpSummary] = React.useState('')
+			const [acpTestState, setAcpTestState] = React.useState(null)
+			const [acpTesting, setAcpTesting] = React.useState(false)
 			// OAuth preset (Grok Build): the sign-in runs inside the dialog.
 			const [oauthStatus, setOauthStatus] = React.useState('idle')
 			const [oauthDevice, setOauthDevice] = React.useState(null)
@@ -3717,19 +4606,19 @@ function usageSlice(data, providerId, account) {
 			const [oauthCode, setOauthCode] = React.useState('')
 			// A declared preset carries its own endpoint, so the catalog form has to
 			// discover its models before the provider can be created.
-			const [declaredModels, setDeclaredModels] = React.useState([])
+			const [declaredItems, setDeclaredItems] = React.useState([])
 			const [declaredBusy, setDeclaredBusy] = React.useState(false)
 			const [declaredError, setDeclaredError] = React.useState(null)
 			const [declaredBaseURL, setDeclaredBaseURL] = React.useState('')
-			const [declaredManualModels, setDeclaredManualModels] = React.useState('')
+			const [declaredDraft, setDeclaredDraft] = React.useState('')
 			const oauthPollRef = React.useRef(null)
 			React.useEffect(() => () => {
 				if (oauthPollRef.current !== null) clearInterval(oauthPollRef.current)
 			}, [])
 			const [discovering, setDiscovering] = React.useState(false)
 			const preset = providerPresets.find((candidate) => candidate.id === presetId)
-			const effectiveDeclaredModels = mergeModelLists(declaredModels, manualModelsFromText(declaredManualModels))
-			const effectiveCustomModels = mergeModelLists(models, manualModelsFromText(customManualModels))
+			const effectiveDeclaredModels = selectedModelsOf(declaredItems, declaredDraft)
+			const effectiveCustomModels = selectedModelsOf(customItems, customDraft)
 			const choose = (candidate) => {
 				setPresetId(candidate.id)
 				setName(candidate.name)
@@ -3741,8 +4630,8 @@ function usageSlice(data, providerId, account) {
 				setOauthEmail(undefined)
 				setOauthError(null)
 				setDeclaredBaseURL(asString(candidate.baseURL) ?? '')
-				setDeclaredManualModels(modelIdsToText(candidate.models))
-				setDeclaredModels([])
+				setDeclaredDraft('')
+				setDeclaredItems(mergeModelItems([], presetModelValues(candidate.models), true))
 				setDeclaredBusy(false)
 				setDeclaredError(null)
 			}
@@ -3764,7 +4653,6 @@ function usageSlice(data, providerId, account) {
 				}
 				setDiscovering(true)
 				setError(null)
-				setModels([])
 				const result = await operations.discover({ baseURL: endpoint, api: protocol, apiKey: customKey.trim() })
 				setDiscovering(false)
 				if (result.kind !== 'found') {
@@ -3776,8 +4664,7 @@ function usageSlice(data, providerId, account) {
 					setError(t('discoverEmptyOptional'))
 					return
 				}
-				setCustomManualModels(modelIdsToText(found))
-				setModels(found)
+				setCustomItems((previous) => mergeModelItems(previous, found, true))
 			}
 			/**
 			 * The custom endpoint's credential reference: the typed name once there
@@ -3836,6 +4723,14 @@ function usageSlice(data, providerId, account) {
 								body: JSON.stringify({ deviceCode: device.deviceCode }),
 							})
 							const result = await poll.json()
+							if (result?.status === 'duplicate' || result?.duplicate === true) {
+								clearInterval(oauthPollRef.current)
+								oauthPollRef.current = null
+								setOauthStatus('failed')
+								setOauthError(result.message ?? result.error ?? t(loginFailedKey))
+								setOauthDevice(null)
+								return
+							}
 							if (result?.status === 'ok') {
 								clearInterval(oauthPollRef.current)
 								oauthPollRef.current = null
@@ -3899,9 +4794,9 @@ function usageSlice(data, providerId, account) {
 						body: JSON.stringify({ flowId: oauthDevice.flowId, code: oauthCode.trim() }),
 					})
 					const result = await response.json()
-					if (!result?.ok || !response.ok) {
+					if (result?.duplicate === true || !result?.ok || !response.ok) {
 						setOauthStatus('waiting')
-						setOauthError(result?.error ?? t('geminiLoginFailed'))
+						setOauthError(result?.error ?? result?.message ?? t('geminiLoginFailed'))
 						return
 					}
 					const verified = geminiIdentityLabel(result.tokens?.email, result.tokens?.userId)
@@ -3945,7 +4840,6 @@ function usageSlice(data, providerId, account) {
 				}
 				setDeclaredBusy(true)
 				setDeclaredError(null)
-				setDeclaredModels([])
 				const result = await operations.discover({ baseURL: endpoint, api: preset.api, apiKey: key.trim() })
 				setDeclaredBusy(false)
 				if (result.kind !== 'found') {
@@ -3957,10 +4851,119 @@ function usageSlice(data, providerId, account) {
 					setDeclaredError(t('discoverEmptyOptional'))
 					return
 				}
-				setDeclaredManualModels(modelIdsToText(found))
-				setDeclaredModels(found)
+				setDeclaredItems((previous) => mergeModelItems(previous, found, true))
+			}
+			const readAcpDraft = () => {
+				const envResult = rowsToCustomStaticEnv(acpEnvRows, t)
+				if (!envResult.ok) return envResult
+				const argsResult = parseAcpArgsInput(acpArgsText)
+				if (!argsResult.ok) return { ok: false, message: t('customAgentArgsInvalid') }
+				const name = acpAgentName.trim()
+				const command = acpCommand.trim()
+				if (command.length === 0) return { ok: false, message: t('customAgentCommandRequired') }
+				return {
+					ok: true,
+					name,
+					command,
+					acpArgs: argsResult.args,
+					staticEnv: envResult.env,
+					loginCommandText: acpLoginHint.trim(),
+					summary: acpSummary.trim(),
+				}
+			}
+			const testCustomAgent = async () => {
+				if (busy || acpTesting) return
+				setError(null)
+				const draft = readAcpDraft()
+				if (!draft.ok) {
+					setAcpTestState({ ok: false, text: draft.message })
+					return
+				}
+				setAcpTesting(true)
+				setAcpTestState(null)
+				try {
+					const response = await fetch('/api/provider-external-agents', {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({
+							action: 'test-custom',
+							name: draft.name,
+							command: draft.command,
+							acpArgs: draft.acpArgs,
+							staticEnv: draft.staticEnv,
+						}),
+					})
+					let body = null
+					try { body = await response.json() } catch { body = null }
+					if (response.ok === false || body?.ok !== true) throw new Error(body?.error ?? `HTTP ${response.status}`)
+					const agent = typeof body.agentName === 'string' && body.agentName.length > 0 ? body.agentName : (draft.name || deriveCustomAgentName(draft.command))
+					const elapsed = typeof body.elapsedMs === 'number' ? body.elapsedMs : '—'
+					setAcpTestState({ ok: true, text: copy(t('customAgentTestOk'), { agent, elapsedMs: elapsed }) })
+				} catch (caught) {
+					setAcpTestState({ ok: false, text: messageOf(caught) })
+				} finally {
+					setAcpTesting(false)
+				}
+			}
+			const submitCustomAgent = async () => {
+				if (busy) return
+				const draft = readAcpDraft()
+				if (!draft.ok) {
+					setError(draft.message)
+					return
+				}
+				setBusy(true)
+				setError(null)
+				try {
+					const response = await fetch('/api/provider-external-agents', {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({
+							action: 'add-custom-provider',
+							name: draft.name,
+							command: draft.command,
+							acpArgs: draft.acpArgs,
+							staticEnv: draft.staticEnv,
+							loginCommandText: draft.loginCommandText,
+							summary: draft.summary,
+						}),
+					})
+					let body = null
+					try { body = await response.json() } catch { body = null }
+					if (response.ok === false || body?.ok !== true) throw new Error(body?.error ?? `HTTP ${response.status}`)
+					const providers = Array.isArray(body.providers) ? body.providers : []
+					const responseProvider = body.provider
+					const createdId = typeof responseProvider === 'string'
+						? responseProvider.trim()
+						: (typeof responseProvider?.id === 'string' ? responseProvider.id : '')
+					const createdProvider = (responseProvider !== null && typeof responseProvider === 'object' ? responseProvider : undefined)
+						?? (createdId.length > 0 ? providers.find((provider) => provider?.id === createdId) : undefined)
+					const createdName = (typeof createdProvider?.name === 'string' && createdProvider.name.trim().length > 0 ? createdProvider.name : '')
+						|| draft.name
+						|| deriveCustomAgentName(draft.command)
+					const cached = Array.isArray(externalAgentsUiCache.providers) ? externalAgentsUiCache.providers : []
+					const nextProviders = Array.isArray(body.providers)
+						? body.providers
+						: createdProvider !== undefined && typeof createdProvider.id === 'string'
+							? [...cached.filter((provider) => provider.id !== createdProvider.id), createdProvider]
+							: cached
+					Object.assign(externalAgentsUiCache, { at: Date.now(), providers: nextProviders })
+					notifyExternalAgentsChanged()
+					notifyAccountsChanged({ provider: createdId })
+					setBusy(false)
+					if (typeof onSaved === 'function') onSaved(copy(t('providerAdded'), { provider: createdName }))
+				} catch (caught) {
+					setBusy(false)
+					setError(messageOf(caught))
+				}
 			}
 			const submit = async () => {
+				if (mode === 'custom-agent') {
+					await submitCustomAgent()
+					return
+				}
 				if (busy) return
 				setBusy(true)
 				setError(null)
@@ -4019,7 +5022,7 @@ function usageSlice(data, providerId, account) {
 			}, [])
 			const visible = [...providerPresets].sort(compareProviderNames)
 			const providerGroups = [
-				{ kind: 'model', label: t('modeCatalog') },
+				{ kind: 'model', label: t('providerGroupModels') },
 				{ kind: 'agent', label: t('providerGroupAgents') },
 			]
 			const providerField = h(Field, { key: 'provider', id: `${fieldId}-preset`, label: t('providerField') },
@@ -4087,17 +5090,7 @@ function usageSlice(data, providerId, account) {
 						}, t(declaredBusy ? 'discovering' : 'discover'))),
 					declaredError === null ? null : h('p', { className: 'pah-error', role: 'alert' }, declaredError),
 					h(Field, { key: 'manual', id: `${fieldId}-declared-models`, label: t('manualModels'), hint: t('manualModelsHint') },
-						h('textarea', {
-							id: `${fieldId}-declared-models`,
-							className: 'pa-input',
-							rows: 3,
-							value: declaredManualModels,
-							disabled: busy,
-							spellCheck: false,
-							placeholder: t('manualModelsPlaceholder'),
-							'data-declared-models': 'true',
-							onChange: (event) => setDeclaredManualModels(event.target.value),
-						})))
+						h(ModelListEditor, { key: preset?.id, t, scope: 'declared', items: declaredItems, onChange: setDeclaredItems, draft: declaredDraft, onDraftChange: setDeclaredDraft, disabled: busy, inputId: `${fieldId}-declared-models` })))
 			const catalogAdvanced = h('details', { key: 'advanced', className: 'pah-details' },
 				h('summary', null, t('advanced')),
 				h('div', { className: 'pah-grid' },
@@ -4122,11 +5115,11 @@ function usageSlice(data, providerId, account) {
 						className: 'pa-btnPrimary',
 						disabled: busy || oauthStatus === 'waiting' || oauthStatus === 'starting' || oauthStatus === 'exchanging',
 						onClick: () => { void startOauth() },
-					}, t(oauthStatus === 'ok' ? 'grokRelogin' : oauthStatus === 'waiting' ? 'grokWaitingShort' : 'grokLogin'))),
+					}, t(oauthStatus === 'ok' ? 'grokRelogin' : oauthStatus === 'failed' ? 'retry' : oauthStatus === 'waiting' ? 'grokWaitingShort' : 'grokLogin'))),
 				oauthDevice === null ? null : preset.id === GEMINI_PROVIDER ? h('div', { className: 'pah-fieldsStack' },
 					h('p', { className: 'pa-hint' }, t('geminiWaiting')),
 					h('a', { className: 'pa-btnLink', href: oauthDevice.authUrl, target: '_blank', rel: 'noreferrer' }, t('geminiOpenLink')),
-					Field({ id: `${fieldId}-gcode`, label: t('geminiCodeLabel') },
+					h(Field, { id: `${fieldId}-gcode`, label: t('geminiCodeLabel') },
 						h('input', {
 							id: `${fieldId}-gcode`,
 							className: 'pa-input',
@@ -4156,16 +5149,25 @@ function usageSlice(data, providerId, account) {
 				oauthStatus === 'ok'
 					? h('p', { className: 'pa-hint pa-testOk' }, copy(t(preset.id === GEMINI_PROVIDER ? 'geminiSignedIn' : preset.id === CHATGPT_PROVIDER ? 'chatgptSignedIn' : 'grokSignedIn'), { account: oauthEmail ?? t(preset.id === GEMINI_PROVIDER ? 'geminiAccount' : preset.id === CHATGPT_PROVIDER ? 'chatgptAccount' : 'grokAccount') }))
 					: null,
-				oauthError === null ? null : h('p', { className: 'pa-hint pa-error', role: 'alert' }, oauthError))
+				oauthError === null ? null : h('p', { className: 'pa-hint pa-error', role: 'alert', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, oauthError))
 			const catalogPanel = h('div', { key: 'panel', id: `${fieldId}-panel`, role: 'tabpanel', className: 'pah-addPanel', 'data-add-mode': 'catalog' },
 				providerField,
 				presetHint,
 				preset?.kind === 'agent'
-					? (preset.id === 'grok-build'
-						? h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-oauthBox' }, h(AgentProvidersCard, { t, embedded: true }))
-						: h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-oauthBox' },
-							h('div', { className: 'ps-identity' }, h('span', { className: 'ps-name' }, 'Google AI Plan'), h('span', { className: 'ps-tag' }, '智能体'), h('span', { className: 'ps-tag ps-ok' }, 'agy ACP')),
-							h('span', { className: 'ps-count' }, '在「提供商」的智能体列表里点击「管理账号」登录')))
+				? (preset.id === 'grok-build' || preset.id === 'google-ai-plan'
+					? h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-agentSection' },
+						h(BuiltinAgentAddBox, {
+							key: preset.id,
+							t,
+							providerId: preset.id,
+							name: preset.id === 'grok-build' ? 'Grok Build' : 'Antigravity',
+							onClose,
+						}))
+					: isExternalAgentUiId(preset.id)
+						? h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-agentSection' },
+							h(ExternalAgentAddBox, { key: preset.id, t, preset, onSaved, onClose }))
+						: h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-agentSection' },
+							h('span', { className: 'ps-count' }, '该智能体提供商暂未接入。')))
 					: h(React.Fragment, null,
 						oauthSection,
 						declaredEndpoint,
@@ -4241,18 +5243,94 @@ function usageSlice(data, providerId, account) {
 							onClick: () => { void discover() },
 						}, t(discovering ? 'discovering' : 'discover'))),
 					h(Field, { key: 'manual', id: `${fieldId}-manual-models`, label: t('manualModels'), hint: t('manualModelsHint') },
-						h('textarea', {
-							id: `${fieldId}-manual-models`,
+						h(ModelListEditor, { t, scope: 'custom', items: customItems, onChange: setCustomItems, draft: customDraft, onDraftChange: setCustomDraft, disabled: busy, inputId: `${fieldId}-manual-models` }))),
+				customAdvanced)
+			const acpField = (key, id, label, control, hint) => h(Field, { key, id, label, ...(hint === undefined ? {} : { hint }) }, control)
+			const acpPanel = h('div', { key: 'panel', id: `${fieldId}-panel`, role: 'tabpanel', className: 'pah-addPanel', 'data-add-mode': 'custom-agent' },
+				h('div', { key: 'main', className: 'pah-grid' },
+					h(Field, { key: 'command', id: `${fieldId}-acp-command`, label: t('customAgentCommand'), hint: t('customAgentCommandHint') },
+						h('input', {
+							id: `${fieldId}-acp-command`,
 							className: 'pa-input',
-							rows: 3,
-							value: customManualModels,
+							type: 'text',
+							value: acpCommand,
 							disabled: busy,
 							spellCheck: false,
-							placeholder: t('manualModelsPlaceholder'),
-							'data-custom-models': 'true',
-							onChange: (event) => setCustomManualModels(event.target.value),
+							placeholder: t('customAgentCommandPlaceholder'),
+							'data-custom-agent-command': 'true',
+							'data-autofocus': '',
+							onChange: (event) => setAcpCommand(event.target.value),
+						})),
+					h(Field, { key: 'args', id: `${fieldId}-acp-args`, label: t('customAgentArgs'), hint: t('customAgentArgsHint') },
+						h('input', {
+							id: `${fieldId}-acp-args`,
+							className: 'pa-input',
+							type: 'text',
+							value: acpArgsText,
+							disabled: busy,
+							spellCheck: false,
+							placeholder: t('customAgentArgsPlaceholder'),
+							'data-custom-agent-args': 'true',
+							onChange: (event) => setAcpArgsText(event.target.value),
+						})),
+					h(Field, { key: 'name', id: `${fieldId}-acp-name`, label: t('customAgentName') },
+						h('input', {
+							id: `${fieldId}-acp-name`,
+							className: 'pa-input',
+							type: 'text',
+							value: acpAgentName,
+							disabled: busy,
+							placeholder: t('customAgentNamePlaceholder'),
+							'data-custom-agent-name': 'true',
+							onChange: (event) => setAcpAgentName(event.target.value),
 						}))),
-				customAdvanced)
+				h('div', { key: 'test', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: 0 } },
+					h('button', {
+						type: 'button',
+						className: 'pah-outlineButton',
+						disabled: busy || acpTesting,
+						'data-custom-agent-test': 'true',
+						onClick: () => { void testCustomAgent() },
+					}, acpTesting ? t('customAgentTesting') : t('customAgentTest')),
+					acpTestState === null
+						? null
+						: h('p', {
+							key: 'result',
+							className: acpTestState.ok ? 'pa-hint pa-testOk' : 'pah-error',
+							role: acpTestState.ok ? 'status' : 'alert',
+							'data-custom-agent-test-result': acpTestState.ok ? 'ok' : 'error',
+							style: { margin: 0, flex: '1 1 240px', minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
+						}, acpTestState.text)),
+				h('details', { key: 'advanced', className: 'pah-details' },
+					h('summary', null, t('advanced')),
+					h('div', { className: 'pah-grid' },
+						h('div', { key: 'env', style: { gridColumn: '1 / -1', minWidth: 0 } },
+							acpField('env', `${fieldId}-acp-env`, t('customAgentEnv'), h(EnvVarListEditor, {
+								t,
+								rows: acpEnvRows,
+								onChange: setAcpEnvRows,
+								disabled: busy,
+							}), t('customAgentEnvHint'))),
+						acpField('login-hint', `${fieldId}-acp-login-hint`, t('customAgentLoginHint'), h('input', {
+							id: `${fieldId}-acp-login-hint`,
+							className: 'pa-input',
+							type: 'text',
+							value: acpLoginHint,
+							disabled: busy,
+							placeholder: 'my-agent login',
+							'data-custom-agent-login-hint': 'true',
+							onChange: (event) => setAcpLoginHint(event.target.value),
+						}), t('customAgentLoginHintHint')),
+						acpField('summary', `${fieldId}-acp-summary`, t('customAgentSummary'), h('input', {
+							id: `${fieldId}-acp-summary`,
+							className: 'pa-input',
+							type: 'text',
+							value: acpSummary,
+							disabled: busy,
+							placeholder: t('customAgentSummaryPlaceholder'),
+							'data-custom-agent-summary': 'true',
+							onChange: (event) => setAcpSummary(event.target.value),
+						})))))
 			const isAgentAdd = mode === 'catalog' && preset?.kind === 'agent'
 			return h('div', {
 				ref: panelRef,
@@ -4285,9 +5363,18 @@ function usageSlice(data, providerId, account) {
 							'aria-selected': mode === 'custom',
 							disabled: busy,
 							onClick: () => { setMode('custom'); setError(null) },
-						}, t('modeCustom'))),
-					h('p', { className: 'pah-addHint' }, t(mode === 'catalog' ? 'addCatalogHint' : 'addCustomHint'))),
-				[mode === 'catalog' ? catalogPanel : customPanel, error === null ? null : h('p', { key: 'error', className: 'pah-error', role: 'alert' }, error)],
+						}, t('modeCustom')),
+						h('button', {
+							type: 'button',
+							role: 'tab',
+							className: 'pah-segButton',
+							'aria-selected': mode === 'custom-agent',
+							'data-add-tab': 'custom-agent',
+							disabled: busy,
+							onClick: () => { setMode('custom-agent'); setError(null) },
+						}, t('modeCustomAgent'))),
+					h('p', { className: 'pah-addHint' }, mode === 'catalog' ? t('addCatalogHint') : mode === 'custom' ? t('addCustomHint') : t('addCustomAgentHint'))),
+				[mode === 'catalog' ? catalogPanel : mode === 'custom' ? customPanel : acpPanel, error === null ? null : h('p', { key: 'error', className: 'pah-error', role: 'alert' }, error)],
 				h('div', { className: 'pah-editorFooter' },
 					isAgentAdd
 						? h('button', { type: 'button', className: 'pa-btnSecondary', disabled: busy, onClick: onClose }, t('cancel'))
@@ -4298,7 +5385,7 @@ function usageSlice(data, providerId, account) {
 							busyLabel: 'creating',
 							onCancel: onClose,
 							onConfirm: submit,
-							confirmDisabled: state.status !== 'ready' || state.writable !== true,
+							confirmDisabled: mode === 'custom-agent' ? false : (state.status !== 'ready' || state.writable !== true),
 						})))
 		}
 		//#endregion
@@ -4698,83 +5785,2026 @@ function usageSlice(data, providerId, account) {
 				} : undefined,
 			}
 		}
-		const googleAccountsUiCache = { at: 0, accounts: [], auth: null }
+		/**
+		 * The official external Agent Providers share one Host snapshot endpoint.
+		 * A short module cache avoids a loading flicker when the settings page, the
+		 * add dialog, or the account dialog remounts.
+		 */
+		const EXTERNAL_AGENTS_API = '/api/provider-external-agents'
+		const EXTERNAL_AGENTS_CHANGED_EVENT = 'dsh-external-agents-changed'
+		const ACCOUNTS_CHANGED_EVENT = 'dsh-provider-hub:accounts-changed'
+		const EXTERNAL_AGENTS_CACHE_MS = 5000
+		const EXTERNAL_AGENT_UI_IDS = Object.freeze([
+			'github-copilot', 'codebuddy', 'kiro', 'devin', 'qoder',
+			'auggie', 'amp', 'factory-droid', 'junie', 'muse-code',
+		])
+		const externalAgentsUiCache = { at: 0, providers: [] }
+		function isExternalAgentUiId(id) {
+			return EXTERNAL_AGENT_UI_IDS.includes(id)
+		}
+		/** Tell every mounted external-Agent surface to re-read the Host snapshot. */
+		function notifyExternalAgentsChanged() {
+			if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+				window.dispatchEvent(new Event(EXTERNAL_AGENTS_CHANGED_EVENT))
+			}
+		}
+		/** Broadcast any account/config mutation to every mounted view and the usage store. */
+		function notifyAccountsChanged(detail = {}) {
+			if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+			let event
+			const CustomCtor = typeof window.CustomEvent === 'function'
+				? window.CustomEvent
+				: (typeof CustomEvent === 'function' ? CustomEvent : undefined)
+			if (typeof CustomCtor === 'function') {
+				try { event = new CustomCtor(ACCOUNTS_CHANGED_EVENT, { detail }) } catch {}
+			}
+			if (event !== undefined) {
+				try {
+					window.dispatchEvent(event)
+					return
+				} catch {}
+			}
+			const EventCtor = typeof window.Event === 'function'
+				? window.Event
+				: (typeof Event === 'function' ? Event : undefined)
+			if (typeof EventCtor !== 'function') return
+			try {
+				const fallback = new EventCtor(ACCOUNTS_CHANGED_EVENT)
+				try { Object.defineProperty(fallback, 'detail', { value: detail, enumerable: true, configurable: true }) } catch {}
+				window.dispatchEvent(fallback)
+			} catch {}
+		}
+		/** Read the external Agent snapshot, reusing a response younger than EXTERNAL_AGENTS_CACHE_MS. */
+		async function fetchExternalAgentProviders(force = false) {
+			if (!force && externalAgentsUiCache.at > 0 && Date.now() - externalAgentsUiCache.at < EXTERNAL_AGENTS_CACHE_MS) return externalAgentsUiCache.providers
+			const response = await fetch(EXTERNAL_AGENTS_API, { credentials: 'same-origin' })
+			let body
+			try { body = await response.json() } catch { body = undefined }
+			if (body?.ok !== true || !Array.isArray(body.providers)) throw new Error(body?.error ?? `HTTP ${response.status}`)
+			Object.assign(externalAgentsUiCache, { at: Date.now(), providers: body.providers })
+			return body.providers
+		}
+		/** POST one external Agent action and refresh the cached snapshot from its reply. */
+		async function postExternalAgentAction(input) {
+			const response = await fetch(EXTERNAL_AGENTS_API, {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(input),
+			})
+			let body
+			try { body = await response.json() } catch { body = undefined }
+			if (Array.isArray(body?.providers)) Object.assign(externalAgentsUiCache, { at: Date.now(), providers: body.providers })
+			return { status: response.status, body: body !== null && typeof body === 'object' ? body : { ok: false, error: `HTTP ${response.status}` } }
+		}
+		/**
+		 * Managed Agent client status, cached briefly across the settings page and
+		 * dialogs. A Host without these routes (404) degrades silently to `null`.
+		 */
+		const AGENT_CLIENTS_API = '/api/provider-agent-clients'
+		const AGENT_CLIENTS_CHANGED_EVENT = 'dsh-agent-clients-changed'
+		const AGENT_CLIENTS_CACHE_MS = 5000
+		const agentClientsUiCache = { at: 0, data: null }
+		const AGENT_CLIENT_PHASE_LABELS = Object.freeze({
+			prepare: '准备',
+			install: '安装 npm 包',
+			download: '下载中',
+			verify: '校验完整性',
+			extract: '解压中',
+			'verify-install': '验收安装',
+			activate: '切换槽位',
+			cleanup: '清理旧版本',
+			done: '完成',
+		})
+		function agentClientPhaseLabel(phase) {
+			return AGENT_CLIENT_PHASE_LABELS[phase] ?? (typeof phase === 'string' && phase.length > 0 ? phase : '准备')
+		}
+		/** Broadcast that a managed client changed and wake the external-Agent/Grok snapshots. */
+		function notifyAgentClientsChanged() {
+			if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+				window.dispatchEvent(new Event(AGENT_CLIENTS_CHANGED_EVENT))
+			}
+			notifyExternalAgentsChanged()
+		}
+		/** Read the managed-client snapshot, reusing a response younger than AGENT_CLIENTS_CACHE_MS. */
+		async function fetchAgentClients(force = false) {
+			if (!force && agentClientsUiCache.data !== null && Date.now() - agentClientsUiCache.at < AGENT_CLIENTS_CACHE_MS) return agentClientsUiCache.data
+			try {
+				const response = await fetch(AGENT_CLIENTS_API, { credentials: 'same-origin' })
+				if (!response || response.ok !== true) return null
+				let body
+				try { body = await response.json() } catch { return null }
+				if (body === null || typeof body !== 'object' || body.ok === false || !Array.isArray(body.providers)) return null
+				const data = { ...body }
+				Object.assign(agentClientsUiCache, { at: Date.now(), data })
+				return data
+			} catch {
+				return null
+			}
+		}
+		/** POST one managed-client action; never throws, and folds full snapshots into the cache. */
+		async function postAgentClientAction(payload) {
+			let response
+			try {
+				response = await fetch(AGENT_CLIENTS_API, {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify(payload),
+				})
+			} catch (error) {
+				return { status: 0, body: { ok: false, error: messageOf(error) } }
+			}
+			let body
+			try { body = await response.json() } catch { body = undefined }
+			const normalized = body !== null && typeof body === 'object' ? body : { ok: false, error: `HTTP ${response.status}` }
+			if (normalized.ok === true && Array.isArray(normalized.providers)) {
+				const base = agentClientsUiCache.data ?? {}
+				const next = { ...base, ...normalized, providers: normalized.providers }
+				if (Array.isArray(normalized.jobs)) next.jobs = normalized.jobs
+				Object.assign(agentClientsUiCache, { at: Date.now(), data: next })
+			}
+			return { status: response.status, body: normalized }
+		}
+		/** One-line CLI discovery state for a snapshot entry. */
+		function externalAgentCliStatusText(p) {
+			const resolved = p.resolvedCommand || p.command || ''
+			if (p.launchSource === 'custom') return p.cliPresent === true ? `自定义：${resolved}` : `自定义路径不可用：${resolved || '空'}`
+			if (p.launchSource === 'npx') return p.cliPresent === true ? `npx：${resolved}` : '未检测到 npx'
+			if (p.launchSource === 'binary' || p.cliPresent === true) return `CLI：${resolved}`
+			return `未检测到 CLI${resolved ? `（${resolved}）` : ''}`
+		}
+		const grokAccountsUiCache = { at: 0, agents: [], accounts: [], loadBalance: false }
+		const googleAccountsUiCache = { at: 0, accounts: [], auth: null, loadBalance: false }
 		function GoogleAiPlanCard({ t }) {
 			const [load, setLoad] = React.useState(() => googleAccountsUiCache.at > 0
-				? { status: 'ready', accounts: googleAccountsUiCache.accounts, auth: googleAccountsUiCache.auth }
-				: { status: 'loading', accounts: [], auth: null })
+				? { status: 'ready', accounts: googleAccountsUiCache.accounts, auth: googleAccountsUiCache.auth, loadBalance: googleAccountsUiCache.loadBalance === true }
+				: { status: 'loading', accounts: [], auth: null, loadBalance: false })
 			const [open, setOpen] = React.useState(false)
 			const [busy, setBusy] = React.useState(false)
 			const [notice, setNotice] = React.useState(null)
-			const [alias, setAlias] = React.useState('')
 			const [code, setCode] = React.useState('')
+			const [testingId, setTestingId] = React.useState(null)
+			const [renamingId, setRenamingId] = React.useState(null)
+			const [renameValue, setRenameValue] = React.useState('')
+			const [confirmRemoveId, setConfirmRemoveId] = React.useState(null)
+			const [loginModalOpen, setLoginModalOpen] = React.useState(false)
+			const googlePollRef = React.useRef(null)
+			const googleMountedRef = React.useRef(true)
+			const stopGooglePoll = React.useCallback(() => {
+				if (googlePollRef.current !== null) { clearInterval(googlePollRef.current); googlePollRef.current = null }
+			}, [])
+			React.useEffect(() => {
+				googleMountedRef.current = true
+				return () => { googleMountedRef.current = false; stopGooglePoll() }
+			}, [stopGooglePoll])
 			const refresh = React.useCallback(async (force = false) => {
 				if (!force && googleAccountsUiCache.at > 0 && Date.now() - googleAccountsUiCache.at < 5000) return
 				try {
 					const r = await fetch('/api/provider-google-accounts', { credentials: 'same-origin' })
 					const b = await r.json(); if (!b.ok) throw new Error(b.error || `HTTP ${r.status}`)
-					const next = { accounts: b.accounts || [], auth: b.auth || null }
+					const next = { accounts: b.accounts || [], auth: b.auth || null, loadBalance: b.loadBalance === true }
 					Object.assign(googleAccountsUiCache, next, { at: Date.now() })
 					setLoad({ status: 'ready', ...next })
 				} catch (e) {
-					if (googleAccountsUiCache.at > 0) setLoad({ status: 'ready', accounts: googleAccountsUiCache.accounts, auth: googleAccountsUiCache.auth })
-					else setLoad({ status: 'unavailable', accounts: [], auth: null })
+					if (googleAccountsUiCache.at > 0) setLoad({ status: 'ready', accounts: googleAccountsUiCache.accounts, auth: googleAccountsUiCache.auth, loadBalance: googleAccountsUiCache.loadBalance === true })
+					else setLoad({ status: 'unavailable', accounts: [], auth: null, loadBalance: false })
 					setNotice({ ok: false, text: String(e.message || e) })
 				}
 			}, [])
 			React.useEffect(() => { void refresh() }, [refresh])
+			React.useEffect(() => {
+				const target = typeof window !== 'undefined' ? window : undefined
+				const onClientsChanged = () => { void refresh(true) }
+				if (typeof target?.addEventListener === 'function') target.addEventListener(AGENT_CLIENTS_CHANGED_EVENT, onClientsChanged)
+				return () => {
+					if (typeof target?.removeEventListener === 'function') target.removeEventListener(AGENT_CLIENTS_CHANGED_EVENT, onClientsChanged)
+				}
+			}, [refresh])
+			React.useEffect(() => {
+				const target = typeof window !== 'undefined' ? window : undefined
+				const onOpenAccounts = (event) => {
+					if (event?.detail?.providerId !== 'google-ai-plan') return
+					setNotice(null)
+					setOpen(true)
+					void refresh(true)
+				}
+				if (typeof target?.addEventListener === 'function') target.addEventListener('dsh-provider-hub:open-agent-accounts', onOpenAccounts)
+				return () => {
+					if (typeof target?.removeEventListener === 'function') target.removeEventListener('dsh-provider-hub:open-agent-accounts', onOpenAccounts)
+				}
+			}, [refresh])
+			React.useEffect(() => {
+				const target = typeof window !== 'undefined' ? window : undefined
+				const onAccountsChanged = (event) => {
+					if (event?.detail?.provider !== 'google-ai-plan') return
+					const detail = event.detail
+					if (Array.isArray(detail.accounts)) {
+						const nextLoadBalance = typeof detail.loadBalance === 'boolean' ? detail.loadBalance : googleAccountsUiCache.loadBalance === true
+						Object.assign(googleAccountsUiCache, { at: Date.now(), accounts: detail.accounts, loadBalance: nextLoadBalance })
+						setLoad((prev) => ({
+							...prev,
+							status: 'ready',
+							accounts: detail.accounts,
+							loadBalance: typeof detail.loadBalance === 'boolean' ? detail.loadBalance : prev.loadBalance === true,
+						}))
+					} else {
+						void refresh(true)
+					}
+				}
+				if (typeof target?.addEventListener === 'function') target.addEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
+				return () => {
+					if (typeof target?.removeEventListener === 'function') target.removeEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
+				}
+			}, [refresh])
 			const act = async (input, okText) => {
 				if (busy) return undefined
 				setBusy(true); setNotice(null)
 				try {
 					const r = await fetch('/api/provider-google-accounts', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })
 					const b = await r.json()
-					if (b.auth) {
-						const accounts = b.accounts || load.accounts
-						Object.assign(googleAccountsUiCache, { at: Date.now(), accounts, auth: b.auth })
-						setLoad({ status: 'ready', accounts, auth: b.auth })
-					} else if (b.accounts) {
-						Object.assign(googleAccountsUiCache, { at: Date.now(), accounts: b.accounts, auth: null })
-						setLoad({ status: 'ready', accounts: b.accounts, auth: null })
+					if (r.status === 409 || b?.code === 'ACCOUNT_IN_USE') throw new Error(b?.error || b?.message || `HTTP ${r.status}`)
+					let appliedAccounts = load.accounts
+					let appliedLoadBalance = load.loadBalance === true
+					const applyAccounts = (accounts, auth, nextLoadBalance) => {
+						const loadBalance = typeof nextLoadBalance === 'boolean' ? nextLoadBalance : load.loadBalance === true
+						const cachedAuth = (auth?.phase === 'duplicate' || auth?.phase === 'failed') ? null : auth
+						Object.assign(googleAccountsUiCache, { at: Date.now(), accounts, auth: cachedAuth, loadBalance })
+						setLoad({ status: 'ready', accounts, auth, loadBalance })
+						appliedAccounts = accounts
+						appliedLoadBalance = loadBalance
 					}
-					if (!b.ok) throw new Error(b.error || `HTTP ${r.status}`)
-					if (okText) setNotice({ ok: true, text: okText })
+					if (b.auth) {
+						applyAccounts(b.accounts || load.accounts, b.auth, b.loadBalance)
+					} else if (b.accounts) {
+						applyAccounts(b.accounts, null, b.loadBalance)
+					} else if (typeof b.loadBalance === 'boolean') {
+						applyAccounts(load.accounts, load.auth, b.loadBalance)
+					}
+					const googleLoginRejected = (input.action === 'login-submit' || input.action === 'login-start')
+						&& (b.duplicate === true || b.auth?.phase === 'duplicate' || b.auth?.phase === 'failed')
+					if (!b.ok || googleLoginRejected) {
+						if (input.action === 'login-submit' || input.action === 'login-start') {
+							const duplicate = b.duplicate === true || b.auth?.phase === 'duplicate'
+							const message = b.auth?.message ?? b.error ?? b.message ?? (duplicate ? '该账号已添加过，无需重复添加。请在浏览器切换账号后重试。' : '登录未完成，请重试。')
+							if (googleAccountsUiCache.at > 0) googleAccountsUiCache.auth = null
+							if (!b.auth || (b.auth.phase !== 'duplicate' && b.auth.phase !== 'failed')) {
+								const nextAuth = { ...(load.auth ?? {}), phase: duplicate ? 'duplicate' : 'failed', message }
+								setLoad((prev) => ({ ...prev, auth: nextAuth }))
+							}
+						}
+						throw new Error(b.error || b.message || `HTTP ${r.status}`)
+					}
+					if (input.action === 'remove' || input.action === 'activate' || input.action === 'rename' || input.action === 'sync-host' || input.action === 'load-balance' || input.action === 'login-submit') {
+						notifyAccountsChanged({ provider: 'google-ai-plan', accounts: appliedAccounts, loadBalance: appliedLoadBalance })
+					}
+					if (okText) {
+						const text = typeof okText === 'function' ? okText(b) : okText
+						if (text) setNotice({ ok: true, text })
+					}
 					return b
 				}
 				catch (e) { setNotice({ ok: false, text: String(e.message || e) }); return undefined }
 				finally { setBusy(false) }
 			}
+			const testAccount = async (a) => {
+				if (busy) return
+				setTestingId(a.id)
+				try {
+					await act({ action: 'test', id: a.id }, (b) => `连接成功：${b.email || a.email || a.label}${typeof b.elapsedMs === 'number' ? `（${b.elapsedMs} ms）` : ''}`)
+				} finally {
+					setTestingId(null)
+				}
+			}
+			const saveRename = async (a) => {
+				if (busy) return
+				const trimmed = renameValue.trim()
+				if (!trimmed) return
+				const result = await act({ action: 'rename', id: a.id, label: trimmed }, '账号名称已更新')
+				if (result !== undefined) {
+					setRenamingId(null)
+					setRenameValue('')
+				}
+			}
+			const removeAccount = async (a) => {
+				if (busy) return
+				const result = await act({ action: 'remove', id: a.id }, '账号已移除')
+				if (result !== undefined) {
+					setConfirmRemoveId(null)
+					if (renamingId === a.id) {
+						setRenamingId(null)
+						setRenameValue('')
+					}
+				}
+			}
+			const cancelGoogleLogin = async () => {
+				stopGooglePoll()
+				setLoginModalOpen(false)
+				setCode('')
+				await act({ action: 'login-cancel' })
+			}
+			const closeGoogleLoginModal = () => {
+				stopGooglePoll()
+				setLoginModalOpen(false)
+				setCode('')
+				setLoad((prev) => ({ ...prev, auth: null }))
+				if (googleAccountsUiCache.at > 0) googleAccountsUiCache.auth = null
+			}
+			const pollGoogleLogin = async () => {
+				try {
+					const r = await fetch('/api/provider-google-accounts', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'login-status' }) })
+					const b = await r.json()
+					if (!googleMountedRef.current) return
+					const duplicate = b.duplicate === true || b.auth?.phase === 'duplicate'
+					if (duplicate || b.auth?.phase === 'failed') {
+						stopGooglePoll()
+						const message = b.auth?.message ?? b.error ?? b.message ?? (duplicate ? '该账号已添加过，无需重复添加。请在浏览器切换账号后重试。' : '登录未完成，请重试。')
+						const nextAuth = { ...(load.auth ?? {}), ...(b.auth && typeof b.auth === 'object' ? b.auth : {}), phase: duplicate ? 'duplicate' : 'failed', message }
+						if (googleAccountsUiCache.at > 0) googleAccountsUiCache.auth = null
+						setLoad((prev) => ({ ...prev, auth: nextAuth }))
+						return
+					}
+					if (b.accounts) {
+						const nextLoadBalance = typeof b.loadBalance === 'boolean' ? b.loadBalance : load.loadBalance === true
+						Object.assign(googleAccountsUiCache, { at: Date.now(), accounts: b.accounts, auth: b.auth || null, loadBalance: nextLoadBalance })
+						setLoad({ status: 'ready', accounts: b.accounts, auth: b.auth || null, loadBalance: nextLoadBalance })
+					} else if (b.auth) {
+						setLoad((prev) => ({
+							...prev,
+							auth: b.auth,
+							loadBalance: typeof b.loadBalance === 'boolean' ? b.loadBalance : prev.loadBalance === true,
+						}))
+					}
+					const nextAccounts = Array.isArray(b.accounts) ? b.accounts : load.accounts
+					const nextLoadBalance = typeof b.loadBalance === 'boolean' ? b.loadBalance : load.loadBalance === true
+					if (b.ok === true && (b.authenticated === true || b.auth?.phase === 'authenticated')) {
+						stopGooglePoll()
+						setLoginModalOpen(false)
+						setCode('')
+						try { window.focus?.() } catch {}
+						setNotice({ ok: true, text: b.auth?.message || '已完成登录并添加账号。' })
+						notifyAccountsChanged({ provider: 'google-ai-plan', accounts: nextAccounts, loadBalance: nextLoadBalance })
+						return
+					}
+					if (b.auth?.phase === 'waiting') return
+					stopGooglePoll()
+					if (b.auth?.phase === 'idle') { setLoginModalOpen(false); return }
+					setNotice({ ok: false, text: b.error || b.auth?.message || `HTTP ${r.status}` })
+				} catch (error) {
+					if (!googleMountedRef.current) return
+					stopGooglePoll()
+					setNotice({ ok: false, text: String(error?.message || error) })
+				}
+			}
+			const startGoogleLogin = async () => {
+				if (busy) return
+				stopGooglePoll()
+				setLoginModalOpen(true)
+				const result = await act({ action: 'login-start', mode: 'browser', alias: '' })
+				if (!googleMountedRef.current) return
+				if (result?.ok === true && result.auth?.phase === 'waiting') {
+					if (result.auth.mode !== 'manual') {
+						googlePollRef.current = setInterval(() => { void pollGoogleLogin() }, 600)
+					}
+				} else if (result === undefined || result?.ok !== true) {
+					setLoginModalOpen(false)
+				}
+			}
+			const setGoogleLoadBalance = async (enabled) => {
+				if (busy) return
+				await act(
+					{ action: 'load-balance', enabled },
+					enabled ? '已开启多账号负载均衡。' : '已关闭多账号负载均衡。',
+				)
+			}
 			const accounts = load.accounts
+			const accountName = (a) => a.alias || a.label || a.email || a.id
+			const needsRemoveConfirm = (a) => a.active === true || accounts.length <= 1
+			const removeConfirmText = (a) => {
+				const name = accountName(a)
+				if (accounts.length <= 1) return `这是最后一个账号，移除后该提供商将停用且无可用账号，确认移除「${name}」吗？`
+				const next = accounts.find((item) => item.id !== a.id)
+				return `「${name}」是当前默认账号，移除后将切换为「${next ? accountName(next) : ''}」，确认移除吗？`
+			}
+			const requestRemoveAccount = (a) => {
+				if (busy) return
+				if (a.inUse === true) {
+					setConfirmRemoveId(null)
+					void removeAccount(a)
+					return
+				}
+				if (needsRemoveConfirm(a)) {
+					setConfirmRemoveId(a.id)
+					setRenamingId(null)
+					setRenameValue('')
+					return
+				}
+				setConfirmRemoveId(null)
+				void removeAccount(a)
+			}
 			const waiting = load.auth?.phase === 'waiting'
+			const googleLoginTerminal = load.auth?.phase === 'duplicate' || load.auth?.phase === 'failed'
 			const row = h('div', { className: 'ps-row', 'data-provider-id': 'google-ai-plan' },
-				h('div', { className: 'ps-identity' }, h('span', { className: 'ps-name' }, 'Google AI Plan'), h('span', { className: 'ps-tag' }, '智能体'), accounts.some(a => a.ready) ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null, load.status === 'ready' ? h('span', { className: 'ps-count' }, `${accounts.length} 个账号`) : null),
+				h('div', { className: 'ps-identity' }, h(ProviderMark, { id: 'google-ai-plan', name: 'Antigravity' }), h('span', { className: 'ps-name' }, 'Antigravity'), h('span', { className: 'ps-tag' }, '智能体'), accounts.some(a => a.ready) ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null, load.status === 'ready' ? h('span', { className: 'ps-count' }, `${accounts.length} 个账号`) : null),
 				h('div', { className: 'ps-rowActions' }, h('button', { type: 'button', className: 'ps-textBtn accent', onClick: () => { setNotice(null); setOpen(true); void refresh(true) } }, '管理账号')))
-			const rows = accounts.map(a => h('div', { key: a.id, className: 'ps-accountRow' },
-				h('div', { className: 'ps-accountIdentity' }, h('span', { className: 'ps-accountName' }, a.email || a.label), a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null, a.system ? h('span', { className: 'ps-tag' }, '系统') : null, a.ready ? null : h('span', { className: 'ps-tag' }, '未登录')),
-				h('div', { className: 'ps-rowActions' }, !a.active ? h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy, onClick: () => void act({ action: 'activate', id: a.id }, '已切换账号。') }, '设为当前') : null, !a.system ? h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, onClick: () => void act({ action: 'remove', id: a.id }, '账号已移除。') }, '移除') : null)))
-			const login = waiting
-				? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } }, load.auth.url ? h('a', { href: load.auth.url, target: '_blank', rel: 'noopener noreferrer' }, '打开 Google 授权页') : null, h('div', { style: { display: 'flex', gap: '6px' } }, h('input', { className: 'pa-input', value: code, placeholder: '粘贴授权码', style: { flex: 1, minWidth: 0 }, onChange: e => setCode(e.target.value) }), h('button', { type: 'button', className: 'ps-add', disabled: busy || !code.trim(), onClick: async () => { if (await act({ action: 'login-submit', code: code.trim(), alias: alias.trim() })) { setCode(''); setAlias(''); await refresh() } } }, '提交授权码'), h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, onClick: async () => { await act({ action: 'login-cancel' }); setCode('') } }, '取消')))
-				: h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, h('input', { className: 'pa-input', value: alias, placeholder: '账号备注（可选）', style: { flex: 1, minWidth: 0 }, onChange: e => setAlias(e.target.value) }), h('button', { type: 'button', className: 'ps-add', disabled: busy, onClick: () => void act({ action: 'login-start' }) }, '添加登录账号'))
-			const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, notice ? h('p', { className: notice.ok ? 'pa-hint' : 'pa-error', style: { margin: 0 } }, notice.text) : null, login, h('div', { className: 'ps-accountsDialog' }, rows))
-			return h(React.Fragment, null, row, open ? h(Modal, { t, title: 'Google AI Plan 账号', onClose: () => { if (!busy) setOpen(false) }, busy }, body) : null)
+			const rows = accounts.map(a => {
+				const displayName = a.alias || a.label || a.email || a.id
+				const renaming = renamingId === a.id
+				return h('div', { key: a.id, 'data-google-account': a.id, className: 'ps-row ps-accountRow', style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '8px' } },
+					h('div', { key: 'row', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '6px 12px', minWidth: 0 } },
+						h('div', { className: 'ps-accountIdentity' },
+							h('span', { className: 'ps-accountName' }, displayName),
+							a.alias && a.email && a.alias !== a.email ? h('span', { className: 'ps-count' }, a.email) : null,
+							a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null,
+							a.inUse === true ? h('span', { className: 'ps-tag', 'data-account-in-use': 'true' }, '使用中') : null,
+							a.ready ? null : h('span', { className: 'ps-tag' }, '未登录')),
+						h('div', { className: 'ps-rowActions' },
+							!a.active ? h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy, 'data-google-account-action': 'activate', onClick: () => { void act({ action: 'activate', id: a.id }, '已切换账号') } }, '设为当前') : null,
+							h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-google-account-action': 'rename', onClick: () => { setNotice(null); setRenamingId(a.id); setRenameValue(a.alias || a.label || a.email || '') } }, '重命名'),
+							h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-google-account-action': 'test', onClick: () => { void testAccount(a) } }, testingId === a.id ? '测试中…' : '测试'),
+							h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-google-account-action': 'remove', onClick: () => { requestRemoveAccount(a) } }, '移除'))),
+					renaming ? h('div', { key: 'rename', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: 0 } },
+						h('input', {
+							className: 'pa-input',
+							value: renameValue,
+							maxLength: 60,
+							disabled: busy,
+							autoFocus: true,
+							'aria-label': '账号名称',
+							style: { flex: '1 1 160px', minWidth: 0 },
+							onChange: e => setRenameValue(e.target.value),
+							onKeyDown: e => { if (e.key === 'Enter' && !busy && renameValue.trim().length > 0) { e.preventDefault(); void saveRename(a) } },
+						}),
+						h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy || renameValue.trim().length === 0, onClick: () => { void saveRename(a) } }, '保存'),
+						h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, onClick: () => { setRenamingId(null); setRenameValue('') } }, '取消')) : null,
+					confirmRemoveId === a.id ? h('div', { key: 'confirm-remove', 'data-confirm-remove': a.id, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: 0 } },
+						h('p', { className: 'pa-hint', style: { margin: 0, flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' } }, removeConfirmText(a)),
+						h('button', { type: 'button', className: 'ps-textBtn danger', disabled: busy, 'data-confirm-remove-submit': a.id, onClick: () => { setConfirmRemoveId(null); void removeAccount(a) } }, '确认移除'),
+						h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-confirm-remove-cancel': a.id, onClick: () => setConfirmRemoveId(null) }, '取消')) : null)
+			})
+			const login = h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' } },
+				h('button', { type: 'button', className: 'ps-add', disabled: busy, onClick: () => void startGoogleLogin() }, '添加账号'))
+			const googleLoginModal = !loginModalOpen && !waiting && !googleLoginTerminal
+				? null
+				: h(Modal, { t, title: '登录 Antigravity', onClose: () => { if (googleLoginTerminal) closeGoogleLoginModal(); else void cancelGoogleLogin() }, busy: false },
+					h('div', { className: 'pah-loginBox', 'data-google-login-modal': 'true' },
+						googleLoginTerminal
+							? h('p', { className: 'pa-error', role: 'alert', 'data-google-login-status': load.auth?.phase, style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, load.auth?.message || '登录未完成，请重试。')
+							: h('p', { className: 'pa-hint', role: 'status', ...(waiting ? { 'data-google-login-status': 'waiting' } : {}), style: { margin: 0, overflowWrap: 'anywhere' } }, load.auth?.message || '正在打开 Google 官方登录页…'),
+						!googleLoginTerminal && load.auth?.mode === 'manual'
+							? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', minWidth: 0 } },
+								h('input', { className: 'pa-input', value: code, placeholder: '粘贴授权码', style: { flex: '1 1 180px', minWidth: 0 }, onChange: e => setCode(e.target.value) }),
+								h('button', { type: 'button', className: 'ps-add', disabled: busy || !code.trim(), onClick: async () => { if (await act({ action: 'login-submit', code: code.trim(), alias: '' })) { setCode(''); setLoginModalOpen(false); await refresh(true) } } }, '提交授权码'))
+							: null,
+						h('div', { className: 'pah-loginFooter' },
+							googleLoginTerminal
+								? h(React.Fragment, null,
+									h('button', { type: 'button', className: 'ps-textBtn', onClick: () => closeGoogleLoginModal() }, '关闭'),
+									h('button', { type: 'button', className: 'ps-add', 'data-google-login-retry': 'true', onClick: () => { void startGoogleLogin() } }, '重试'))
+								: h(React.Fragment, null,
+									load.auth?.url ? h('a', { className: 'pah-loginFallback', style: { marginRight: 'auto' }, href: load.auth.url, target: '_blank', rel: 'noopener noreferrer' }, '未弹出？重新打开') : null,
+									h('button', { type: 'button', className: 'ps-textBtn', onClick: () => { void cancelGoogleLogin() } }, '取消')))))
+			const accountsArea = accounts.length === 0
+				? h('p', { className: 'pa-hint', style: { margin: 0 } }, '暂无账号')
+				: h('div', { className: 'ps-accountsDialog' }, rows)
+			const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 } },
+				h(AgentClientPanel, { key: 'agent-client', providerId: 'google-ai-plan', onChanged: () => { void refresh(true) } }),
+				accounts.length >= 2 || load.loadBalance === true
+					? h(LoadBalanceRow, {
+						testAttribute: 'data-google-load-balance',
+						testValue: 'true',
+						checked: load.loadBalance === true,
+						disabled: busy,
+						onToggle: (enabled) => { void setGoogleLoadBalance(enabled) },
+					})
+					: null,
+				notice ? h('p', { className: notice.ok ? 'pa-hint' : 'pa-error', role: notice.ok ? 'status' : 'alert', style: { margin: 0, overflowWrap: 'anywhere' } }, notice.text) : null,
+				login,
+				accountsArea)
+			return h(React.Fragment, null, row, open ? h(Modal, { t, title: 'Antigravity 账号', onClose: () => { if (!busy) { if (googleLoginTerminal) closeGoogleLoginModal(); else if (loginModalOpen || waiting) void cancelGoogleLogin(); setRenamingId(null); setRenameValue(''); setConfirmRemoveId(null); setOpen(false) } }, busy }, body) : null, googleLoginModal)
+		}
+
+		/**
+		 * Managed client install/upgrade/conflict controls shared by the Grok and
+		 * external Agent surfaces. Renders nothing for non-managed clients or when
+		 * the Host does not expose /api/provider-agent-clients.
+		 */
+		function AgentClientPanel({ providerId, customCommand, onChanged, compact = false, fallback = null }) {
+			const [snapshot, setSnapshot] = React.useState(null)
+			const [unavailable, setUnavailable] = React.useState(false)
+			const [busyAction, setBusyAction] = React.useState(null)
+			const [notice, setNotice] = React.useState(null)
+			const [installConflict, setInstallConflict] = React.useState(null)
+			const mounted = React.useRef(true)
+			const pollTimer = React.useRef(null)
+			const polling = React.useRef(false)
+			const providerRef = React.useRef(undefined)
+			const snapshotRef = React.useRef(snapshot)
+			const onChangedRef = React.useRef(onChanged)
+			const suppressOwnEvent = React.useRef(false)
+			onChangedRef.current = onChanged
+			snapshotRef.current = snapshot
+			const stopPolling = React.useCallback(() => {
+				if (pollTimer.current !== null) {
+					clearInterval(pollTimer.current)
+					pollTimer.current = null
+				}
+			}, [])
+			const broadcast = React.useCallback(() => {
+				suppressOwnEvent.current = true
+				try {
+					notifyAgentClientsChanged()
+					if (typeof onChangedRef.current === 'function') onChangedRef.current()
+				} finally {
+					suppressOwnEvent.current = false
+				}
+			}, [])
+			const applySnapshot = React.useCallback((data) => {
+				if (data === null || typeof data !== 'object') return
+				snapshotRef.current = data
+				if (mounted.current) setSnapshot(data)
+			}, [])
+			const refreshSnapshot = React.useCallback(async () => {
+				const data = await fetchAgentClients(true)
+				if (!mounted.current) return data
+				if (data === null) {
+					setUnavailable(true)
+					return null
+				}
+				setUnavailable(false)
+				const previous = providerRef.current
+				const next = Array.isArray(data.providers) ? data.providers.find((candidate) => candidate.id === providerId) : undefined
+				applySnapshot(data)
+				if (next?.managedInstalled === true) setInstallConflict(null)
+				if (previous?.job?.status === 'running' && next?.job?.status !== 'running') {
+					stopPolling()
+					broadcast()
+				}
+				return data
+			}, [providerId, applySnapshot, stopPolling, broadcast])
+			const provider = snapshot !== null && Array.isArray(snapshot.providers) ? snapshot.providers.find((candidate) => candidate.id === providerId) : undefined
+			providerRef.current = provider
+			const runningJob = provider?.job?.status === 'running' ? provider.job : null
+			const runningJobId = runningJob?.id ?? null
+			const pollOnce = React.useCallback(async () => {
+				if (!mounted.current || polling.current) return
+				polling.current = true
+				try {
+					await refreshSnapshot()
+				} finally {
+					polling.current = false
+				}
+			}, [refreshSnapshot])
+			React.useEffect(() => {
+				mounted.current = true
+				let alive = true
+				const load = async () => {
+					const data = await fetchAgentClients(true)
+					if (!alive || !mounted.current) return
+					if (data === null) {
+						setUnavailable(true)
+						return
+					}
+					setUnavailable(false)
+					applySnapshot(data)
+				}
+				void load()
+				const target = typeof window !== 'undefined' ? window : undefined
+				const onClientsEvent = () => {
+					if (!suppressOwnEvent.current) void refreshSnapshot()
+				}
+				if (typeof target?.addEventListener === 'function') target.addEventListener(AGENT_CLIENTS_CHANGED_EVENT, onClientsEvent)
+				return () => {
+					alive = false
+					mounted.current = false
+					if (pollTimer.current !== null) {
+						clearInterval(pollTimer.current)
+						pollTimer.current = null
+					}
+					if (typeof target?.removeEventListener === 'function') target.removeEventListener(AGENT_CLIENTS_CHANGED_EVENT, onClientsEvent)
+				}
+			}, [providerId, applySnapshot, refreshSnapshot])
+			React.useEffect(() => {
+				if (runningJobId === null) return undefined
+				stopPolling()
+				pollTimer.current = setInterval(() => { void pollOnce() }, 1000)
+				return () => { stopPolling() }
+			}, [runningJobId, providerId, pollOnce, stopPolling])
+			if (snapshot === null || unavailable || provider === undefined || provider.installKind !== 'managed') return fallback
+
+			const hasCustomCommand = typeof customCommand === 'string' && customCommand.trim().length > 0
+			const adoptedSystem = !hasCustomCommand && provider.managedInstalled !== true && provider.systemInstalled === true
+			const manualSystem = !hasCustomCommand && provider.managedInstalled === true && provider.systemInstalled === true && provider.sourcePreference === 'system'
+			const effectiveSource = hasCustomCommand
+				? 'custom'
+				: (adoptedSystem || manualSystem)
+					? 'system'
+					: (typeof provider.effectiveSource === 'string' && provider.effectiveSource.length > 0 ? provider.effectiveSource : 'missing')
+			const managedVersion = provider.managedVersion || provider.managed?.version || ''
+			const lockedVersion = provider.lockedVersion ?? ''
+			const effectiveText = effectiveSource === 'custom'
+				? '自定义路径'
+				: effectiveSource === 'managed'
+					? ((managedVersion || lockedVersion) ? `托管 v${managedVersion || lockedVersion}` : '托管')
+					: effectiveSource === 'system'
+						? (provider.systemVersion ? `本机 v${provider.systemVersion}` : '本机')
+						: effectiveSource === 'npx'
+							? 'npx'
+							: effectiveSource === 'external'
+								? '外部'
+								: '未安装'
+			const updateAvailable = provider.managedInstalled === true && Boolean(provider.lockedVersion) && provider.managedVersion !== provider.lockedVersion
+			const platformSupported = provider.platformSupported !== false
+			const jobRunning = runningJob !== null
+			const busy = busyAction !== null
+			const actionDisabled = busy || jobRunning
+			const confirmTakeover = installConflict !== null
+			const takeoverPath = installConflict?.systemPath || provider.systemPath || ''
+			const takeoverVersion = installConflict?.systemVersion || provider.systemVersion || ''
+			const mergeJobSnapshot = (job) => {
+				const base = agentClientsUiCache.data ?? snapshotRef.current
+				if (job === undefined || base === null || base === undefined || !Array.isArray(base.providers)) return
+				const next = {
+					...base,
+					providers: base.providers.map((candidate) => candidate.id === providerId ? { ...candidate, job } : candidate),
+					jobs: Array.isArray(base.jobs)
+						? [...base.jobs.filter((entry) => entry.id !== job?.id), ...(job ? [job] : [])]
+						: (job ? [job] : []),
+				}
+				Object.assign(agentClientsUiCache, { at: Date.now(), data: next })
+				applySnapshot(next)
+			}
+			const runAction = async (actionName, payload) => {
+				if (busyAction !== null || (runningJob !== null && actionName !== 'cancel')) return
+				setBusyAction(actionName)
+				setNotice(null)
+				try {
+					const { status, body } = await postAgentClientAction(payload)
+					if (!mounted.current) return
+					if (body.ok !== true) {
+						if (status === 409 && body.code === 'SYSTEM_CONFLICT' && actionName === 'install') {
+							setInstallConflict({
+								systemPath: typeof body.systemPath === 'string' ? body.systemPath : '',
+								systemVersion: typeof body.systemVersion === 'string' ? body.systemVersion : '',
+								error: typeof body.error === 'string' ? body.error : '',
+							})
+						}
+						const codeText = typeof body.code === 'string' && body.code.length > 0 ? `（错误码：${body.code}）` : ''
+						setNotice({ ok: false, text: `${body.error ?? `HTTP ${status}`}${codeText}` })
+						if (body.job !== undefined) {
+							mergeJobSnapshot(body.job)
+							if (body.job?.status !== 'running') stopPolling()
+						}
+						return
+					}
+					if (Array.isArray(body.providers)) {
+						const base = agentClientsUiCache.data ?? snapshotRef.current ?? {}
+						const providersFromBody = body.pendingCleanup === true
+							? body.providers.map((candidate) => candidate.id === providerId
+								? {
+									...candidate,
+									pendingCleanup: true,
+									pendingCleanupSlots: Array.isArray(body.pendingCleanupSlots) ? body.pendingCleanupSlots : (candidate.pendingCleanupSlots ?? []),
+								}
+								: candidate)
+							: body.providers
+						const next = { ...base, ...body, providers: providersFromBody }
+						if (Array.isArray(body.jobs)) next.jobs = body.jobs
+						Object.assign(agentClientsUiCache, { at: Date.now(), data: next })
+						applySnapshot(next)
+						const nextProvider = providersFromBody.find((candidate) => candidate.id === providerId)
+						if (nextProvider?.job?.status !== 'running') stopPolling()
+					} else if (body.job !== undefined) {
+						mergeJobSnapshot(body.job)
+						if (body.job?.status !== 'running') stopPolling()
+					}
+					if (actionName === 'takeover' || actionName === 'install') {
+						setInstallConflict(null)
+						setNotice({
+							ok: true,
+							text: actionName === 'takeover'
+								? (body.accepted === true ? '已开始安装托管版' : '已切换为托管版')
+								: (body.accepted === true ? '已开始安装' : '已安装'),
+						})
+					} else if (actionName === 'upgrade') {
+						setNotice({ ok: true, text: body.upToDate === true ? '已是最新版' : '已开始更新' })
+					} else if (actionName === 'use-system') {
+						setNotice({ ok: true, text: '已切回本机' })
+					} else if (actionName === 'use-managed') {
+						setNotice({ ok: true, text: '已切回托管版' })
+					} else if (actionName === 'uninstall') {
+						setNotice({
+							ok: true,
+							text: body.pendingCleanup === true
+								? '已卸载托管版（旧版本将在空闲后清理）'
+								: '已卸载托管版',
+						})
+					} else if (actionName === 'cancel') {
+						setNotice({ ok: true, text: '已请求取消' })
+					} else if (actionName === 'refresh') {
+						setNotice({ ok: true, text: '已刷新' })
+					}
+					if (!Array.isArray(body.providers) && body.job === undefined) {
+						await refreshSnapshot()
+						if (!mounted.current) return
+					}
+					broadcast()
+				} catch (error) {
+					if (mounted.current) setNotice({ ok: false, text: messageOf(error) })
+				} finally {
+					if (mounted.current) setBusyAction(null)
+				}
+			}
+			const actionButton = (action, label, payload, primary = false) => h('button', {
+				key: action,
+				type: 'button',
+				className: primary ? 'ps-textBtn accent' : 'ps-textBtn',
+				'data-client-action': action,
+				disabled: actionDisabled,
+				onClick: () => { void runAction(action, payload) },
+			}, label)
+			const actions = []
+			if (platformSupported) {
+				if (adoptedSystem && !confirmTakeover) {
+					const takeoverLabel = lockedVersion && lockedVersion !== provider.systemVersion ? `改用托管版 v${lockedVersion}` : '改用托管版'
+					actions.push(actionButton('takeover', takeoverLabel, { action: 'takeover', provider: providerId }, true))
+				} else if (provider.managedInstalled === true) {
+					if (provider.systemInstalled === true) {
+						if (provider.sourcePreference === 'system') actions.push(actionButton('use-managed', '切回托管', { action: 'use-managed', provider: providerId }, true))
+						else actions.push(actionButton('use-system', '切回本机', { action: 'use-system', provider: providerId }))
+					}
+					if (updateAvailable) actions.push(actionButton('upgrade', '更新', { action: 'upgrade', provider: providerId, target: 'locked' }, true))
+					if (provider.distribution === 'npm') actions.push(actionButton('upgrade-latest', '升级最新', { action: 'upgrade', provider: providerId, target: 'latest' }))
+					actions.push(actionButton('uninstall', '卸载', { action: 'uninstall', provider: providerId }))
+					actions.push(actionButton('refresh', '刷新', { action: 'refresh', provider: providerId }))
+				} else if (!adoptedSystem && !confirmTakeover && provider.systemInstalled !== true) {
+					actions.push(actionButton('install', lockedVersion ? `安装 v${lockedVersion}` : '安装', { action: 'install', provider: providerId }, true))
+					actions.push(actionButton('refresh', '刷新', { action: 'refresh', provider: providerId }))
+				}
+			}
+			const customPath = typeof customCommand === 'string' ? customCommand.trim() : ''
+			const sourceBadgeClass = (effectiveSource === 'system' || effectiveSource === 'managed') ? 'ps-tag ps-ok' : 'ps-tag'
+			const head = h('div', { className: 'pah-clientHead' },
+				h('div', { className: 'pah-clientStatusRow' },
+					h('span', { className: 'pah-clientLabel' }, '客户端'),
+					h('span', { className: sourceBadgeClass, 'data-client-effective-source': effectiveSource }, effectiveText),
+					updateAvailable ? h('span', { className: 'ps-tag', 'data-client-update-hint': 'true' }, `可更新 v${lockedVersion}`) : null),
+				actions.length > 0 ? h('div', { className: 'pah-clientActions' }, actions) : null)
+			const pathLine = !confirmTakeover
+				? (hasCustomCommand
+					? h('div', { key: 'path', className: 'pah-clientPath', title: customPath }, customPath)
+					: (effectiveSource === 'system' && provider.systemPath
+						? h('div', { key: 'path', className: 'pah-clientPath', 'data-client-system-path': provider.systemPath, title: provider.systemPath }, provider.systemPath)
+						: null))
+				: null
+			const unsupported = provider.platformSupported === false
+				? h('p', { key: 'unsupported', className: 'pah-clientError pa-error', role: 'status', 'data-client-unsupported': 'true' }, provider.unsupportedReason || `当前平台不支持 ${provider.name ?? provider.id}`)
+				: null
+			const cleanupSlots = Array.isArray(provider.pendingCleanupSlots) && provider.pendingCleanupSlots.length > 0 ? `（${provider.pendingCleanupSlots.join(', ')}）` : ''
+			const cleanupHint = provider.pendingCleanup === true
+				? h('p', { key: 'cleanup-hint', className: 'pah-clientHint', 'data-client-pending-cleanup': 'true' }, `旧版本将在空闲后清理${cleanupSlots}`)
+				: null
+			const confirmTakeoverBlock = confirmTakeover
+				? h('div', { key: 'confirm-takeover', className: 'pah-clientConfirm', 'data-client-confirm-takeover': 'true', 'data-client-conflict': 'system-installed', role: 'status' },
+					h('div', { className: 'pah-clientConfirmInfo' },
+						h('span', null, '检测到本机 CLI'),
+						takeoverPath ? h('code', { 'data-client-system-path': takeoverPath }, takeoverPath) : null,
+						takeoverVersion ? h('span', { 'data-client-system-version': takeoverVersion }, `v${takeoverVersion}`) : null),
+					h('div', { className: 'pah-clientActions' },
+						actionButton('takeover', lockedVersion ? `改用托管版 v${lockedVersion}` : '改用托管版', { action: 'takeover', provider: providerId }, true),
+						h('button', { type: 'button', className: 'ps-textBtn', disabled: actionDisabled, onClick: () => setInstallConflict(null) }, '取消')))
+				: null
+			const job = provider.job
+			let jobBlock = null
+			if (job !== null && job !== undefined) {
+				const isRunning = job.status === 'running'
+				const logs = Array.isArray(job.logs) ? job.logs : []
+				const tail = logs.slice(-40)
+				const totalBytes = Number(job.totalBytes)
+				const rawPercent = job.percent
+				const showProgress = isRunning && ((Number.isFinite(totalBytes) && totalBytes > 0) || (rawPercent !== null && rawPercent !== undefined))
+				let percent = typeof rawPercent === 'number' && Number.isFinite(rawPercent) ? rawPercent : 0
+				if ((typeof rawPercent !== 'number' || !Number.isFinite(rawPercent)) && Number.isFinite(totalBytes) && totalBytes > 0) {
+					percent = ((Number(job.bytesDownloaded) || 0) / totalBytes) * 100
+				}
+				percent = Math.max(0, Math.min(100, percent))
+				const percentText = `${Number(percent.toFixed(1))}%`
+				const phase = agentClientPhaseLabel(job.phase)
+				const jobResult = isRunning
+					? null
+					: job.status === 'succeeded'
+						? h('p', { className: 'pah-clientSuccess pa-savedNotice', role: 'status', 'data-client-job-result': 'succeeded' }, `已完成${job.result?.version ? ` v${job.result.version}` : ''}`)
+						: job.status === 'cancelled'
+							? h('p', { className: 'pah-clientError pa-error', role: 'alert', 'data-client-job-result': 'cancelled' }, `已取消${job.errorCode ? `（${job.errorCode}）` : ''}`)
+							: h('p', { className: 'pah-clientError pa-error', role: 'alert', 'data-client-job-result': 'failed' }, `失败：${job.error || '未知错误'}${job.errorCode ? `（${job.errorCode}）` : ''}`)
+				jobBlock = h('div', {
+					className: 'pah-clientJob',
+					'data-client-job': job.id ?? '',
+					'data-client-job-status': job.status ?? '',
+					'data-client-job-action': job.action ?? '',
+				},
+					h('div', { className: 'pah-clientJobHead' },
+						h('span', { className: 'pah-clientJobTitle', 'data-client-phase': job.phase ?? '' }, isRunning ? `${phase}${showProgress ? ` ${percentText}` : ''}` : job.status === 'succeeded' ? '已完成' : job.status === 'cancelled' ? '已取消' : '失败'),
+						isRunning ? h('button', {
+							type: 'button',
+							className: 'ps-textBtn',
+							'data-client-action': 'cancel',
+							disabled: busy || job.cancelRequested === true,
+							onClick: () => { void runAction('cancel', { action: 'cancel', provider: providerId }) },
+						}, job.cancelRequested === true || busyAction === 'cancel' ? '正在取消…' : '取消') : null),
+					showProgress ? h('div', {
+						className: 'pah-clientProgress',
+						role: 'progressbar',
+						'aria-valuemin': 0,
+						'aria-valuemax': 100,
+						'aria-valuenow': percent,
+						'data-client-progress': percentText,
+					}, h('div', { className: 'pah-clientProgressBar', style: { width: `${percent}%` } })) : null,
+					jobResult,
+					h('details', { className: 'pah-clientLogs', 'data-client-job-logs': 'true' },
+						h('summary', null, `日志（${tail.length} 行）`),
+						h('pre', null, tail.length > 0 ? tail.join('\n') : '暂无日志')))
+			}
+			return h('div', {
+				className: compact ? 'pah-clientPanel pah-clientPanelCompact' : 'pah-clientPanel',
+				'data-agent-client-panel': providerId,
+				'data-agent-client-compact': compact ? 'true' : 'false',
+				'data-client-locked-version': lockedVersion,
+				'data-client-integrity-mode': provider.integrityMode ?? '',
+				'data-client-adopted': adoptedSystem && !confirmTakeover ? 'system' : undefined,
+			},
+				head,
+				pathLine,
+				unsupported,
+				cleanupHint,
+				confirmTakeoverBlock,
+				notice === null ? null : h('p', {
+					className: notice.ok ? 'pah-clientHint' : 'pah-clientError pa-error',
+					role: notice.ok ? 'status' : 'alert',
+					'data-client-notice': notice.ok ? 'ok' : 'error',
+					style: { margin: 0 },
+				}, notice.text),
+				jobBlock)
+		}
+
+		/**
+		 * Catalog card for one of the external Agent Providers: shows the Host
+		 * snapshot (summary, CLI discovery, isolation env) and enables the provider
+		 * with an optional custom command override.
+		 */
+		function ExternalAgentAddBox({ preset, onSaved }) {
+			const [load, setLoad] = React.useState(() => {
+				if (externalAgentsUiCache.at > 0) {
+					const cached = externalAgentsUiCache.providers.find((candidate) => candidate.id === preset.id)
+					if (cached !== undefined) return { status: 'ready', provider: cached }
+				}
+				return { status: 'loading' }
+			})
+			const [command, setCommand] = React.useState(() => {
+				const cached = externalAgentsUiCache.at > 0 ? externalAgentsUiCache.providers.find((candidate) => candidate.id === preset.id) : undefined
+				return cached === undefined ? '' : (cached.command ?? '')
+			})
+			const [busy, setBusy] = React.useState(false)
+			const [notice, setNotice] = React.useState(null)
+			const [reloadToken, setReloadToken] = React.useState(0)
+			const mounted = React.useRef(true)
+			const touched = React.useRef(false)
+			React.useEffect(() => {
+				mounted.current = true
+				return () => { mounted.current = false }
+			}, [])
+			React.useEffect(() => {
+				let alive = true
+				setNotice(null)
+				fetchExternalAgentProviders(false).then((providers) => {
+					if (!alive) return
+					const provider = providers.find((candidate) => candidate.id === preset.id)
+					if (provider === undefined) {
+						setLoad({ status: 'unavailable', message: `Host 未返回 ${preset.id} 的外部 Agent 状态。` })
+						return
+					}
+					if (!touched.current) setCommand(provider.command ?? '')
+					setLoad({ status: 'ready', provider })
+				}).catch((error) => {
+					if (!alive) return
+					const cached = externalAgentsUiCache.at > 0 ? externalAgentsUiCache.providers.find((candidate) => candidate.id === preset.id) : undefined
+					if (cached !== undefined) setLoad({ status: 'ready', provider: cached })
+					else setLoad({ status: 'unavailable', message: messageOf(error) })
+				})
+				return () => { alive = false }
+			}, [preset.id, reloadToken])
+			const refreshProvider = React.useCallback(async () => {
+				try {
+					const providers = await fetchExternalAgentProviders(true)
+					if (!mounted.current) return
+					const nextProvider = providers.find((candidate) => candidate.id === preset.id)
+					if (nextProvider === undefined) return
+					if (!touched.current) setCommand(nextProvider.command ?? '')
+					setLoad({ status: 'ready', provider: nextProvider })
+				} catch {
+					// Keep the current snapshot; the client panel reports its own errors.
+				}
+			}, [preset.id])
+			const provider = load.status === 'ready' ? load.provider : undefined
+			const enable = async () => {
+				if (busy) return
+				setBusy(true)
+				setNotice(null)
+				try {
+					const trimmed = command.trim()
+					const { status, body } = await postExternalAgentAction({ action: 'enable', provider: preset.id, command: trimmed })
+					if (body.ok !== true) throw new Error(body.error ?? `HTTP ${status}`)
+					if (mounted.current) {
+						const next = Array.isArray(body.providers) ? body.providers.find((candidate) => candidate.id === preset.id) : undefined
+						if (next !== undefined) {
+							setCommand(next.command ?? trimmed)
+							setLoad({ status: 'ready', provider: next })
+						}
+					}
+					notifyExternalAgentsChanged()
+					if (typeof onSaved === 'function') onSaved(`${preset.name} 已添加到智能体列表。`)
+				} catch (error) {
+					if (mounted.current) setNotice({ ok: false, text: messageOf(error) })
+				} finally {
+					if (mounted.current) setBusy(false)
+				}
+			}
+			const header = h('div', { className: 'ps-identity' },
+				h(ProviderMark, { id: preset.id, name: preset.name }),
+				h('span', { className: 'ps-name' }, provider?.name ?? preset.name),
+				h('span', { className: 'ps-tag' }, '智能体'),
+				provider?.enabled === true ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null)
+			if (load.status === 'loading') {
+				return h('div', { 'data-external-agent-add': preset.id, style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+					header,
+					h('p', { className: 'pa-hint', role: 'status', style: { margin: 0 } }, '正在检测官方 CLI 与登录状态…'))
+			}
+			if (load.status === 'unavailable') {
+				return h('div', { 'data-external-agent-add': preset.id, style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+					header,
+					h('p', { className: 'pa-error', role: 'alert', style: { margin: 0 } }, `无法读取外部 Agent 状态：${load.message ?? '未知错误'}`),
+					h('div', { className: 'pah-inlineActions' },
+						h('button', { type: 'button', className: 'pah-outlineButton', onClick: () => { setLoad({ status: 'loading' }); setReloadToken((value) => value + 1) } }, '重新检测')))
+			}
+			return h('div', { 'data-external-agent-add': preset.id, style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+				header,
+				h(AgentClientPanel, {
+					key: 'agent-client',
+					providerId: preset.id,
+					customCommand: command,
+					compact: true,
+					onChanged: () => { void refreshProvider() },
+					fallback: h('p', { className: 'pa-hint', role: 'status', style: { margin: 0, overflowWrap: 'anywhere' }, 'data-external-agent-cli': provider.launchSource }, externalAgentCliStatusText(provider)),
+				}),
+				h('input', {
+					className: 'pa-input',
+					type: 'text',
+					value: command,
+					disabled: busy,
+					spellCheck: false,
+					placeholder: '自定义命令路径（可选）',
+					'aria-label': '自定义命令路径',
+					'data-external-agent-command': 'true',
+					onChange: (event) => { touched.current = true; setCommand(event.target.value) },
+				}),
+				h('div', { className: 'pah-inlineActions' },
+					h('button', { type: 'button', className: 'ps-add', disabled: busy, 'data-external-agent-enable': preset.id, onClick: () => { void enable() } },
+						busy ? '正在保存…' : provider.enabled === true ? '已启用' : '添加并启用')),
+				notice === null ? null : h('p', { className: notice.ok ? 'pa-hint' : 'pa-error', role: notice.ok ? 'status' : 'alert', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, notice.text))
+		}
+
+		/** Compact add-dialog card for built-in Agent Providers (Grok Build / Antigravity). */
+		function BuiltinAgentAddBox({ t, providerId, name, onClose }) {
+			const isGoogle = providerId === 'google-ai-plan'
+			const [accounts, setAccounts] = React.useState(() => {
+				if (!isGoogle || googleAccountsUiCache.at <= 0 || !Array.isArray(googleAccountsUiCache.accounts)) return []
+				return googleAccountsUiCache.accounts
+			})
+			React.useEffect(() => {
+				let alive = true
+				const endpoint = isGoogle ? '/api/provider-google-accounts' : '/api/provider-agents-status'
+				if (isGoogle && googleAccountsUiCache.at > 0 && Array.isArray(googleAccountsUiCache.accounts)) {
+					setAccounts(googleAccountsUiCache.accounts)
+				}
+				fetch(endpoint, { credentials: 'same-origin' })
+					.then((response) => response.json())
+					.then((body) => {
+						if (!alive) return
+						if (body?.ok !== true || !Array.isArray(body.accounts)) return
+						setAccounts(body.accounts)
+						if (isGoogle) {
+							Object.assign(googleAccountsUiCache, {
+								at: Date.now(),
+								accounts: body.accounts,
+								auth: googleAccountsUiCache.auth ?? null,
+								loadBalance: body.loadBalance === true,
+							})
+						}
+				})
+				.catch(() => {})
+				return () => { alive = false }
+			}, [isGoogle, providerId])
+			React.useEffect(() => {
+				let disposed = false
+				const target = typeof window !== 'undefined' ? window : undefined
+				const endpoint = isGoogle ? '/api/provider-google-accounts' : '/api/provider-agents-status'
+				const onAccountsChanged = (event) => {
+					if (event?.detail?.provider !== providerId) return
+					const nextAccounts = event.detail.accounts
+					if (Array.isArray(nextAccounts)) {
+						setAccounts(nextAccounts)
+						if (isGoogle) {
+							const nextLoadBalance = typeof event.detail.loadBalance === 'boolean' ? event.detail.loadBalance : googleAccountsUiCache.loadBalance === true
+							Object.assign(googleAccountsUiCache, { at: Date.now(), accounts: nextAccounts, loadBalance: nextLoadBalance })
+						}
+						return
+					}
+					fetch(endpoint, { credentials: 'same-origin' })
+						.then((response) => response.json())
+						.then((body) => {
+							if (disposed || body?.ok !== true || !Array.isArray(body.accounts)) return
+							setAccounts(body.accounts)
+							if (isGoogle) Object.assign(googleAccountsUiCache, { at: Date.now(), accounts: body.accounts, loadBalance: body.loadBalance === true })
+						})
+						.catch(() => {})
+				}
+				if (typeof target?.addEventListener === 'function') target.addEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
+				return () => {
+					disposed = true
+					if (typeof target?.removeEventListener === 'function') target.removeEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
+				}
+			}, [isGoogle, providerId])
+			const count = accounts.length
+			const ready = accounts.some((account) => account !== null && typeof account === 'object'
+				&& (isGoogle ? account.ready === true : account.authFilePresent === true))
+			const statusText = count > 0
+				? `已在「智能体」列表中启用（${count} 个账号），点击下方「管理账号」即可添加或切换。`
+				: '点击下方「管理账号」即可登录并添加账号。'
+			const openAccounts = () => {
+				if (typeof onClose === 'function') onClose()
+				if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+				const EventCtor = typeof window.CustomEvent === 'function'
+					? window.CustomEvent
+					: (typeof CustomEvent === 'function' ? CustomEvent : undefined)
+				if (EventCtor === undefined) return
+				window.dispatchEvent(new EventCtor('dsh-provider-hub:open-agent-accounts', { detail: { providerId } }))
+			}
+			return h('div', { 'data-builtin-agent-add': providerId, style: { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 } },
+				h('div', { className: 'ps-identity' },
+					h(ProviderMark, { id: providerId, name }),
+					h('span', { className: 'ps-name' }, name),
+					h('span', { className: 'ps-tag' }, '智能体'),
+					ready ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null,
+					count > 0 ? h('span', { className: 'ps-count' }, `${count} 个账号`) : null),
+				h(AgentClientPanel, { key: 'agent-client', providerId, compact: true }),
+				h('p', { className: 'pa-hint', style: { margin: 0, overflowWrap: 'anywhere' } }, statusText),
+				h('button', {
+					type: 'button',
+					className: 'ps-add',
+					'data-builtin-agent-manage': providerId,
+					style: { alignSelf: 'flex-start', maxWidth: '100%' },
+					onClick: openAccounts,
+				}, '管理账号'))
+		}
+
+		/** Account management modal for one enabled external Agent Provider. */
+		function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders }) {
+			const loginMethods = Array.isArray(provider.loginMethods) && provider.loginMethods.length > 0
+				? provider.loginMethods
+				: (Array.isArray(provider.acpAuthMethods) ? provider.acpAuthMethods : [])
+			const isCustomAgent = provider.custom === true
+			const customFieldId = React.useId()
+			const [command, setCommand] = React.useState(provider.command ?? '')
+			const [editingCommand, setEditingCommand] = React.useState(false)
+			const [newLabel, setNewLabel] = React.useState('')
+			const [busy, setBusy] = React.useState(false)
+			const [notice, setNotice] = React.useState(null)
+			const [renamingId, setRenamingId] = React.useState(null)
+			const [renameValue, setRenameValue] = React.useState('')
+			const [confirmRemoveId, setConfirmRemoveId] = React.useState(null)
+			const [testingId, setTestingId] = React.useState(null)
+			const [testResults, setTestResults] = React.useState({})
+			const [loginFlow, setLoginFlow] = React.useState(null)
+			const [copiedHint, setCopiedHint] = React.useState('')
+			const [loadBalance, setLoadBalance] = React.useState(provider.loadBalance === true)
+			const [agentEditing, setAgentEditing] = React.useState(false)
+			const [agentEditName, setAgentEditName] = React.useState('')
+			const [agentEditCommand, setAgentEditCommand] = React.useState('')
+			const [agentEditArgs, setAgentEditArgs] = React.useState('')
+			const [agentEditEnvRows, setAgentEditEnvRows] = React.useState([])
+			const [agentEditLoginHint, setAgentEditLoginHint] = React.useState('')
+			const [agentEditSummary, setAgentEditSummary] = React.useState('')
+			const [agentEditError, setAgentEditError] = React.useState(null)
+			const [agentAddOpen, setAgentAddOpen] = React.useState(false)
+			const [agentAddLabel, setAgentAddLabel] = React.useState('')
+			const mounted = React.useRef(true)
+			const flowPoll = React.useRef(null)
+			const flowToken = React.useRef(0)
+			const flowPolling = React.useRef(false)
+			const openedUrlRef = React.useRef('')
+			const popupRef = React.useRef(null)
+			const clearFlowTimer = () => {
+				if (flowPoll.current !== null) { clearInterval(flowPoll.current); flowPoll.current = null }
+			}
+			const stopFlowPoll = () => {
+				clearFlowTimer()
+				flowPolling.current = false
+			}
+			const closeAuthPopup = () => {
+				try { popupRef.current?.close?.() } catch {}
+				popupRef.current = null
+				openedUrlRef.current = ''
+			}
+			const maybeOpenAuthPopup = (url, autoOpensBrowser, browserOpened) => {
+				if (!url || autoOpensBrowser === true || browserOpened === true || openedUrlRef.current === url) return
+				openedUrlRef.current = url
+				try {
+					if (typeof window !== 'undefined' && typeof window.open === 'function') {
+						popupRef.current = window.open(url, '_blank', 'noopener,noreferrer')
+					}
+				} catch {}
+			}
+			const autoCopyDeviceCode = (code) => {
+				if (!code || typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') return
+				navigator.clipboard.writeText(code).then(() => { if (mounted.current) setCopiedHint('code') }).catch(() => {})
+			}
+			React.useEffect(() => {
+				mounted.current = true
+				return () => {
+					mounted.current = false
+					flowToken.current += 1
+					if (flowPoll.current !== null) { clearInterval(flowPoll.current); flowPoll.current = null }
+					closeAuthPopup()
+				}
+			}, [])
+			React.useEffect(() => {
+				setLoadBalance(provider.loadBalance === true)
+			}, [provider.id, provider.loadBalance])
+			const adopt = (body) => {
+				if (Array.isArray(body?.providers) && typeof onProviders === 'function') onProviders(body.providers)
+				return Array.isArray(body?.providers) ? body.providers.find((candidate) => candidate.id === provider.id) : undefined
+			}
+			const refreshExternalProvider = React.useCallback(async () => {
+				try {
+					const providers = await fetchExternalAgentProviders(true)
+					if (!mounted.current) return
+					if (typeof onProviders === 'function') onProviders(providers)
+				} catch {
+					// Keep the current provider snapshot; the client panel reports its own errors.
+				}
+			}, [onProviders])
+			const runAction = async (input, successText) => {
+				if (busy) return undefined
+				setBusy(true)
+				setNotice(null)
+				try {
+					const { status, body } = await postExternalAgentAction(input)
+					if (body.ok !== true) throw new Error(body.error ?? `HTTP ${status}`)
+					const next = adopt(body)
+					notifyExternalAgentsChanged()
+					notifyAccountsChanged({ provider: provider.id })
+					if (mounted.current) {
+						if (successText !== undefined) setNotice({ ok: true, text: typeof successText === 'function' ? successText(body, next) : successText })
+					}
+					return { body, next }
+				} catch (error) {
+					if (mounted.current) setNotice({ ok: false, text: messageOf(error) })
+					return undefined
+				} finally {
+					if (mounted.current) setBusy(false)
+				}
+			}
+			const saveCommand = async () => {
+				if (busy) return
+				const trimmed = command.trim()
+				const result = await runAction({ action: 'set-command', provider: provider.id, command: trimmed },
+					trimmed.length > 0 ? `已保存自定义命令路径：${trimmed}` : '已清空自定义命令，恢复自动检测官方 CLI。')
+				if (result !== undefined) {
+					setCommand(result.next !== undefined ? (result.next.command ?? '') : trimmed)
+					setEditingCommand(false)
+				}
+			}
+			const finishAuthenticated = (info, isNew) => {
+				clearFlowTimer()
+				closeAuthPopup()
+				try { window.focus?.() } catch {}
+				setLoginFlow(null)
+				setCopiedHint('')
+				setNewLabel('')
+				setNotice({ ok: true, text: info.message ?? '已完成官方登录并添加账号。' })
+				notifyExternalAgentsChanged()
+				notifyAccountsChanged({ provider: provider.id })
+			}
+			const pollLoginFlow = async (token, fallbackIsNew) => {
+				if (!mounted.current || token !== flowToken.current) return
+				if (flowPolling.current) return
+				flowPolling.current = true
+				try {
+					const { status, body } = await postExternalAgentAction({ action: 'login-flow-status', provider: provider.id })
+					if (!mounted.current || token !== flowToken.current) return
+					adopt(body)
+					const info = body.login !== null && typeof body.login === 'object' ? body.login : {}
+					if (body.duplicate === true || info.status === 'duplicate') {
+						clearFlowTimer()
+						closeAuthPopup()
+						const message = body.error ?? info.error ?? info.message ?? '该账号已添加过，无需重复添加。'
+						setLoginFlow((prev) => ({
+							...(prev ?? {}),
+							phase: 'duplicate',
+							authUrl: '',
+							deviceCode: '',
+							loginCommand: '',
+							error: message,
+							message,
+						}))
+						return
+					}
+					if (body.ok === true && info.status === 'waiting') {
+						maybeOpenAuthPopup(info.authUrl, info.autoOpensBrowser, info.browserOpened)
+						if (info.deviceCode) autoCopyDeviceCode(info.deviceCode)
+						setLoginFlow((prev) => ({
+							...(prev ?? {}),
+							phase: 'waiting',
+							strategy: info.strategy ?? prev?.strategy ?? provider.loginStrategy ?? 'cli-browser',
+							autoOpensBrowser: info.autoOpensBrowser ?? prev?.autoOpensBrowser ?? provider.loginAutoOpensBrowser === true,
+							browserOpened: info.browserOpened ?? prev?.browserOpened ?? false,
+							accountId: info.accountId ?? prev?.accountId ?? '',
+							isNew: info.isNew ?? prev?.isNew ?? fallbackIsNew,
+							methodId: info.methodId ?? prev?.methodId ?? '',
+							methodLabel: info.methodLabel ?? prev?.methodLabel ?? '',
+							authUrl: info.authUrl || prev?.authUrl || '',
+							deviceCode: info.deviceCode || prev?.deviceCode || '',
+							loginCommand: info.loginCommand || prev?.loginCommand || '',
+							message: info.message ?? '已在浏览器中打开官方登录页，完成后将自动返回。',
+							error: '',
+						}))
+						return
+					}
+					clearFlowTimer()
+					if (info.status === 'authenticated' || body.authenticated === true) {
+						finishAuthenticated(info, info.isNew ?? fallbackIsNew)
+						return
+					}
+					if (info.status === 'cancelled' || info.status === 'idle') {
+						closeAuthPopup()
+						setLoginFlow(null)
+						setNewLabel('')
+						return
+					}
+					closeAuthPopup()
+					setLoginFlow((prev) => ({
+						...(prev ?? {}),
+						phase: 'failed',
+						error: body.error ?? info.error ?? info.message ?? `HTTP ${status}`,
+					}))
+				} catch (error) {
+					if (!mounted.current || token !== flowToken.current) return
+					clearFlowTimer()
+					closeAuthPopup()
+					setLoginFlow((prev) => ({
+						...(prev ?? {}),
+						phase: 'failed',
+						error: `登录状态查询失败：${messageOf(error)}`,
+					}))
+				} finally {
+					flowPolling.current = false
+				}
+			}
+			const startLoginFlow = async ({ accountId = '', label = '', methodId = '' } = {}) => {
+				if (busy) return
+				stopFlowPoll()
+				closeAuthPopup()
+				const token = flowToken.current + 1
+				flowToken.current = token
+				const isNew = accountId.length === 0
+				const chosen = methodId ? loginMethods.find((m) => m.id === methodId) : loginMethods[0]
+				setNotice(null)
+				setCopiedHint('')
+				setLoginFlow({
+					phase: 'starting',
+					strategy: chosen?.strategy ?? provider.loginStrategy ?? 'cli-browser',
+					autoOpensBrowser: chosen?.autoOpensBrowser ?? provider.loginAutoOpensBrowser === true,
+					accountId,
+					isNew,
+					label,
+					methodId: chosen?.id ?? methodId,
+					methodLabel: chosen?.label ?? '',
+					authUrl: '',
+					deviceCode: '',
+					loginCommand: '',
+					message: '正在启动官方登录…',
+					error: '',
+				})
+				try {
+					const payload = { action: 'login-flow-start', provider: provider.id }
+					if (accountId.length > 0) payload.accountId = accountId
+					if (label.length > 0) payload.label = label
+					if (chosen?.id || methodId) payload.methodId = chosen?.id || methodId
+					const { status, body } = await postExternalAgentAction(payload)
+					if (!mounted.current || token !== flowToken.current) return
+					adopt(body)
+					const info = body.login !== null && typeof body.login === 'object' ? body.login : {}
+					if (body.duplicate === true || info.status === 'duplicate') {
+						stopFlowPoll()
+						closeAuthPopup()
+						const message = body.error ?? info.error ?? info.message ?? '该账号已添加过，无需重复添加。'
+						setLoginFlow((prev) => ({
+							...(prev ?? {}),
+							phase: 'duplicate',
+							authUrl: '',
+							deviceCode: '',
+							loginCommand: '',
+							error: message,
+							message,
+						}))
+						return
+					}
+					if (body.ok !== true || info.status === 'failed') {
+						setLoginFlow((prev) => ({
+							...(prev ?? {}),
+							phase: 'failed',
+							error: body.error ?? info.error ?? info.message ?? `HTTP ${status}`,
+						}))
+						return
+					}
+					if (info.status === 'authenticated') {
+						finishAuthenticated(info, info.isNew ?? isNew)
+						return
+					}
+					maybeOpenAuthPopup(info.authUrl, info.autoOpensBrowser, info.browserOpened)
+					if (info.deviceCode) autoCopyDeviceCode(info.deviceCode)
+					setLoginFlow({
+						phase: 'waiting',
+						strategy: info.strategy ?? chosen?.strategy ?? provider.loginStrategy ?? 'cli-browser',
+						autoOpensBrowser: info.autoOpensBrowser ?? chosen?.autoOpensBrowser ?? provider.loginAutoOpensBrowser === true,
+						browserOpened: info.browserOpened ?? false,
+						accountId: info.accountId ?? accountId,
+						isNew: info.isNew ?? isNew,
+						label,
+						methodId: info.methodId ?? chosen?.id ?? methodId,
+						methodLabel: info.methodLabel ?? chosen?.label ?? '',
+						authUrl: info.authUrl ?? '',
+						deviceCode: info.deviceCode ?? '',
+						loginCommand: info.loginCommand ?? '',
+						message: info.message ?? '已在浏览器中打开官方登录页，完成后将自动返回。',
+						error: '',
+					})
+					flowPoll.current = setInterval(() => { void pollLoginFlow(token, isNew) }, 600)
+				} catch (error) {
+					if (mounted.current && token === flowToken.current) {
+						setLoginFlow((prev) => ({
+							...(prev ?? {}),
+							phase: 'failed',
+							error: messageOf(error),
+						}))
+					}
+				}
+			}
+			const cancelLoginFlow = async () => {
+				const wasActive = loginFlow !== null && (loginFlow.phase === 'starting' || loginFlow.phase === 'waiting')
+				stopFlowPoll()
+				flowToken.current += 1
+				closeAuthPopup()
+				setLoginFlow(null)
+				setCopiedHint('')
+				setNewLabel('')
+				if (wasActive) {
+					try {
+						const { body } = await postExternalAgentAction({ action: 'login-flow-cancel', provider: provider.id })
+						adopt(body)
+					} catch {}
+				}
+			}
+			const openLoginPopup = ({ accountId = '', label = '' } = {}) => {
+				if (busy) return
+				setNotice(null)
+				setCopiedHint('')
+				if (loginMethods.length > 1) {
+					setLoginFlow({
+						phase: 'choose',
+						strategy: provider.loginStrategy ?? 'cli-browser',
+						autoOpensBrowser: provider.loginAutoOpensBrowser === true,
+						accountId,
+						isNew: accountId.length === 0,
+						label,
+						methodId: loginMethods[0]?.id ?? '',
+						methodLabel: loginMethods[0]?.label ?? '',
+						authUrl: '',
+						deviceCode: '',
+						loginCommand: '',
+						message: '',
+						error: '',
+					})
+					return
+				}
+				void startLoginFlow({ accountId, label, methodId: loginMethods[0]?.id ?? '' })
+			}
+			const addAccount = () => {
+				if (busy) return
+				setNewLabel('')
+				openLoginPopup({ accountId: '', label: '' })
+			}
+			const copyLoginText = async (text, kind) => {
+				if (!text) return
+				try {
+					if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+						await navigator.clipboard.writeText(text)
+					}
+					if (mounted.current) setCopiedHint(kind)
+				} catch {}
+			}
+			const activateAccount = async (a) => {
+				await runAction({ action: 'activate', provider: provider.id, accountId: a.id }, `已将「${a.label}」设为当前账号。`)
+			}
+			const beginRename = (a) => {
+				setRenamingId(a.id)
+				setRenameValue(a.rawLabel ?? a.label)
+			}
+			const saveRename = async (a) => {
+				const label = renameValue.trim()
+				if (label.length === 0) {
+					setNotice({ ok: false, text: '账号名称不能为空。' })
+					return
+				}
+				const result = await runAction({ action: 'rename', provider: provider.id, accountId: a.id, label }, `账号已重命名为「${label}」。`)
+				if (result !== undefined) { setRenamingId(null); setRenameValue('') }
+			}
+			const removeAccount = async (a) => {
+				const result = await runAction({ action: 'remove-account', provider: provider.id, accountId: a.id }, `已移除账号「${a.label}」。`)
+				if (result === undefined) return
+				setConfirmRemoveId(null)
+				if (renamingId === a.id) { setRenamingId(null); setRenameValue('') }
+				if (loginFlow !== null && loginFlow.accountId === a.id) {
+					void cancelLoginFlow()
+				}
+				setTestResults((previous) => {
+					if (!Object.hasOwn(previous, a.id)) return previous
+					const next = { ...previous }
+					delete next[a.id]
+					return next
+				})
+			}
+			const setExternalLoadBalance = async (enabled) => {
+				if (busy) return
+				const result = await runAction(
+					{ action: 'set-load-balance', provider: provider.id, enabled },
+					enabled ? '已开启多账号负载均衡。' : '已关闭多账号负载均衡。',
+				)
+				if (result !== undefined) setLoadBalance(enabled === true)
+			}
+			const testAccount = async (a) => {
+				if (busy) return
+				setBusy(true)
+				setTestingId(a.id)
+				setNotice(null)
+				setTestResults((previous) => ({ ...previous, [a.id]: { status: 'running', ok: true, text: '正在执行 ACP initialize 握手…' } }))
+				try {
+					const { status, body } = await postExternalAgentAction({ action: 'test', provider: provider.id, accountId: a.id })
+					adopt(body)
+					if (!mounted.current) return
+					if (body.ok === true) {
+						const name = typeof body.agentName === 'string' && body.agentName.length > 0 ? body.agentName : provider.name
+						const version = typeof body.agentVersion === 'string' && body.agentVersion.length > 0 ? `（版本 ${body.agentVersion}）` : ''
+						const elapsed = typeof body.elapsedMs === 'number' ? body.elapsedMs : '未知'
+						const usedCommand = typeof body.command === 'string' && body.command.length > 0 ? `，命令 ${body.command}` : ''
+						setTestResults((previous) => ({ ...previous, [a.id]: { status: 'ok', ok: true, text: `握手成功：${name}${version} · ${elapsed} ms${usedCommand}` } }))
+					} else {
+						setTestResults((previous) => ({ ...previous, [a.id]: { status: 'error', ok: false, text: `握手失败：${body.error ?? `HTTP ${status}`}` } }))
+					}
+				} catch (error) {
+					if (mounted.current) setTestResults((previous) => ({ ...previous, [a.id]: { status: 'error', ok: false, text: `握手失败：${messageOf(error)}` } }))
+				} finally {
+					if (mounted.current) { setBusy(false); setTestingId(null) }
+				}
+			}
+			const removeProvider = async () => {
+				if (busy) return
+				setBusy(true)
+				setNotice(null)
+				try {
+					const { status, body } = await postExternalAgentAction({ action: 'remove-provider', provider: provider.id })
+					if (body.ok !== true) throw new Error(body.error ?? `HTTP ${status}`)
+					adopt(body)
+					stopFlowPoll()
+					flowToken.current += 1
+					closeAuthPopup()
+					notifyExternalAgentsChanged()
+					notifyAccountsChanged({ provider: provider.id })
+					if (typeof onClose === 'function') onClose()
+				} catch (error) {
+					if (mounted.current) { setNotice({ ok: false, text: messageOf(error) }); setBusy(false) }
+				}
+			}
+			const openCustomEditor = () => {
+				if (busy) return
+				if (agentEditing) {
+					setAgentEditing(false)
+					setAgentEditError(null)
+					return
+				}
+				setAgentEditName(provider.name ?? '')
+				setAgentEditCommand(provider.command ?? '')
+				setAgentEditArgs(formatAcpArgsInput(provider.acpArgs))
+				setAgentEditEnvRows(staticEnvToRows(provider.staticEnv))
+				setAgentEditLoginHint(typeof provider.loginCommandText === 'string' ? provider.loginCommandText : '')
+				setAgentEditSummary(typeof provider.summary === 'string' ? provider.summary : '')
+				setAgentEditError(null)
+				setAgentEditing(true)
+			}
+			const saveCustomAgentConfig = async () => {
+				if (busy) return
+				const envResult = rowsToCustomStaticEnv(agentEditEnvRows, t)
+				if (!envResult.ok) {
+					setAgentEditError(envResult.message)
+					return
+				}
+				const argsResult = parseAcpArgsInput(agentEditArgs)
+				if (!argsResult.ok) {
+					setAgentEditError(t('customAgentArgsInvalid'))
+					return
+				}
+				const name = agentEditName.trim()
+				const command = agentEditCommand.trim()
+				if (command.length === 0) {
+					setAgentEditError(t('customAgentCommandRequired'))
+					return
+				}
+				setAgentEditError(null)
+				const result = await runAction({
+					action: 'update-custom-provider',
+					provider: provider.id,
+					name,
+					command,
+					acpArgs: argsResult.args,
+					staticEnv: envResult.env,
+					loginCommandText: agentEditLoginHint.trim(),
+					summary: agentEditSummary.trim(),
+				}, t('customAgentSaved'))
+				if (result !== undefined) setAgentEditing(false)
+			}
+			const submitCustomAddAccount = async () => {
+				if (busy) return
+				const result = await runAction({ action: 'add-account', provider: provider.id, label: agentAddLabel.trim() }, t('accountAdded'))
+				if (result !== undefined) {
+					setAgentAddOpen(false)
+					setAgentAddLabel('')
+				}
+			}
+			const accounts = Array.isArray(provider.accounts) ? provider.accounts : []
+			const needsRemoveConfirm = (a) => a.active === true || accounts.length <= 1
+			const removeConfirmText = (a) => {
+				if (accounts.length <= 1) return `这是最后一个账号，移除后该提供商将停用且无可用账号，确认移除「${a.label}」吗？`
+				const next = accounts.find((item) => item.id !== a.id)
+				return `「${a.label}」是当前默认账号，移除后将切换为「${next ? next.label : ''}」，确认移除吗？`
+			}
+			const requestRemoveAccount = (a) => {
+				if (busy) return
+				if (a.inUse === true) {
+					setConfirmRemoveId(null)
+					void removeAccount(a)
+					return
+				}
+				if (needsRemoveConfirm(a)) {
+					setConfirmRemoveId(a.id)
+					setRenamingId(null)
+					setRenameValue('')
+					return
+				}
+				setConfirmRemoveId(null)
+				void removeAccount(a)
+			}
+			const loginFlowActive = loginFlow !== null && (loginFlow.phase === 'starting' || loginFlow.phase === 'waiting')
+			const rows = accounts.map((a) => {
+				const testResult = testResults[a.id]
+				return h('div', {
+					key: a.id,
+					className: 'ps-row ps-accountRow',
+					'data-external-agent-account': a.id,
+					style: { flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', gap: '6px', minHeight: 0, padding: '10px 0' },
+				},
+					h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
+						h('div', { className: 'ps-accountIdentity' },
+							h('span', { className: 'ps-accountName' }, a.label),
+							a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null,
+							a.inUse === true ? h('span', { className: 'ps-tag', 'data-account-in-use': 'true' }, '使用中') : null,
+							a.authPresent ? h('span', { className: 'ps-tag ps-ok' }, '已登录') : h('span', { className: 'ps-tag' }, '未登录'),
+							a.route ? h('span', { className: 'ps-count', 'data-external-agent-route': a.id }, a.route) : null),
+						h('div', { className: 'ps-rowActions', style: { flexWrap: 'wrap' } },
+							!a.active ? h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy, 'data-external-agent-action': 'activate', onClick: () => { void activateAccount(a) } }, '设为当前') : null,
+							provider.custom === true
+								? null
+								: h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy || loginFlowActive, 'data-external-agent-action': 'login', onClick: () => openLoginPopup({ accountId: a.id, label: a.rawLabel ?? a.label }) }, a.authPresent ? '重新登录' : '登录'),
+							h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-external-agent-action': 'rename', onClick: () => beginRename(a) }, '重命名'),
+							h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-external-agent-action': 'test', onClick: () => { void testAccount(a) } }, testingId === a.id ? '测试中…' : '测试连接'),
+							h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-external-agent-action': 'remove-account', onClick: () => { requestRemoveAccount(a) } }, '移除'))),
+					renamingId === a.id ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+						h('input', {
+							className: 'pa-input',
+							type: 'text',
+							value: renameValue,
+							maxLength: 80,
+							disabled: busy,
+							autoFocus: true,
+							'aria-label': '账号名称',
+							placeholder: '账号名称',
+							style: { flex: 1, minWidth: 0 },
+							onChange: (event) => setRenameValue(event.target.value),
+							onKeyDown: (event) => {
+								if (event.key === 'Enter' && !busy && renameValue.trim().length > 0) { event.preventDefault(); void saveRename(a) }
+							},
+						}),
+						h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy || renameValue.trim().length === 0, onClick: () => { void saveRename(a) } }, '保存'),
+						h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, onClick: () => { setRenamingId(null); setRenameValue('') } }, '取消')) : null,
+					confirmRemoveId === a.id ? h('div', { key: 'confirm-remove', 'data-confirm-remove': a.id, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: 0 } },
+						h('p', { className: 'pa-hint', style: { margin: 0, flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' } }, removeConfirmText(a)),
+						h('button', { type: 'button', className: 'ps-textBtn danger', disabled: busy, 'data-confirm-remove-submit': a.id, onClick: () => { setConfirmRemoveId(null); void removeAccount(a) } }, '确认移除'),
+						h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-confirm-remove-cancel': a.id, onClick: () => setConfirmRemoveId(null) }, '取消')) : null,
+					testResult === undefined ? null : h('p', { className: testResult.ok ? 'pa-hint' : 'pa-error', role: testResult.ok ? 'status' : 'alert', 'data-external-agent-test-result': testResult.status, style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, testResult.text),
+					a.home ? h('p', { className: 'pa-hint', style: { margin: 0, overflowWrap: 'anywhere', userSelect: 'all' } }, a.home) : null)
+			})
+			const cliStatus = h('p', { className: 'pa-hint', role: 'status', 'data-external-agent-cli': provider.launchSource, style: { margin: 0, overflowWrap: 'anywhere' } }, externalAgentCliStatusText(provider))
+			const commandActionBar = h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' } },
+				h('button', {
+					type: 'button',
+					className: 'ps-textBtn',
+					disabled: busy,
+					'data-external-agent-toggle-command': 'true',
+					onClick: () => {
+						if (editingCommand) {
+							setCommand(provider.command ?? '')
+							setEditingCommand(false)
+							return
+						}
+						setCommand(provider.command ?? '')
+						setEditingCommand(true)
+					},
+				}, provider.command ? '修改路径' : '自定义路径'),
+				provider.supportsIsolatedAccounts !== true
+					? null
+					: h('button', { type: 'button', className: 'ps-add', disabled: busy, 'data-external-agent-add-account': 'true', onClick: () => addAccount() }, '添加账号'))
+			const commandEditor = editingCommand
+				? h('div', { key: 'command-editor', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+					h('input', {
+						className: 'pa-input',
+						type: 'text',
+						value: command,
+						disabled: busy,
+						spellCheck: false,
+						autoFocus: true,
+						placeholder: '自定义命令路径（留空恢复自动检测）',
+						'aria-label': '自定义命令路径',
+						'data-external-agent-command': 'true',
+						style: { flex: 1, minWidth: 0 },
+						onChange: (event) => setCommand(event.target.value),
+						onKeyDown: (event) => { if (event.key === 'Enter' && !busy) { event.preventDefault(); void saveCommand() } },
+					}),
+					h('button', {
+						type: 'button',
+						className: 'ps-textBtn accent',
+						disabled: busy,
+						'data-external-agent-save-command': 'true',
+						onClick: () => { void saveCommand() },
+					}, '保存'),
+					h('button', {
+						type: 'button',
+						className: 'ps-textBtn',
+						disabled: busy,
+						'data-external-agent-cancel-command': 'true',
+						onClick: () => {
+							setCommand(provider.command ?? '')
+							setEditingCommand(false)
+						},
+					}, '取消'))
+				: null
+			const loginCliHints = []
+			if (provider.loginSharesCli === false && provider.loginCliPresent !== true) {
+				loginCliHints.push(h('p', {
+					key: 'login-cli-separate',
+					className: 'pa-hint',
+					'data-external-agent-login-cli-hint': 'separate',
+					style: { margin: 0, overflowWrap: 'anywhere' },
+				}, `登录需本机安装官方 ${(String(provider.loginCommandText || '').trim().split(/\s+/)[0] || 'CLI')} CLI 并加入 PATH（托管包与自定义命令路径仅用于运行入口）。`))
+			}
+			if (provider.loginViaNpx === true) {
+				loginCliHints.push(h('p', {
+					key: 'login-cli-npx',
+					className: 'pa-hint',
+					'data-external-agent-login-cli-hint': 'npx',
+					style: { margin: 0, overflowWrap: 'anywhere' },
+				}, '当前仅检测到 npx，建议先点上方「安装」获取托管版以获得更稳定的登录体验。'))
+			}
+			const editField = (key, id, label, control, hint) => h(Field, { key, id, label, ...(hint === undefined ? {} : { hint }) }, control)
+			const customAcpSummary = [provider.command, ...(Array.isArray(provider.acpArgs) ? provider.acpArgs : [])]
+				.filter((part) => typeof part === 'string' && part.length > 0)
+				.join(' ')
+			const customHeader = isCustomAgent
+				? h('div', { key: 'custom-agent-header', 'data-custom-agent-header': 'true', style: { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 } },
+					h('div', { key: 'summary', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minWidth: 0 } },
+						h('code', {
+							'data-custom-agent-command-summary': 'true',
+							style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 0, userSelect: 'all' },
+						}, customAcpSummary || '—'),
+						h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' } },
+							h('button', {
+								type: 'button',
+								className: 'ps-textBtn accent',
+								disabled: busy,
+								'data-custom-agent-edit': 'true',
+								'aria-expanded': agentEditing,
+								onClick: openCustomEditor,
+							}, t('customAgentEdit')),
+							provider.supportsIsolatedAccounts !== false
+								? h('button', {
+									type: 'button',
+									className: 'ps-add',
+									disabled: busy,
+									'data-custom-agent-add-account': 'true',
+									'aria-expanded': agentAddOpen,
+									onClick: () => {
+										if (busy) return
+										setAgentAddOpen((open) => !open)
+										setAgentAddLabel('')
+									},
+								}, t('customAgentAddAccount'))
+								: null)),
+					typeof provider.summary === 'string' && provider.summary.trim().length > 0
+						? h('p', { key: 'summary-text', className: 'pa-hint', 'data-custom-agent-provider-summary': 'true', style: { margin: 0, overflowWrap: 'anywhere' } }, provider.summary)
+						: null,
+					agentAddOpen
+						? h('div', { key: 'add-account', 'data-custom-agent-add-form': 'true', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: 0 } },
+							h('input', {
+								className: 'pa-input',
+								type: 'text',
+								value: agentAddLabel,
+								maxLength: 80,
+								disabled: busy,
+								placeholder: t('customAgentAccountLabelPlaceholder'),
+								'aria-label': t('customAgentAccountLabelPlaceholder'),
+								'data-custom-agent-account-label': 'true',
+								style: { flex: '1 1 180px', minWidth: 0 },
+								onChange: (event) => setAgentAddLabel(event.target.value),
+								onKeyDown: (event) => { if (event.key === 'Enter' && !busy) { event.preventDefault(); void submitCustomAddAccount() } },
+							}),
+							h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy, 'data-custom-agent-add-account-submit': 'true', onClick: () => { void submitCustomAddAccount() } }, t('customAgentConfirm')),
+							h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-custom-agent-add-account-cancel': 'true', onClick: () => { setAgentAddOpen(false); setAgentAddLabel('') } }, t('cancel')))
+						: null,
+					agentEditing
+						? h('div', { key: 'editor', 'data-custom-agent-editor': 'true', style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', border: '1px solid var(--dsw-alias-border-l2, #eef0f3)', borderRadius: '8px', minWidth: 0 } },
+							h('div', { className: 'pah-grid' },
+								editField('name', `${customFieldId}-name`, t('customAgentName'), h('input', {
+									id: `${customFieldId}-name`,
+									className: 'pa-input',
+									type: 'text',
+									value: agentEditName,
+									disabled: busy,
+									placeholder: t('customAgentNamePlaceholder'),
+									'data-custom-agent-name': 'true',
+									'data-custom-agent-edit-name': 'true',
+									onChange: (event) => setAgentEditName(event.target.value),
+								})),
+								editField('command', `${customFieldId}-command`, t('customAgentCommand'), h('input', {
+									id: `${customFieldId}-command`,
+									className: 'pa-input',
+									type: 'text',
+									value: agentEditCommand,
+									disabled: busy,
+									spellCheck: false,
+									placeholder: t('customAgentCommandPlaceholder'),
+									'data-custom-agent-command': 'true',
+									'data-custom-agent-edit-command': 'true',
+									onChange: (event) => setAgentEditCommand(event.target.value),
+								}), t('customAgentCommandHint')),
+								editField('args', `${customFieldId}-args`, t('customAgentArgs'), h('input', {
+									id: `${customFieldId}-args`,
+									className: 'pa-input',
+									type: 'text',
+									value: agentEditArgs,
+									disabled: busy,
+									spellCheck: false,
+									placeholder: t('customAgentArgsPlaceholder'),
+									'data-custom-agent-args': 'true',
+									'data-custom-agent-edit-args': 'true',
+									onChange: (event) => setAgentEditArgs(event.target.value),
+								}), t('customAgentArgsHint')),
+								editField('login-hint', `${customFieldId}-login-hint`, t('customAgentLoginHint'), h('input', {
+									id: `${customFieldId}-login-hint`,
+									className: 'pa-input',
+									type: 'text',
+									value: agentEditLoginHint,
+									disabled: busy,
+									placeholder: 'my-agent login',
+									'data-custom-agent-login-hint': 'true',
+									'data-custom-agent-edit-login-hint': 'true',
+									onChange: (event) => setAgentEditLoginHint(event.target.value),
+								}), t('customAgentLoginHintHint')),
+						editField('summary', `${customFieldId}-summary`, t('customAgentSummary'), h('input', {
+									id: `${customFieldId}-summary`,
+									className: 'pa-input',
+									type: 'text',
+									value: agentEditSummary,
+									disabled: busy,
+									placeholder: t('customAgentSummaryPlaceholder'),
+									'data-custom-agent-summary': 'true',
+									'data-custom-agent-edit-summary': 'true',
+									onChange: (event) => setAgentEditSummary(event.target.value),
+						})),
+						h('div', { key: 'env', style: { gridColumn: '1 / -1', minWidth: 0 } },
+							editField('env', `${customFieldId}-env`, t('customAgentEnv'), h(EnvVarListEditor, {
+								t,
+								rows: agentEditEnvRows,
+								onChange: setAgentEditEnvRows,
+								disabled: busy,
+								edit: true,
+							}), t('customAgentEnvHint')))),
+							agentEditError === null
+								? null
+								: h('p', { key: 'edit-error', className: 'pa-error', role: 'alert', 'data-custom-agent-edit-error': 'true', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, agentEditError),
+							h('div', { key: 'edit-actions', style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '8px' } },
+								h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-custom-agent-cancel': 'true', onClick: () => { setAgentEditing(false); setAgentEditError(null) } }, t('cancel')),
+								h('button', { type: 'button', className: 'ps-textBtn accent', disabled: busy, 'data-custom-agent-save': 'true', onClick: () => { void saveCustomAgentConfig() } }, t('customAgentSave'))))
+						: null)
+				: null
+			const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+				isCustomAgent ? customHeader : h(AgentClientPanel, { key: 'agent-client', providerId: provider.id, customCommand: command, onChanged: () => { void refreshExternalProvider() }, fallback: cliStatus }),
+				...(isCustomAgent ? [] : loginCliHints),
+				accounts.length >= 2 || loadBalance === true
+					? h(LoadBalanceRow, {
+						testAttribute: 'data-external-agent-load-balance',
+						testValue: provider.id,
+						checked: loadBalance === true,
+						disabled: busy,
+						onToggle: (enabled) => { void setExternalLoadBalance(enabled) },
+					})
+					: null,
+				notice === null ? null : h('p', { className: notice.ok ? 'pa-hint' : 'pa-error', role: notice.ok ? 'status' : 'alert', 'data-external-agent-notice': notice.ok ? 'ok' : 'error', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, notice.text),
+				isCustomAgent ? null : commandActionBar,
+				isCustomAgent ? null : commandEditor,
+				accounts.length === 0
+					? h('p', { className: 'pa-hint', style: { margin: 0 } }, '暂无账号')
+					: h('div', { className: 'ps-accountsDialog' }, rows),
+				h('div', { style: { display: 'flex', justifyContent: 'flex-end', paddingTop: '8px', borderTop: '1px solid var(--dsw-alias-border-l2, #eef0f3)' } },
+					h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-external-agent-remove-provider': provider.id, style: { color: 'var(--dsw-alias-state-error-primary)' }, onClick: () => { void removeProvider() } }, '移除提供商')))
+			const handleClose = () => {
+				if (busy) return
+				setConfirmRemoveId(null)
+				if (loginFlow !== null) void cancelLoginFlow()
+				onClose()
+			}
+			const loginModal = loginFlow === null
+				? null
+				: h(Modal, {
+					t,
+					title: loginFlow.phase !== 'choose' && loginFlow.methodLabel ? `登录 ${provider.name} · ${loginFlow.methodLabel}` : `登录 ${provider.name}`,
+					onClose: () => { void cancelLoginFlow() },
+					busy: false,
+				},
+				h('div', { className: 'pah-loginBox', 'data-external-agent-login-modal': provider.id },
+					loginFlow.phase === 'choose'
+						? h(React.Fragment, null,
+							h('p', { className: 'pa-hint', style: { margin: 0 } }, '选择官方登录方式：'),
+							loginFlow.isNew === true
+								? h('input', {
+									className: 'pa-input',
+									type: 'text',
+									value: newLabel,
+									maxLength: 80,
+									disabled: busy,
+									placeholder: '账号备注（可选）',
+									'aria-label': '账号备注',
+									'data-external-agent-new-label': 'true',
+									style: { minWidth: 0 },
+									onChange: (event) => setNewLabel(event.target.value),
+								})
+								: null,
+							h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 } },
+								loginMethods.map((method) => h('button', {
+									key: method.id,
+									type: 'button',
+									className: 'ps-add',
+									'data-external-agent-login-method': method.id,
+									style: { width: '100%' },
+									onClick: () => {
+										const label = loginFlow.isNew === true ? newLabel.trim() : loginFlow.label
+										void startLoginFlow({ accountId: loginFlow.accountId, label, methodId: method.id })
+									},
+								}, method.label))))
+						: null,
+					loginFlow.phase === 'starting' || loginFlow.phase === 'waiting'
+						? h(React.Fragment, null,
+							h('p', { className: 'pa-hint', role: 'status', 'data-external-agent-login-status': loginFlow.phase, style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, loginFlow.message),
+							loginFlow.deviceCode
+								? h('div', { className: 'pah-loginCodeRow' },
+									h('code', { className: 'pah-loginCode', 'data-external-agent-device-code': 'true' }, loginFlow.deviceCode),
+									h('button', { type: 'button', className: 'ps-textBtn accent', 'data-external-agent-copy-code': 'true', onClick: () => { void copyLoginText(loginFlow.deviceCode, 'code') } }, copiedHint === 'code' ? '已复制' : '复制设备码'))
+								: null,
+							loginFlow.loginCommand
+								? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 } },
+									h('code', { className: 'pah-loginCmd', 'data-external-agent-login-command': 'true' }, loginFlow.loginCommand),
+									h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+										h('button', { type: 'button', className: 'ps-textBtn accent', 'data-external-agent-copy-command': 'true', onClick: () => { void copyLoginText(loginFlow.loginCommand, 'command') } }, copiedHint === 'command' ? '已复制' : '复制命令')))
+								: null,
+							h('div', { className: 'pah-loginFooter' },
+								loginFlow.authUrl
+									? h('a', { href: loginFlow.authUrl, target: '_blank', rel: 'noopener noreferrer', className: 'pah-loginFallback', 'data-external-agent-auth-url': 'true', style: { marginRight: 'auto' } }, '未弹出？重新打开')
+									: null,
+								h('button', { type: 'button', className: 'ps-textBtn', 'data-external-agent-login-cancel': 'true', onClick: () => { void cancelLoginFlow() } }, '取消')))
+						: null,
+					loginFlow.phase === 'failed' || loginFlow.phase === 'duplicate'
+						? h(React.Fragment, null,
+							h('p', { className: 'pa-error', role: 'alert', 'data-external-agent-login-status': loginFlow.phase, 'data-external-agent-login-error': 'true', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, loginFlow.error || loginFlow.message || '官方登录未完成'),
+							h('div', { className: 'pah-loginFooter' },
+								h('button', { type: 'button', className: 'ps-add', 'data-external-agent-login-retry': 'true', onClick: () => { void startLoginFlow({ accountId: loginFlow.isNew ? '' : loginFlow.accountId, label: loginFlow.label, methodId: loginFlow.methodId }) } }, '重试'),
+								h('button', { type: 'button', className: 'ps-textBtn', 'data-external-agent-login-cancel': 'true', onClick: () => { void cancelLoginFlow() } }, '关闭')))
+						: null))
+			return h(React.Fragment, null, h(Modal, { t, title: `${provider.name} 账号`, onClose: handleClose, busy }, body), loginModal)
+		}
+
+		/** Settings-page 「智能体」 rows for every enabled external Agent Provider, with account management. */
+		function ExternalAgentProvidersList({ t }) {
+			const [load, setLoad] = React.useState(() => externalAgentsUiCache.at > 0
+				? { status: 'ready', providers: externalAgentsUiCache.providers }
+				: { status: 'loading', providers: [] })
+			const [manageId, setManageId] = React.useState(null)
+			const mounted = React.useRef(true)
+			const refresh = React.useCallback(async (force = false) => {
+				try {
+					const providers = await fetchExternalAgentProviders(force)
+					if (mounted.current) setLoad({ status: 'ready', providers })
+				} catch (error) {
+					if (!mounted.current) return
+					if (externalAgentsUiCache.at > 0) setLoad({ status: 'ready', providers: externalAgentsUiCache.providers })
+					else setLoad({ status: 'unavailable', providers: [], message: messageOf(error) })
+				}
+			}, [])
+			React.useEffect(() => {
+				mounted.current = true
+				void refresh(false)
+				const target = typeof window !== 'undefined' ? window : undefined
+				const onChanged = () => { void refresh(true) }
+				if (typeof target?.addEventListener === 'function') target.addEventListener(EXTERNAL_AGENTS_CHANGED_EVENT, onChanged)
+				return () => {
+					mounted.current = false
+					if (typeof target?.removeEventListener === 'function') target.removeEventListener(EXTERNAL_AGENTS_CHANGED_EVENT, onChanged)
+				}
+			}, [refresh])
+			const applyProviders = React.useCallback((providers) => {
+				if (!Array.isArray(providers)) return
+				Object.assign(externalAgentsUiCache, { at: Date.now(), providers })
+				if (mounted.current) setLoad({ status: 'ready', providers })
+			}, [])
+			const providers = Array.isArray(load.providers) ? load.providers : []
+			const enabled = providers.filter((candidate) => candidate !== null && typeof candidate === 'object' && candidate.enabled === true)
+			const managed = manageId === null ? undefined : enabled.find((candidate) => candidate.id === manageId)
+			const rows = enabled.map((p) => {
+				const accounts = Array.isArray(p.accounts) ? p.accounts : []
+				const ready = p.cliPresent === true || accounts.some((a) => a !== null && typeof a === 'object' && a.authPresent === true)
+				return h('div', { key: p.id, className: 'ps-row', 'data-provider-id': p.id, 'data-external-agent-provider': 'true' },
+					h('div', { className: 'ps-identity' },
+						h(ProviderMark, { id: p.id, name: p.name }),
+						h('span', { className: 'ps-name' }, p.name),
+						h('span', { className: 'ps-tag' }, '智能体'),
+						p.custom === true ? h('span', { className: 'ps-tag', 'data-custom-agent-badge': 'true' }, t('customAgentBadge')) : null,
+						ready ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null,
+						h('span', { className: 'ps-count' }, `${accounts.length} 个账号`)),
+					h('div', { className: 'ps-rowActions' },
+						h('button', { type: 'button', className: 'ps-textBtn accent', 'data-external-agent-manage': p.id, onClick: () => { setManageId(p.id) } },
+							p.custom === true
+								? t('customAgentManageAccounts')
+								: '管理账号')))
+			})
+			const dialog = managed === undefined ? null : h(ExternalAgentAccountsDialog, { key: managed.id, t, provider: managed, onClose: () => { setManageId(null) }, onProviders: applyProviders })
+			if (rows.length === 0) {
+				if (load.status === 'unavailable') {
+					return h('p', { className: 'pa-hint', role: 'status', 'data-external-agents-unavailable': 'true', style: { margin: 0, padding: '8px 0' } }, `外部 Agent 提供商状态暂不可用：${load.message ?? '未知错误'}`)
+				}
+				return null
+			}
+			return h(React.Fragment, null, rows, dialog)
 		}
 
 		function AgentProvidersCard({ t, embedded = false, manage = true }) {
-			const [load, setLoad] = React.useState({ status: 'loading', agents: [] })
+			const [load, setLoad] = React.useState(() => grokAccountsUiCache.at > 0
+				? { status: 'ready', agents: grokAccountsUiCache.agents, accounts: grokAccountsUiCache.accounts }
+				: { status: 'loading', agents: [], accounts: [] })
 			const [catalogOpen, setCatalogOpen] = React.useState(false)
 			const [testing, setTesting] = React.useState(false)
 			const [result, setResult] = React.useState(null)
 			const [accountBusy, setAccountBusy] = React.useState(false)
 			const [accountMessage, setAccountMessage] = React.useState(null)
+			const [loadBalance, setLoadBalance] = React.useState(() => grokAccountsUiCache.at > 0 ? grokAccountsUiCache.loadBalance === true : false)
 			const [renamingId, setRenamingId] = React.useState(null)
 			const [renameValue, setRenameValue] = React.useState('')
+			const [confirmRemoveId, setConfirmRemoveId] = React.useState(null)
 			const [accountsOpen, setAccountsOpen] = React.useState(false)
 			const [accountFormOpen, setAccountFormOpen] = React.useState(false)
 			const [newAccountLabel, setNewAccountLabel] = React.useState('')
 			const [newAccountId, setNewAccountId] = React.useState('')
 			const [newAccountHome, setNewAccountHome] = React.useState('')
+			const [grokLogin, setGrokLogin] = React.useState(null)
+			const [grokCopied, setGrokCopied] = React.useState(false)
 			const mounted = React.useRef(true)
 			const loginPoll = React.useRef(null)
+			const grokOpenedUrl = React.useRef('')
 			React.useEffect(() => {
 				mounted.current = true
 				return () => { mounted.current = false; if (loginPoll.current !== null) clearTimeout(loginPoll.current) }
@@ -4785,14 +7815,63 @@ function usageSlice(data, providerId, account) {
 					if (!response.ok) throw new Error(`HTTP ${response.status}`)
 					const body = await response.json()
 					if (body?.ok !== true || !Array.isArray(body.agents)) throw new Error('invalid Agent Provider status response')
-					if (mounted.current) setLoad({ status: 'ready', agents: body.agents, accounts: Array.isArray(body.accounts) ? body.accounts : [] })
+					const nextAgents = body.agents
+					const nextAccounts = Array.isArray(body.accounts) ? body.accounts : []
+					const nextLoadBalance = body.loadBalance === true
+					Object.assign(grokAccountsUiCache, { at: Date.now(), agents: nextAgents, accounts: nextAccounts, loadBalance: nextLoadBalance })
+					if (mounted.current) {
+						setLoadBalance(nextLoadBalance)
+						setLoad({ status: 'ready', agents: nextAgents, accounts: nextAccounts })
+					}
 				} catch (error) {
 					if (mounted.current) setLoad({ status: 'unavailable', agents: [], message: messageOf(error) })
 				}
 			}, [])
 			React.useEffect(() => {
 				void refresh()
-				return () => {}
+				const target = typeof window !== 'undefined' ? window : undefined
+				const onClientsChanged = () => { void refresh() }
+				if (typeof target?.addEventListener === 'function') target.addEventListener(AGENT_CLIENTS_CHANGED_EVENT, onClientsChanged)
+				return () => {
+					if (typeof target?.removeEventListener === 'function') target.removeEventListener(AGENT_CLIENTS_CHANGED_EVENT, onClientsChanged)
+				}
+			}, [refresh])
+			React.useEffect(() => {
+				if (!(embedded && !manage)) return undefined
+				const target = typeof window !== 'undefined' ? window : undefined
+				const onOpenAccounts = (event) => {
+					if (event?.detail?.providerId !== GROK_PROVIDER) return
+					setAccountsOpen(true)
+				}
+				if (typeof target?.addEventListener === 'function') target.addEventListener('dsh-provider-hub:open-agent-accounts', onOpenAccounts)
+				return () => {
+					if (typeof target?.removeEventListener === 'function') target.removeEventListener('dsh-provider-hub:open-agent-accounts', onOpenAccounts)
+				}
+			}, [embedded, manage])
+			React.useEffect(() => {
+				const target = typeof window !== 'undefined' ? window : undefined
+				const onAccountsChanged = (event) => {
+					if (event?.detail?.provider !== GROK_PROVIDER) return
+					const detail = event.detail
+					if (Array.isArray(detail.accounts)) {
+						const cachedAgents = Array.isArray(grokAccountsUiCache.agents) ? grokAccountsUiCache.agents : []
+						const nextLoadBalance = typeof detail.loadBalance === 'boolean' ? detail.loadBalance : grokAccountsUiCache.loadBalance === true
+						Object.assign(grokAccountsUiCache, { at: Date.now(), agents: cachedAgents, accounts: detail.accounts, loadBalance: nextLoadBalance })
+						setLoad((prev) => ({
+							...prev,
+							status: 'ready',
+							agents: Array.isArray(prev.agents) && prev.agents.length > 0 ? prev.agents : cachedAgents,
+							accounts: detail.accounts,
+						}))
+						setLoadBalance(nextLoadBalance)
+					} else {
+						void refresh()
+					}
+				}
+				if (typeof target?.addEventListener === 'function') target.addEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
+				return () => {
+					if (typeof target?.removeEventListener === 'function') target.removeEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
+				}
 			}, [refresh])
 			const runTest = async () => {
 				if (testing) return
@@ -4820,6 +7899,7 @@ function usageSlice(data, providerId, account) {
 			const agents = load.agents ?? []
 			const agent = agents.find((candidate) => candidate.id === GROK_PROVIDER)
 			const accounts = load.accounts ?? []
+			const showLoadBalance = accounts.length >= 2 || loadBalance === true
 			const accountRequest = async (input, successText) => {
 				if (accountBusy) return
 				setAccountBusy(true)
@@ -4828,11 +7908,83 @@ function usageSlice(data, providerId, account) {
 					const response = await fetch('/api/provider-agent-accounts', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })
 					const body = await response.json()
 					if (body?.ok !== true) throw new Error(body?.error ?? `HTTP ${response.status}`)
-					if (body.accounts) setLoad({ status: 'ready', agents, accounts: body.accounts })
+					const hasAccounts = Array.isArray(body.accounts)
+					const hasLoadBalance = typeof body.loadBalance === 'boolean'
+					const nextLoadBalance = hasLoadBalance ? body.loadBalance : loadBalance
+					const nextAccounts = hasAccounts ? body.accounts : accounts
+					if (hasLoadBalance) setLoadBalance(nextLoadBalance)
+					if (hasAccounts) setLoad({ status: 'ready', agents, accounts: nextAccounts })
+					if (hasAccounts || hasLoadBalance) {
+						Object.assign(grokAccountsUiCache, { at: Date.now(), agents, accounts: nextAccounts, loadBalance: nextLoadBalance })
+						notifyAccountsChanged({ provider: GROK_PROVIDER, accounts: body.accounts, loadBalance: nextLoadBalance })
+					}
 					setAccountMessage({ ok: true, text: successText ? successText(body) : '已保存' })
 					return body
 				} catch (error) { setAccountMessage({ ok: false, text: messageOf(error) }) }
 				finally { if (mounted.current) setAccountBusy(false) }
+			}
+			const needsRemoveConfirm = (a) => a.active === true || accounts.length <= 1
+			const removeConfirmText = (a) => {
+				if (accounts.length <= 1) return `这是最后一个账号，移除后该提供商将停用且无可用账号，确认移除「${a.label}」吗？`
+				const next = accounts.find((item) => item.id !== a.id)
+				return `「${a.label}」是当前默认账号，移除后将切换为「${next ? next.label : ''}」，确认移除吗？`
+			}
+			const executeRemoveAccount = async (a) => {
+				const body = await accountRequest({ action: 'remove', id: a.id }, () => '账号已移除。')
+				if (body?.ok === true) {
+					setConfirmRemoveId(null)
+					if (renamingId === a.id) {
+						setRenamingId(null)
+						setRenameValue('')
+					}
+				}
+			}
+			const requestRemoveAccount = (a) => {
+				if (accountBusy) return
+				if (a.inUse === true) {
+					setConfirmRemoveId(null)
+					void executeRemoveAccount(a)
+					return
+				}
+				if (needsRemoveConfirm(a)) {
+					setConfirmRemoveId(a.id)
+					setRenamingId(null)
+					setRenameValue('')
+					return
+				}
+				setConfirmRemoveId(null)
+				void executeRemoveAccount(a)
+			}
+			const applyGrokLoginState = (login) => {
+				if (!login) return
+				if (login.authUrl && login.browserOpened !== true && grokOpenedUrl.current !== login.authUrl && typeof window !== 'undefined' && typeof window.open === 'function') {
+					grokOpenedUrl.current = login.authUrl
+					try { window.open(login.authUrl, '_blank', 'noopener,noreferrer') } catch {}
+				}
+				if (login.deviceCode && typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+					navigator.clipboard.writeText(login.deviceCode).then(() => { if (mounted.current) setGrokCopied(true) }).catch(() => {})
+				}
+				setGrokLogin({
+					status: login.status || 'waiting',
+					authUrl: login.authUrl || '',
+					deviceCode: login.deviceCode || '',
+					message: login.message || '已在浏览器中打开 Grok 官方登录页，完成后将自动返回。',
+				})
+			}
+			const cancelGrokLogin = async () => {
+				if (loginPoll.current !== null) { clearTimeout(loginPoll.current); loginPoll.current = null }
+				grokOpenedUrl.current = ''
+				setGrokLogin(null)
+				setGrokCopied(false)
+				try {
+					await fetch('/api/provider-agent-accounts', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'login-cancel' }) })
+				} catch {}
+			}
+			const closeGrokLogin = () => {
+				if (loginPoll.current !== null) { clearTimeout(loginPoll.current); loginPoll.current = null }
+				grokOpenedUrl.current = ''
+				setGrokLogin(null)
+				setGrokCopied(false)
 			}
 			const pollAccountLogin = async () => {
 				if (!mounted.current) return
@@ -4840,24 +7992,65 @@ function usageSlice(data, providerId, account) {
 					const response = await fetch('/api/provider-agent-accounts', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'login-status' }) })
 					const body = await response.json()
 					if (!mounted.current) return
+					if (typeof body?.loadBalance === 'boolean') setLoadBalance(body.loadBalance === true)
 					if (body?.ok === true && body.added === true) {
-						if (body.accounts) setLoad({ status: 'ready', agents, accounts: body.accounts })
-						setAccountMessage({ ok: true, text: '登录成功，已从官方 auth.json 自动添加账号。' })
+						const hasAccounts = Array.isArray(body.accounts)
+						const nextAccounts = hasAccounts ? body.accounts : accounts
+						const nextLoadBalance = typeof body.loadBalance === 'boolean' ? body.loadBalance : loadBalance
+						if (hasAccounts) setLoad({ status: 'ready', agents, accounts: nextAccounts })
+						Object.assign(grokAccountsUiCache, { at: Date.now(), agents, accounts: nextAccounts, loadBalance: nextLoadBalance })
+						notifyAccountsChanged({ provider: GROK_PROVIDER, accounts: body.accounts, loadBalance: nextLoadBalance })
+						setGrokLogin(null)
+						grokOpenedUrl.current = ''
+						try { window.focus?.() } catch {}
+						setAccountMessage({ ok: true, text: body.login?.message ?? '登录成功，已自动添加账号。' })
 						return
 					}
 					if (body?.ok === true && body.login?.status === 'waiting') {
-						setAccountMessage({ ok: true, text: body.login.message ?? '等待官方登录完成…' })
-						loginPoll.current = setTimeout(() => { void pollAccountLogin() }, 1000)
+						applyGrokLoginState(body.login)
+						loginPoll.current = setTimeout(() => { void pollAccountLogin() }, 600)
 						return
 					}
+					const duplicate = body?.duplicate === true || body?.login?.status === 'duplicate'
+					const ended = !duplicate && (body?.login?.status === 'cancelled' || body?.login?.status === 'idle')
+					if (!ended) {
+						loginPoll.current = null
+						grokOpenedUrl.current = ''
+						const message = body?.error ?? body?.login?.message ?? (duplicate ? '该账号已添加过，无需重复添加。请在浏览器切换账号后重试。' : `HTTP ${response.status}`)
+						if (mounted.current) {
+							setGrokLogin({ status: duplicate ? 'duplicate' : 'failed', authUrl: '', deviceCode: '', message })
+							setAccountMessage({ ok: false, text: message })
+						}
+						return
+					}
+					setGrokLogin(null)
+					grokOpenedUrl.current = ''
 					setAccountMessage({ ok: false, text: body?.error ?? body?.login?.message ?? `HTTP ${response.status}` })
 				} catch (error) {
-					setAccountMessage({ ok: false, text: `登录状态回调失败：${messageOf(error)}` })
+					grokOpenedUrl.current = ''
+					if (mounted.current) {
+						const message = `登录状态回调失败：${messageOf(error)}`
+						setGrokLogin({ status: 'failed', authUrl: '', deviceCode: '', message })
+						setAccountMessage({ ok: false, text: message })
+					}
 				}
 			}
 			const startAccountLogin = async () => {
-				const body = await accountRequest({ action: 'login-start' }, b => b.login?.message ?? '已启动官方 Grok 登录，正在等待认证回调…')
-				if (body?.ok === true && body.login?.status === 'waiting') loginPoll.current = setTimeout(() => { void pollAccountLogin() }, 1000)
+				if (loginPoll.current !== null) { clearTimeout(loginPoll.current); loginPoll.current = null }
+				grokOpenedUrl.current = ''
+				setGrokCopied(false)
+				const body = await accountRequest({ action: 'login-start' }, b => b.login?.message ?? '已在浏览器中打开 Grok 官方登录页，正在等待认证完成…')
+				if (body?.ok === true && body.login?.status === 'waiting') {
+					applyGrokLoginState(body.login)
+					loginPoll.current = setTimeout(() => { void pollAccountLogin() }, 600)
+				}
+			}
+			const toggleLoadBalance = (enabled) => {
+				if (accountBusy) return
+				void accountRequest(
+					{ action: 'load-balance', enabled },
+					() => enabled ? '已开启多账号负载均衡。' : '已关闭多账号负载均衡。',
+				)
 			}
 			const statusText = load.status === 'loading'
 				? t('agentProviderLoading')
@@ -4872,6 +8065,7 @@ function usageSlice(data, providerId, account) {
 				return h(React.Fragment, null,
 					h('div', { 'data-agent-provider-section': 'true', className: 'ps-row', style: { padding: '8px 0' } },
 						h('div', { className: 'ps-identity' },
+							h(ProviderMark, { id: GROK_PROVIDER, name: 'Grok Build' }),
 							h('span', { className: 'ps-name' }, 'Grok Build'),
 							h('span', { className: 'ps-tag' }, '智能体'),
 							accounts.some(a => a.authFilePresent) ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null,
@@ -4882,33 +8076,79 @@ function usageSlice(data, providerId, account) {
 						h(AgentProvidersCard, { t, embedded: true, manage: true })) : null)
 			}
 			if (embedded) {
-				return h('div', { 'data-agent-accounts': 'true', 'data-agent-provider-section': 'true', style: { display: 'flex', flexDirection: 'column', gap: 0 } },
-					manage ? h('div', { key: 'login-head', style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '16px' } },
-						h('button', { type: 'button', className: 'ps-add', style: { flexShrink: 0 }, disabled: accountBusy || load.status !== 'ready', onClick: () => void startAccountLogin() }, accountBusy ? '启动登录…' : '登录并添加账号')) : null,
-					load.status === 'loading' || load.status === 'unavailable' ? h('p', { className: 'pa-hint', role: 'status' }, statusText) : null,
-					load.status === 'ready' && accounts.length === 0 ? h('p', { key: 'empty', className: 'pa-hint', style: { margin: 0 } }, manage ? '还没有账号。点击上方按钮，在浏览器完成官方登录。' : '还没有 Grok 账号。点击「添加提供商」登录。') : null,
-					...accounts.map(a => h('div', { key: a.id, 'data-agent-account': a.id, className: 'ps-row ps-accountRow' }, [
-						h('div', { key: 'row', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
-							h('div', { className: 'ps-identity', style: { minWidth: 0 } },
-								manage
-									? h(React.Fragment, null, h('span', { className: 'ps-name' }, a.label), a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null)
+				const grokLoginTerminal = grokLogin !== null && (grokLogin.status === 'duplicate' || grokLogin.status === 'failed')
+				const grokLoginModal = grokLogin === null
+					? null
+					: h(Modal, { t, title: '登录 Grok Build', onClose: () => { if (grokLoginTerminal) closeGrokLogin(); else void cancelGrokLogin() }, busy: false },
+						h('div', { className: 'pah-loginBox', 'data-grok-login-modal': 'true' },
+							grokLoginTerminal
+								? h('p', { className: 'pa-error', role: 'alert', 'data-grok-login-status': grokLogin.status, style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, grokLogin.message)
+								: h('p', { className: 'pa-hint', role: 'status', 'data-grok-login-status': grokLogin.status === 'waiting' ? 'waiting' : grokLogin.status, style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, grokLogin.message),
+							!grokLoginTerminal && grokLogin.deviceCode
+								? h('div', { className: 'pah-loginCodeRow' },
+									h('code', { className: 'pah-loginCode', 'data-grok-device-code': 'true' }, grokLogin.deviceCode),
+									h('button', {
+										type: 'button',
+										className: 'ps-textBtn accent',
+										onClick: () => {
+											if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+												navigator.clipboard.writeText(grokLogin.deviceCode).then(() => { if (mounted.current) setGrokCopied(true) }).catch(() => {})
+											}
+										},
+									}, grokCopied ? '已复制' : '复制设备码'))
+								: null,
+							h('div', { className: 'pah-loginFooter' },
+								grokLoginTerminal
+									? h(React.Fragment, null,
+										h('button', { type: 'button', className: 'ps-textBtn', onClick: () => closeGrokLogin() }, '关闭'),
+										h('button', { type: 'button', className: 'ps-add', 'data-grok-login-retry': 'true', onClick: () => { void startAccountLogin() } }, '重试'))
 									: h(React.Fragment, null,
+										grokLogin.authUrl ? h('a', { className: 'pah-loginFallback', style: { marginRight: 'auto' }, href: grokLogin.authUrl, target: '_blank', rel: 'noopener noreferrer' }, '未弹出？重新打开') : null,
+										h('button', { type: 'button', className: 'ps-textBtn', onClick: () => { void cancelGrokLogin() } }, '取消')))))
+				return h(React.Fragment, null,
+					h('div', { 'data-agent-accounts': 'true', 'data-agent-provider-section': 'true', style: { display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 } },
+					h(AgentClientPanel, { key: 'agent-client', providerId: GROK_PROVIDER, onChanged: () => { void refresh() } }),
+					showLoadBalance ? h(LoadBalanceRow, {
+						key: 'load-balance',
+						testAttribute: 'data-grok-load-balance',
+						testValue: 'true',
+						checked: loadBalance === true,
+						disabled: accountBusy,
+						onToggle: toggleLoadBalance,
+					}) : null,
+					manage ? h('div', { key: 'login-head', style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '16px' } },
+						h('button', { type: 'button', className: 'ps-add', style: { flexShrink: 0 }, disabled: accountBusy || load.status !== 'ready', onClick: () => void startAccountLogin() }, accountBusy ? '启动登录…' : '添加账号')) : null,
+					load.status === 'loading' || load.status === 'unavailable' ? h('p', { className: 'pa-hint', role: 'status' }, statusText) : null,
+					load.status === 'ready' && accounts.length === 0 ? h('p', { key: 'empty', className: 'pa-hint', style: { margin: 0 } }, '暂无账号') : null,
+					...accounts.map(a => h('div', { key: a.id, 'data-agent-account': a.id, className: 'ps-row ps-accountRow' }, [
+						h('div', { key: 'row', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '6px 12px', minWidth: 0 } },
+							h('div', { className: 'ps-accountIdentity' },
+								manage
+									? h(React.Fragment, null, h('span', { className: 'ps-accountName' }, a.label), a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null)
+									: h(React.Fragment, null,
+										h(ProviderMark, { id: GROK_PROVIDER, name: 'Grok Build' }),
 										h('span', { className: 'ps-name' }, 'Grok Build'),
 										h('span', { className: 'ps-tag' }, '智能体'),
 										a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null,
 										h('span', { className: 'ps-count' }, a.label)),
+								a.inUse === true ? h('span', { className: 'ps-tag', 'data-account-in-use': 'true' }, '使用中') : null,
 								!a.authFilePresent ? h('p', { className: 'pa-error', style: { margin: 0 } }, '未检测到 auth.json') : null),
 							h('div', { className: 'ps-rowActions' },
 								!a.active ? h('button', { type: 'button', className: 'ps-textBtn accent', disabled: accountBusy, onClick: () => void accountRequest({ action: 'activate', id: a.id }, () => `已切换到 ${a.label}。`) }, '设为当前') : null,
 								h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, onClick: () => { setRenamingId(a.id); setRenameValue(a.label) } }, '重命名'),
 								h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, onClick: () => void accountRequest({ action: 'test', id: a.id }, b => `连接成功：${b.output}（${b.elapsedMs} ms）`) }, '测试'),
-								h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, onClick: () => void accountRequest({ action: 'remove', id: a.id }, () => '账号已移除。') }, '移除'))),
-						renamingId === a.id ? h('div', { key: 'rename', style: { display: 'flex', gap: '8px', marginTop: '8px' } },
-							h('input', { className: 'pa-input', value: renameValue, maxLength: 60, disabled: accountBusy, autoFocus: true, 'aria-label': '账号名称', onChange: e => setRenameValue(e.target.value) }),
+								h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, onClick: () => requestRemoveAccount(a) }, '移除'))),
+						renamingId === a.id ? h('div', { key: 'rename', style: { display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px', minWidth: 0 } },
+							h('input', { className: 'pa-input', value: renameValue, maxLength: 60, disabled: accountBusy, autoFocus: true, 'aria-label': '账号名称', style: { flex: '1 1 160px', minWidth: 0 }, onChange: e => setRenameValue(e.target.value) }),
 							h('button', { type: 'button', className: 'ps-textBtn accent', disabled: accountBusy || renameValue.trim().length === 0, onClick: () => void accountRequest({ action: 'rename', id: a.id, label: renameValue }, () => '账号名称已更新。').then((body) => { if (body?.ok === true) setRenamingId(null) }) }, '保存'),
 							h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, onClick: () => setRenamingId(null) }, '取消')) : null,
+						confirmRemoveId === a.id ? h('div', { key: 'confirm-remove', 'data-confirm-remove': a.id, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginTop: '8px', minWidth: 0 } },
+							h('p', { className: 'pa-hint', style: { margin: 0, flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' } }, removeConfirmText(a)),
+							h('button', { type: 'button', className: 'ps-textBtn danger', disabled: accountBusy, 'data-confirm-remove-submit': a.id, onClick: () => { setConfirmRemoveId(null); void executeRemoveAccount(a) } }, '确认移除'),
+							h('button', { type: 'button', className: 'ps-textBtn', disabled: accountBusy, 'data-confirm-remove-cancel': a.id, onClick: () => setConfirmRemoveId(null) }, '取消')) : null,
 					])),
-					accountMessage === null ? null : h('p', { className: accountMessage.ok ? 'pa-hint' : 'pa-error', role: accountMessage.ok ? 'status' : 'alert', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, accountMessage.text))
+					accountMessage === null ? null : h('p', { className: accountMessage.ok ? 'pa-hint' : 'pa-error', role: accountMessage.ok ? 'status' : 'alert', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, accountMessage.text)),
+					grokLoginModal)
 			}
 			return h('div', { className: 'pa-failoverCard', 'data-agent-provider-section': 'true' },
 				h('div', { className: 'pa-switchRow' },
@@ -4948,11 +8188,19 @@ function usageSlice(data, providerId, account) {
 				load.status === 'ready' ? h('div', { 'data-agent-accounts': 'true', style: { marginTop: '12px' } }, [
 					h('div', { key: 'head', className: 'pa-switchRow' },
 						h('div', null, h('p', { className: 'pa-cardTitle' }, 'Grok Agent 账号'), h('p', { className: 'pa-hint' }, '每个账号使用独立 GROK_HOME。acp-grok 为活动账号路由。')),
-						h('button', { key: 'login', type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled: accountBusy, onClick: () => void startAccountLogin() }, accountBusy ? '启动登录…' : '登录并添加账号')),
-					accounts.length === 0 ? h('p', { key: 'empty', className: 'pa-hint' }, '尚未登录 Grok 账号。点击「登录并添加账号」完成官方认证；检测到 auth.json 后会自动添加账号并刷新列表，无需手工检查或保存。') : null,
+						h('button', { key: 'login', type: 'button', className: 'pa-btnSecondary pa-btnSmall', disabled: accountBusy, onClick: () => void startAccountLogin() }, accountBusy ? '启动登录…' : '添加账号')),
+					showLoadBalance ? h(LoadBalanceRow, {
+						key: 'load-balance',
+						testAttribute: 'data-grok-load-balance',
+						testValue: 'true',
+						checked: loadBalance === true,
+						disabled: accountBusy,
+						onToggle: toggleLoadBalance,
+					}) : null,
+					accounts.length === 0 ? h('p', { key: 'empty', className: 'pa-hint' }, '尚未登录 Grok 账号。点击「添加账号」完成官方认证；检测到 auth.json 后会自动添加账号并刷新列表，无需手工检查或保存。') : null,
 					...accounts.map(a => h('div', { key: a.id, 'data-agent-account': a.id, style: { padding: '8px 0', borderTop: '.5px solid var(--dsw-alias-border-l2)' } }, [
 						h('div', { key: 'row', className: 'pa-switchRow' },
-							h('div', null, h('span', { className: 'pa-name' }, a.label), ' ', a.active ? h('span', { className: 'pa-chip' }, '活动') : null, h('p', { className: 'pa-hint' }, a.route),
+							h('div', null, h('span', { className: 'pa-name' }, a.label), ' ', a.active ? h('span', { className: 'pa-chip' }, '活动') : null, a.route ? h('p', { className: 'pa-hint' }, a.route) : null,
 								renamingId === a.id ? h('div', { key: 'rename', className: 'pa-notice' },
 									h('input', { value: renameValue, maxLength: 60, disabled: accountBusy, 'aria-label': '账号名称', onChange: e => setRenameValue(e.target.value) }), ' ',
 									h('button', { type: 'button', className: 'pa-btnPrimary pa-btnSmall', disabled: accountBusy || renameValue.trim().length === 0, onClick: () => void accountRequest({ action: 'rename', id: a.id, label: renameValue }, () => '账号名称已更新。').then((body) => { if (body?.ok === true) setRenamingId(null) }) }, '保存名称'), ' ',
@@ -4972,9 +8220,14 @@ function usageSlice(data, providerId, account) {
 		}
 
 		function ModelAccountsDialog({ t, state, operations, controller, request, onClose, onNext }) {
-			const { providerIndex, provider } = request
+			const { providerIndex } = request
+			const provider = state.providers?.[providerIndex] ?? request.provider
 			const [busy, setBusy] = React.useState(false)
 			const [error, setError] = React.useState(null)
+			const [loadBalance, setLoadBalance] = React.useState(provider.loadBalance === true)
+			React.useEffect(() => {
+				setLoadBalance(provider.loadBalance === true)
+			}, [providerIndex, provider.id, provider.loadBalance])
 			const accounts = provider.accounts ?? []
 			const route = state.routes?.[provider.id]
 			const activeRef = asString(route?.apiKeyEnv)
@@ -4986,8 +8239,26 @@ function usageSlice(data, providerId, account) {
 				setError(null)
 				try {
 					const result = await operations.activateAccount({ providerIndex, provider, account })
-					if (result.kind === 'ok') await controller.load()
-					else setError(result.kind === 'conflict' ? t('conflict') : result.message ?? t('switchFailed'))
+					if (result.kind === 'ok') {
+						await controller.load()
+						notifyAccountsChanged({ provider: provider.id })
+					} else setError(result.kind === 'conflict' ? t('conflict') : result.message ?? t('switchFailed'))
+				} catch (failure) { setError(messageOf(failure)) }
+				finally { if (typeof document !== 'undefined') setBusy(false) }
+			}
+			const setModelLoadBalance = async (enabled) => {
+				if (busy) return
+				setBusy(true)
+				setError(null)
+				try {
+					const result = await operations.setProviderLoadBalance({ providerIndex, enabled: enabled === true })
+					if (result.kind === 'ok') {
+						await controller.load()
+						setLoadBalance(enabled === true)
+						notifyAccountsChanged({ provider: provider.id })
+					} else {
+						setError(result.kind === 'conflict' ? t('conflict') : result.message ?? t('switchFailed'))
+					}
 				} catch (failure) { setError(messageOf(failure)) }
 				finally { if (typeof document !== 'undefined') setBusy(false) }
 			}
@@ -4996,7 +8267,16 @@ function usageSlice(data, providerId, account) {
 				h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
 					h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
 						h('span', { className: 'ps-count' }, `${accounts.length} 个账号`),
-						h('button', { type: 'button', className: 'ps-add', style: { height: '30px', fontSize: '12px' }, disabled: busy, onClick: () => openNext(native ? { kind: 'oauth-account', providerIndex, provider } : { kind: 'account-add', providerIndex, provider }) }, native ? '添加登录账号' : '添加账号')),
+						h('button', { type: 'button', className: 'ps-add', style: { height: '30px', fontSize: '12px' }, disabled: busy, onClick: () => openNext(native ? { kind: 'oauth-account', providerIndex, provider } : { kind: 'account-add', providerIndex, provider }) }, '添加账号')),
+					provider.id === 'chatgpt' && (accounts.length >= 2 || loadBalance === true)
+						? h(LoadBalanceRow, {
+							testAttribute: 'data-model-load-balance',
+							testValue: 'chatgpt',
+							checked: loadBalance === true,
+							disabled: busy,
+							onToggle: (enabled) => { void setModelLoadBalance(enabled) },
+						})
+						: null,
 					error === null ? null : h('p', { className: 'pa-error', role: 'alert', style: { margin: 0 } }, error),
 					accounts.length === 0 ? h('p', { className: 'pa-hint', style: { margin: '4px 0' } }, native ? '暂无登录账号' : '暂无账号') : null,
 					h('div', { className: 'ps-accountsDialog' }, accounts.map((account, accountIndex) => {
@@ -5297,13 +8577,20 @@ function usageSlice(data, providerId, account) {
 								body: JSON.stringify({ deviceCode: device.deviceCode }),
 							})
 							const result = await poll.json()
+							if (result?.status === 'duplicate' || result?.duplicate === true) {
+								stopGrokPolling()
+								setGrok({ status: 'failed', message: result.message ?? result.error ?? t('grokLoginFailed') })
+								setGrokDevice(null)
+								setGrokBusy(false)
+								return
+							}
 							if (result?.status === 'ok') {
 								await finishGrokLogin()
 								return
 							}
-							if (result?.status === 'denied' || result?.status === 'failed') {
+							if (result?.status === 'denied' || result?.status === 'failed' || result?.ok === false) {
 								stopGrokPolling()
-								setGrok({ status: 'failed', message: result.message ?? t('grokLoginFailed') })
+								setGrok({ status: 'failed', message: result.message ?? result.error ?? t('grokLoginFailed') })
 								setGrokDevice(null)
 								setGrokBusy(false)
 							}
@@ -5444,6 +8731,13 @@ function usageSlice(data, providerId, account) {
 								body: JSON.stringify({ deviceCode: device.deviceCode }),
 							})
 							const result = await poll.json()
+							if (result?.status === 'duplicate' || result?.duplicate === true) {
+								stopChatGptPolling()
+								setChatgpt({ status: 'failed', message: result.message ?? result.error ?? t('chatgptLoginFailed') })
+								setChatgptDevice(null)
+								setChatgptBusy(false)
+								return
+							}
 							if (result?.status === 'ok') {
 								await finishChatGptLogin()
 								return
@@ -5547,11 +8841,15 @@ function usageSlice(data, providerId, account) {
 				return () => clearInterval(timer)
 			}, [usage])
 			const announce = (kind, text) => setNotice({ kind, text })
-			const saved = (message) => {
-				setDialog(null)
-				announce('success', message ?? t('saved'))
-				void controller.load()
-			}
+		const saved = (message) => {
+			setDialog(null)
+			announce('success', message ?? t('saved'))
+			void controller.load()
+			notifyAccountsChanged()
+			void usage?.load({ silent: true })
+			void loadChatGpt()
+			void loadGemini()
+		}
 			const openDialog = (request) => {
 				setNotice(null)
 				setDialog(request)
@@ -5583,11 +8881,15 @@ function usageSlice(data, providerId, account) {
 					setNotice(null)
 					const result = await operations.activateAccount({ providerIndex: request.providerIndex, provider: request.provider, account: request.account })
 					setActivating(undefined)
-					if (result.kind === 'ok') {
-						announce('success', copy(t('switchedTo'), { account: request.account.label }))
-						void controller.load()
-						return
-					}
+				if (result.kind === 'ok') {
+					announce('success', copy(t('switchedTo'), { account: request.account.label }))
+					void controller.load()
+					notifyAccountsChanged()
+					void usage?.load({ silent: true })
+					void loadChatGpt()
+					void loadGemini()
+					return
+				}
 					announce('error', result.kind === 'conflict' ? t('conflict') : result.message ?? '')
 					if (result.kind === 'conflict') void controller.load()
 					return
@@ -5669,6 +8971,7 @@ function usageSlice(data, providerId, account) {
 					}
 					return h('div', { key: `${provider.id}:${providerIndex}`, className: 'ps-row', 'data-provider-id': provider.id },
 						h('div', { className: 'ps-identity' },
+							h(ProviderMark, { id: provider.id, name: displayProviderName(provider) }),
 							h('span', { className: 'ps-name' }, displayProviderName(provider)),
 							h('span', { className: 'ps-tag' }, customDraft && modelCount === 0 ? '待填模型' : '模型'),
 							enabled ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null,
@@ -5676,13 +8979,14 @@ function usageSlice(data, providerId, account) {
 							h('span', { className: 'ps-count' }, `${provider.accounts.length} 个账号`),
 							customDraft && modelCount === 0 ? h('span', { className: 'ps-count' }, '密钥已保存，未启用路由') : null),
 						h('div', { className: 'ps-rowActions' },
-							customDraft ? h('button', {
+							h('button', {
 								type: 'button',
 								className: 'ps-textBtn accent',
 								disabled,
-								'data-edit-provider-models': 'true',
-								onClick: () => openDialog({ kind: 'provider-models', providerIndex, provider }),
-							}, '编辑模型') : null,
+								'data-edit-provider': provider.id,
+								...(customDraft ? { 'data-edit-provider-models': 'true' } : {}),
+								onClick: () => openDialog({ kind: 'provider-edit', providerIndex, provider }),
+							}, t('editProviderAction')),
 							h('button', { type: 'button', className: 'ps-textBtn accent', disabled, onClick: () => openDialog({ kind: 'provider-accounts', providerIndex, provider }) }, '管理账号')))
 				})
 				const redesignedBody = h(React.Fragment, null,
@@ -5702,6 +9006,7 @@ function usageSlice(data, providerId, account) {
 							h('div', { className: 'ps-rows' }, [
 								h(AgentProvidersCard, { key: 'grok', t, embedded: true, manage: false }),
 								h(GoogleAiPlanCard, { key: 'google-ai-plan', t, operations }),
+								h(ExternalAgentProvidersList, { key: 'external-agents', t }),
 							])) : null),
 					dialog?.kind === 'provider-add'
 						? renderDialog()
@@ -5733,10 +9038,10 @@ function usageSlice(data, providerId, account) {
 					if (target?.id === GEMINI_PROVIDER) return h(GeminiAccountDialog, { key: 'gemini-account', ...shared })
 					return h(OAuthAccountDialog, { key: 'oauth-account', ...shared })
 				}
-				if (request.kind === 'account-delete') return h(DeleteAccountDialog, { key: 'account-delete', t, operations, controller, request, onClose: shared.onClose, onSaved: saved })
+			if (request.kind === 'account-delete') return h(DeleteAccountDialog, { key: 'account-delete', t, state, operations, controller, request, onClose: shared.onClose, onSaved: saved })
 				if (request.kind === 'provider-accounts') return h(ModelAccountsDialog, { key: 'provider-accounts', ...shared, onNext: (next) => setDialog(next) })
 				if (request.kind === 'provider-add') return h(AddProviderDialog, { key: 'provider-add', ...shared })
-				if (request.kind === 'provider-models') return h(EditModelsDialog, { key: 'provider-models', ...shared })
+				if (request.kind === 'provider-edit' || request.kind === 'provider-models') return h(EditProviderDialog, { key: 'provider-edit', ...shared, onNext: (next) => setDialog(next) })
 				return h(DeleteProviderDialog, { key: 'provider-delete', t, operations, controller, request, onClose: shared.onClose, onSaved: saved })
 			}
 
@@ -5789,8 +9094,21 @@ const PROVIDER_LOGOS = {
 	fireworks: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 127"><path fill="#6720ff" d="m157.863 0l-29.877 71.595L98.081 0H78.897l32.777 78.266c2.719 6.53 9.095 10.748 16.2 10.748s13.467-4.218 16.2-10.72L177.048 0zm12.766 109.082l54.653-55.256l-7.455-17.587l-59.698 60.469c-4.989 5.059-6.418 12.514-3.657 19.044c2.746 6.474 9.095 10.664 16.171 10.664l.028.029l85.329-.21l-7.455-17.588l-77.902.435zM30.718 53.784l7.455-17.587L97.87 96.666c4.989 5.045 6.432 12.528 3.657 19.044c-2.746 6.489-9.122 10.664-16.171 10.664l-85.329-.196l-.028.028l7.455-17.587l77.902.435z"/></svg>',
 	nvidia: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#76b900" d="M8.948 8.798v-1.43a7 7 0 0 1 .424-.018c3.922-.124 6.493 3.374 6.493 3.374s-2.774 3.851-5.75 3.851a3.7 3.7 0 0 1-1.158-.185v-4.346c1.528.185 1.837.857 2.747 2.385l2.04-1.714s-1.492-1.952-4-1.952a6 6 0 0 0-.796.035m0-4.735v2.138l.424-.027c5.45-.185 9.01 4.47 9.01 4.47s-4.08 4.964-8.33 4.964a6.5 6.5 0 0 1-1.095-.097v1.325c.3.035.61.062.91.062c3.957 0 6.82-2.023 9.593-4.408c.459.371 2.34 1.263 2.73 1.652c-2.633 2.208-8.772 3.984-12.253 3.984c-.335 0-.653-.018-.971-.053v1.864H24V4.063zm0 10.326v1.131c-3.657-.654-4.673-4.46-4.673-4.46s1.758-1.944 4.673-2.262v1.237H8.94c-1.528-.186-2.73 1.245-2.73 1.245s.68 2.412 2.739 3.11M2.456 10.9s2.164-3.197 6.5-3.533V6.201C4.153 6.59 0 10.653 0 10.653s2.35 6.802 8.948 7.42v-1.237c-4.84-.6-6.492-5.936-6.492-5.936"/></svg>',
 	huggingface: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 238"><path fill="#fff" d="M255.138 174.711a23.6 23.6 0 0 0-3.2-7.075q.468-1.713.707-3.47c1.029-7.428-1.545-14.232-6.4-19.49c-2.629-2.874-5.446-4.771-8.431-5.936a112.6 112.6 0 0 0 2.956-25.57c0-3.93-.223-7.78-.595-11.574a136 136 0 0 0-.705-5.67a113 113 0 0 0-3.794-16.42a114 114 0 0 0-3.795-10.41a114 114 0 0 0-7.51-14.605a102 102 0 0 0-6.1-9.026a86 86 0 0 0-3.361-4.283a112 112 0 0 0-11.229-11.793a86 86 0 0 0-4.119-3.556a102 102 0 0 0-4.256-3.363a120 120 0 0 0-9.028-6.1C169.148 5.968 149.06 0 127.582 0C65.069 0 14.403 50.666 14.403 113.178a112.6 112.6 0 0 0 3.01 25.88c-2.685 1.166-5.26 2.982-7.645 5.611c-4.853 5.26-7.428 12.037-6.398 19.466c.155 1.181.392 2.35.705 3.498a23.6 23.6 0 0 0-3.2 7.078c-1.491 5.67-1 10.782.895 15.265c-2.06 5.856-1.545 12.09 1.139 17.514c1.951 3.959 4.745 7.02 8.187 9.759c4.093 3.253 9.217 6.019 15.4 8.67c7.374 3.145 16.372 6.1 20.461 7.184c10.573 2.738 20.71 4.473 30.989 4.557c14.643.136 27.247-3.307 36.272-12.116c4.434.543 8.896.815 13.362.814c4.72-.01 9.435-.308 14.121-.89c9.005 8.865 21.654 12.34 36.347 12.2c10.273-.082 20.41-1.817 30.951-4.56c4.12-1.083 13.114-4.038 20.498-7.181c6.181-2.658 11.304-5.422 15.426-8.672c3.416-2.737 6.206-5.8 8.16-9.759c2.71-5.42 3.199-11.656 1.165-17.514c1.878-4.479 2.366-9.603.875-15.265zm-10.49 14.88c2.077 3.94 2.21 8.395.377 12.541c-2.78 6.288-9.683 11.239-23.096 16.558c-8.337 3.307-15.973 5.42-16.035 5.44c-11.028 2.86-21.007 4.313-29.634 4.313c-14.295 0-24.935-3.945-31.685-11.736a106.3 106.3 0 0 1-34.494.195c-6.755 7.662-17.328 11.54-31.511 11.54c-8.635 0-18.608-1.451-29.634-4.312c-.068-.02-7.7-2.133-16.035-5.44c-13.412-5.317-20.311-10.265-23.096-16.558c-1.833-4.148-1.7-8.601.377-12.542q.289-.549.618-1.068a15.9 15.9 0 0 1-2.148-12.855c.825-3.135 2.53-5.743 4.845-7.616a15.9 15.9 0 0 1-2.15-5.994c-.666-4.617.865-9.227 4.313-12.99c2.684-2.925 6.479-4.534 10.682-4.534h.111a105 105 0 0 1-4.764-31.375C21.689 55.146 68.725 8.11 126.738 8.11c58.025 0 105.049 47.036 105.049 105.048a105 105 0 0 1-4.797 31.45q.76-.076 1.492-.077c4.201 0 7.997 1.609 10.68 4.534c3.447 3.755 4.982 8.37 4.314 12.99a15.9 15.9 0 0 1-2.15 5.995c2.314 1.872 4.02 4.48 4.845 7.616a15.94 15.94 0 0 1-2.148 12.855c.22.34.428.699.618 1.064z"/><path fill="#ff9d00" d="M243.95 188.509a15.94 15.94 0 0 0 2.149-12.856c-.826-3.135-2.531-5.743-4.846-7.616a15.9 15.9 0 0 0 2.15-5.994c.667-4.616-.864-9.227-4.312-12.99c-2.684-2.924-6.48-4.534-10.682-4.534q-.731 0-1.491.076a105 105 0 0 0 4.788-31.449c0-58.012-47.037-105.049-105.05-105.049S21.609 55.121 21.609 113.146a105 105 0 0 0 4.764 31.374h-.111c-4.202 0-7.997 1.61-10.68 4.535c-3.446 3.755-4.98 8.368-4.314 12.99a15.9 15.9 0 0 0 2.15 5.993c-2.314 1.874-4.02 4.482-4.844 7.618a15.92 15.92 0 0 0 2.15 12.857a14 14 0 0 0-.617 1.067c-2.076 3.942-2.21 8.396-.377 12.543c2.778 6.286 9.683 11.239 23.096 16.557c8.337 3.307 15.973 5.42 16.035 5.44c11.028 2.86 21.007 4.314 29.634 4.314c14.183 0 24.761-3.878 31.51-11.542a106.3 106.3 0 0 0 34.495-.195c6.746 7.791 17.39 11.737 31.685 11.737c8.634 0 18.608-1.453 29.634-4.313c.067-.02 7.7-2.134 16.035-5.441c13.413-5.315 20.311-10.269 23.096-16.557c1.833-4.148 1.7-8.602-.377-12.543q-.287-.554-.619-1.067zm-138.722 16.383a42 42 0 0 1-1.868 2.977c-1.747 2.557-4.044 4.51-6.709 5.963c-5.098 2.778-11.548 3.75-18.098 3.75c-10.352 0-20.97-2.423-26.912-3.966c-.292-.076-36.458-10.293-31.884-18.994c.77-1.462 2.04-2.046 3.636-2.046c6.448 0 18.185 9.601 23.232 9.601c1.126 0 1.922-.48 2.246-1.65c2.15-7.714-32.679-10.955-29.745-22.127c.518-1.976 1.921-2.778 3.896-2.778c8.524-.001 27.658 14.991 31.66 14.991c.308 0 .528-.09.647-.278l.052-.086c1.877-3.101.8-5.356-12.067-13.238l-1.236-.752c-14.158-8.571-24.102-13.723-18.446-19.876c.65-.711 1.57-1.026 2.69-1.026c1.33 0 2.937.445 4.707 1.19c7.478 3.153 17.837 11.754 22.176 15.5a168 168 0 0 1 2.028 1.79s5.482 5.7 8.797 5.7c.763 0 1.41-.299 1.849-1.043c2.351-3.963-21.828-22.288-23.195-29.846c-.924-5.123.648-7.718 3.558-7.718c1.383 0 3.07.588 4.934 1.77c5.78 3.67 16.943 22.847 21.032 30.306c1.37 2.5 3.708 3.557 5.815 3.557c4.18 0 7.448-4.155.383-9.436c-10.62-7.946-6.893-20.932-1.825-21.728q.325-.05.653-.052c4.609 0 6.642 7.943 6.642 7.943s5.958 14.966 16.197 25.196c9.29 9.284 10.586 16.905 5.175 26.402zm33.102 1.753l-.53.063l-.907.104q-.714.074-1.43.14l-.468.043l-.425.036l-.605.049q-.334.025-.668.047l-.666.045l-.147.008l-.524.031l-.223.012l-.621.03l-.723.03l-.656.023l-.438.012h-.22c-.138 0-.273.008-.41.01h-.217q-.204-.002-.41.007l-.555.006h-.778q-.915 0-1.826-.018l-.492-.01c-.14 0-.28-.008-.42-.012l-.52-.016l-.649-.025l-.583-.025l-.151-.006l-.556-.03q-.231-.012-.461-.026l-.36-.021a99 99 0 0 1-1.353-.096l-.473-.037l-.596-.051l-.698-.065q-.584-.054-1.167-.12h-.018c5.68-12.678 2.808-24.512-8.672-35.973c-7.528-7.517-12.542-18.62-13.574-21.057c-2.103-7.215-7.67-15.24-16.917-15.24q-1.174.003-2.334.186c-4.05.636-7.59 2.968-10.117 6.476c-2.728-3.394-5.382-6.093-7.781-7.618c-3.617-2.292-7.226-3.456-10.744-3.456c-4.388 0-8.312 1.802-11.047 5.072l-.068.083l-.154-.648l-.006-.027a92 92 0 0 1-1.31-6.727c0-.017 0-.031-.008-.046l-.077-.511l-.122-.83q-.049-.346-.094-.688q-.046-.344-.09-.689a70 70 0 0 1-.16-1.347l-.007-.056a97 97 0 0 1-.289-3.032l-.043-.585q-.02-.24-.034-.485c0-.037-.005-.076-.007-.11l-.041-.65q-.022-.352-.039-.704l-.035-.705l-.025-.615l-.007-.187l-.019-.57l-.013-.481c0-.193-.01-.387-.013-.58l-.01-.608c-.002-.202 0-.404-.005-.606c-.006-.204 0-.407 0-.61c0-52.022 42.176-94.198 94.21-94.198s94.21 42.176 94.21 94.197v1.217q-.001.306-.01.608c0 .17-.007.335-.012.504q-.001.226-.012.445c0 .19-.011.379-.017.569v.016l-.051 1.238l-.008.137l-.032.616l-.03.489a98 98 0 0 1-.271 3.47v.015q-.03.326-.066.65l-.166 1.51l-.064.507l-.078.594q-.042.326-.088.65l-.105.725l-.087.57l-.102.645q-.051.323-.11.644c-.043.214-.075.428-.112.643q-.111.641-.235 1.28q-.248 1.274-.521 2.541q-.069.315-.142.632c-2.651-2.577-6.161-3.98-10.035-3.98c-3.514 0-7.126 1.162-10.742 3.455c-2.4 1.524-5.052 4.224-7.783 7.619c-2.53-3.51-6.07-5.84-10.116-6.478a15 15 0 0 0-2.334-.184c-9.247 0-14.817 8.021-16.918 15.24c-1.043 2.437-6.052 13.536-13.586 21.07c-11.47 11.433-14.37 23.22-8.773 35.836zm97.255-25.37l-.037.11q-.038.106-.08.211a6.5 6.5 0 0 1-.55 1.026q-.311.465-.683.884c-.057.064-.112.128-.176.191q-.132.143-.272.282c-1.675 1.66-4.226 3.113-7.11 4.448q-.489.222-.993.444l-.333.147a66 66 0 0 1-1.362.58l-.694.287c-1.622.667-3.284 1.303-4.906 1.932l-.692.268l-.686.268q-.682.267-1.35.534l-.66.266l-.647.266l-.32.133q-.316.133-.626.266c-4.77 2.046-8.201 4.128-7.48 6.712q.03.11.067.21q.097.288.262.542q.098.154.223.285c.847.88 2.39.74 4.335.042q.238-.085.483-.183q.166-.064.334-.131l.168-.071c.445-.19.916-.4 1.398-.63c.12-.055.243-.11.364-.174c2.378-1.163 5.074-2.73 7.75-4.156q.616-.331 1.23-.646a57 57 0 0 1 2.025-1c2.533-1.192 4.914-2.037 6.83-2.037c.897 0 1.691.184 2.351.607l.11.073a3.6 3.6 0 0 1 1.023 1.101q.08.129.15.264c.946 1.795.154 3.656-1.698 5.48c-1.779 1.75-4.546 3.466-7.692 5.056q-.349.178-.704.35c-9.36 4.597-21.616 8.059-21.79 8.102c-3.267.847-7.938 1.96-13.201 2.791l-.78.12l-.126.02q-1.79.267-3.59.473l-.11.011a84 84 0 0 1-6.66.505h-.034q-1.208.044-2.416.043h-.927a59 59 0 0 1-3.68-.166q-.042.002-.088-.007a47 47 0 0 1-3.56-.42l-.9-.151q-.206-.037-.409-.077l-.032-.007a35 35 0 0 1-1.288-.27c-.247-.057-.496-.113-.74-.178l-.147-.039q-.182-.046-.36-.094l-.067-.018l-.384-.11l-.416-.122l-.05-.015l-.362-.11l-.407-.131q-.167-.058-.335-.112l-.245-.086q-.354-.124-.703-.259l-.221-.085l-.183-.074q-.528-.212-1.05-.445l-.23-.11l-.039-.018q-.123-.058-.245-.112a21 21 0 0 1-.477-.237l-.047-.024l-.23-.12a19 19 0 0 1-1.195-.679l-.214-.13c-.11-.068-.211-.136-.317-.204l-.278-.185a10 10 0 0 1-.3-.207l-.179-.127a17 17 0 0 1-.557-.416q-.145-.114-.288-.223q-.318-.255-.625-.525l-.009-.008q-.3-.26-.585-.534l-.01-.013q-.15-.14-.294-.287t-.286-.293q-.142-.149-.28-.304q-.134-.145-.264-.294l-.03-.034a19 19 0 0 1-1.258-1.634l-.154-.228q-.153-.226-.302-.453l-.293-.452a38 38 0 0 1-.712-1.145q-.122-.204-.24-.406q-.064-.11-.125-.222c-.04-.078-.09-.156-.133-.234l-.07-.123l-.043-.081a13 13 0 0 1-.246-.451q-.053-.1-.11-.2l-.113-.213l-.11-.212l-.214-.432l-.102-.212q-.109-.23-.212-.454q-.043-.092-.081-.183a14 14 0 0 1-.273-.63c-.058-.14-.111-.28-.169-.419q-.24-.615-.448-1.243q-.063-.185-.118-.372q-.134-.423-.243-.854a16 16 0 0 1-.232-1.011q-.064-.3-.11-.605q-.051-.3-.087-.599a16 16 0 0 1-.108-1.193c0-.066-.006-.133-.007-.199q-.01-.197-.011-.395c-.07-5.31 2.619-10.418 8.365-16.16c10.235-10.226 16.197-25.196 16.197-25.196s.16-.628.495-1.53q.167-.45.351-.893q.21-.5.453-.985l.047-.095q.311-.619.678-1.206c.056-.09.11-.181.175-.27q.272-.407.577-.789q.235-.293.498-.563c.594-.611 1.272-1.111 2.039-1.378l.097-.031q.096-.031.194-.06q.116-.03.23-.055l.036-.006a4 4 0 0 1 .49-.066h.015c.086 0 .172-.009.26-.009q.33.003.657.053c.922.145 1.8.695 2.557 1.542l.101.12q.37.433.67.92q.222.36.422.756c.053.112.104.214.155.324q.038.083.074.167q.074.166.141.34c.26.666.461 1.354.603 2.055q.226 1.137.262 2.297q.015.509 0 1.03q-.008.198-.022.398a14.9 14.9 0 0 1-.956 4.316c-.053.137-.112.276-.166.415a15 15 0 0 1-.929 1.855q-.3.51-.648 1.014l-.141.201a17 17 0 0 1-1.829 2.148q-.99.99-2.112 1.829a17 17 0 0 0-2.1 1.834c-1.869 1.962-2.304 3.691-1.884 5.002q.075.223.176.434c.155.305.356.584.598.828l.065.066q.103.1.214.19l.075.061a4.3 4.3 0 0 0 .573.372c.057.03.11.062.176.092q.413.204.858.33l.082.02l.11.03l.098.024l.103.022l.103.021l.098.016q.111.02.221.035l.073.01l.128.014l.08.007l.13.01h.077l.136.006h.432l.123-.006l.142-.009l.172-.016l.162-.02c.036 0 .073-.01.11-.016a6.3 6.3 0 0 0 1.973-.631a6.5 6.5 0 0 0 1.44-.993l.176-.167q.043-.04.082-.082a6 6 0 0 0 .484-.543a7.5 7.5 0 0 0 .707-1.068a283 283 0 0 1 7.646-13.064l.365-.586l.37-.586q.278-.445.555-.88l.188-.291l.374-.583q.753-1.165 1.513-2.306l.379-.567a134 134 0 0 1 2.271-3.265l.375-.515a68 68 0 0 1 2.552-3.308l.352-.42c.057-.07.11-.14.174-.208l.345-.399c.057-.065.111-.13.171-.193l.333-.377l.168-.182q.243-.262.492-.52c.112-.11.215-.222.323-.325a13 13 0 0 1 2.075-1.724l.173-.11l.175-.112q.168-.105.34-.2c2.94-1.667 5.373-1.79 6.773-.39c.849.848 1.317 2.254 1.293 4.21q.002.128-.008.262v.097q-.002.133-.014.27c0 .11-.013.222-.024.332c-.012.112-.017.197-.028.295q-.002.043-.01.086l-.03.262c0 .027 0 .053-.012.08q-.019.179-.051.354a5 5 0 0 1-.052.324l-.031.186a5 5 0 0 1-.126.523q-.143.481-.35.94q-.09.202-.188.397q-.202.404-.453.832q-.124.212-.26.431l-.14.222q-.212.333-.444.674q-.23.342-.497.695q-.345.471-.728.956l-.194.245a67 67 0 0 1-1.684 2.014l-.457.516l-.232.26q-.475.532-.956 1.056l-.246.266c-.163.177-.333.356-.496.533q-.251.27-.505.539l-.512.539l-.518.54q-.26.273-.522.544l-1.056 1.088c-5.04 5.17-10.352 10.322-12.149 13.536q-.18.315-.326.645c-.255.585-.361 1.084-.29 1.488q.037.201.14.377q.153.264.367.481q.097.098.208.18c.37.264.817.4 1.27.386h.143l.145-.01l.147-.018l.12-.017q.024-.002.049-.009l.11-.021l.03-.007l.122-.027l.174-.044l.155-.046q.152-.047.309-.105q.337-.12.66-.274q.082-.038.164-.08l.165-.082q.323-.164.648-.356q.258-.151.516-.316l.166-.111q.083-.052.165-.112l.166-.11l.087-.062l.238-.166c.223-.154.43-.312.642-.472l.019-.014l.333-.259c.456-.36.89-.723 1.281-1.065l.261-.23l.025-.022l.136-.12c.32-.288.606-.556.845-.779l.097-.094l.235-.223l.14-.137l.049-.05l.013-.013l.239-.24l.01-.01l.045-.04q.02-.022.053-.048l.018-.016l.047-.043l.252-.222l.142-.128q.106-.09.222-.202l.17-.149q.045-.038.091-.08l.178-.156l.262-.229l.138-.12c.541-.471 1.2-1.04 1.954-1.68l.31-.26l.512-.43l.522-.437c.684-.567 1.42-1.17 2.198-1.796l.51-.41q.655-.52 1.336-1.056q.272-.215.555-.427a143 143 0 0 1 4.677-3.466l.478-.332q.5-.347 1-.686l.303-.205q.896-.605 1.809-1.182l.302-.19l.3-.187q.45-.279.894-.547l.297-.176l.596-.347q.292-.17.583-.333l.117-.066l.462-.252q.288-.157.574-.304l.286-.146l.276-.14q.948-.477 1.928-.88q.135-.055.266-.112q.263-.11.522-.2q.26-.088.511-.179q.228-.075.445-.143l.048-.015q.117-.035.232-.065l.022-.007q.235-.066.471-.123h.013q.348-.084.68-.14q.113-.02.222-.035q.323-.048.648-.07q.205-.014.411-.013h.105q.207 0 .406.022c.06 0 .122.011.181.02h.025q.09.01.18.029c.058.012.117.02.175.034h.02c.057.013.11.029.17.045c.475.128.91.37 1.273.703l.032.032l.063.062l.063.066a6.9 6.9 0 0 1 1.221 1.779l.049.11q.16.374.247.77c.162.734.118 1.5-.127 2.211q-.157.465-.387.899l-.102.184a10.3 10.3 0 0 1-1.366 1.805l-.112.118q-.368.39-.762.754q-.126.118-.256.235l-.132.12q-.411.363-.837.71q-.075.059-.149.121q-.295.24-.613.482a53 53 0 0 1-2.226 1.613q-.667.455-1.38.923q-1.327.87-2.676 1.706q-.388.241-.787.484c-2.445 1.505-5.156 3.113-8.047 4.862l-.748.455q-1.23.75-2.32 1.43l-.367.232l-.693.445q-.412.26-.802.514q-.294.189-.576.373l-.37.244q-.27.176-.538.357l-.174.11q-.276.184-.537.363l-.285.194l-.334.233l-.309.215q-.73.512-1.445 1.046l-.167.127q-.281.214-.544.422l-.229.182q-.578.465-1.05.89l-.154.142q-.134.121-.258.241l-.17.165l-.08.08q-.268.267-.52.548l-.081.095a8 8 0 0 0-.482.611l-.063.09a5.3 5.3 0 0 0-.426.746l-.042.09l-.026.064l-.022.054l-.028.076c-.009.026-.026.072-.036.112a3 3 0 0 0-.113.456l-.013.084l-.01.075l-.006.074v.39q-.002.049.008.1q0 .03.006.06c0 .031.009.064.012.097l.024.137v.006q.012.066.028.13q.017.068.037.139q.06.211.144.415c0 .01.008.021.012.031l.045.102q.091.213.204.415l.078.14l.082.142l.086.142l.05.066l.028.03l.03.027l.034.026q.034.024.07.044q.038.017.08.033q.045.015.09.026c.717.162 2.19-.432 4.149-1.466l.352-.187l.595-.324l.292-.162c.206-.112.419-.236.634-.36l.394-.222c2.59-1.49 5.683-3.406 8.88-5.275q.45-.263.9-.523l.604-.386q.453-.26.905-.514a99 99 0 0 1 3.905-2.106l.59-.3q.59-.29 1.166-.566a52 52 0 0 1 2.256-1.005l.417-.169l.05-.02c2.206-.874 4.206-1.414 5.824-1.414q.526-.004 1.046.085h.01c.111.02.212.043.314.069h.019q.224.054.437.139q.17.062.328.147a3.1 3.1 0 0 1 1.227 1.12q.165.25.281.527q.069.157.128.333c.04.12.075.234.11.357a4.86 4.86 0 0 1-.074 2.866z"/><path fill="#ffd21e" d="M220.83 113.728v-.61c0-52.02-42.163-94.197-94.197-94.197c-52.02 0-94.21 42.177-94.21 94.198l-.002.204v.405q.01.303.008.608l.007.447l.002.162l.007.221q.005.179.006.357l.012.483l.02.568l.006.187l.025.588v.027l.035.687v.018q.019.353.04.703q.019.326.04.65l.005.04q.016.276.037.556l.004.048q.019.27.04.537l.003.035l.025.311q.111 1.344.261 2.686l.006.056l.075.656l.086.692a85 85 0 0 0 .304 2.206l.006.034q.14.937.301 1.87q.464 2.706 1.09 5.38l.005.029l.04.168l.114.478l.069-.083c2.734-3.27 6.657-5.072 11.047-5.072c3.517 0 7.127 1.163 10.743 3.456c2.4 1.524 5.052 4.224 7.782 7.618c2.525-3.509 6.066-5.84 10.115-6.476a15 15 0 0 1 2.335-.185c9.244 0 14.817 8.023 16.918 15.24c1.037 2.438 6.047 13.536 13.598 21.057c11.48 11.47 14.357 23.307 8.672 35.973h.018q.582.064 1.168.118q.349.035.697.065l.082.007q.256.024.513.044l.473.038q.674.052 1.355.096l.358.021l.284.016l.178.01l.554.03l.152.006l.584.025l.648.025l.522.015l.087.004q.165.006.332.008l.118.003q1.1.026 2.199.026h.778l.557-.006q.204-.01.409-.008h.216l.188-.003q.11-.005.221-.005h.223l.436-.013l.656-.022l.724-.031l.621-.03l.223-.013l.33-.018l.194-.011l.146-.01l.667-.044q.334-.02.668-.048l.604-.048l.426-.036l.466-.042q.719-.067 1.431-.142q.454-.05.906-.103l.531-.063c-5.592-12.617-2.697-24.4 8.736-35.824c7.535-7.53 12.542-18.633 13.587-21.07c2.104-7.216 7.667-15.24 16.917-15.24q1.175.002 2.335.186c4.046.636 7.587 2.968 10.117 6.476c2.73-3.395 5.382-6.095 7.781-7.619c3.616-2.293 7.228-3.455 10.742-3.455c3.874 0 7.385 1.404 10.037 3.98q.218-.973.42-1.95q.123-.609.242-1.222q.147-.754.274-1.512q.033-.205.072-.411q.06-.321.11-.644l.014-.082l.088-.563l.087-.57l.002-.007l.103-.718q.038-.272.074-.546l.015-.105l.077-.594l.064-.506q.058-.5.112-1q.024-.2.043-.402l.013-.108q.034-.333.064-.666l.05-.517q.154-1.718.251-3.441v-.008l.034-.609l.006-.136l.025-.578q.014-.327.026-.66v-.017l.006-.16a9 9 0 0 0 .011-.409l.003-.056q.009-.191.01-.389l.003-.112q.007-.195.008-.39l.002-.11q.007-.25.008-.5zm-117.553 94.11c7.459-10.941 6.93-19.155-3.306-29.385s-16.196-25.197-16.196-25.197s-2.224-8.691-7.296-7.892c-5.071.798-8.792 13.786 1.826 21.729c10.618 7.949-2.112 13.337-6.199 5.88c-4.088-7.462-15.24-26.64-21.032-30.306c-5.785-3.668-9.854-1.612-8.49 5.948c.678 3.753 6.977 10.157 12.866 16.134c5.971 6.073 11.516 11.71 10.332 13.699c-2.353 3.962-10.64-4.656-10.64-4.656s-25.955-23.617-31.599-17.464c-5.207 5.672 2.823 10.494 15.203 17.924q1.58.949 3.246 1.956c14.159 8.572 15.265 10.833 13.251 14.07c-.742 1.2-5.482-1.646-11.311-5.147c-9.939-5.966-23.046-13.835-24.898-6.791c-1.603 6.094 8.038 9.828 16.78 13.213c7.285 2.822 13.947 5.402 12.965 8.905c-1.015 3.631-6.52.603-12.542-2.708c-6.756-3.718-14.158-7.792-16.582-3.195c-4.58 8.689 31.586 18.919 31.884 18.993c11.684 3.031 41.356 9.453 51.735-5.746zm48.055 0c-7.46-10.941-6.93-19.155 3.306-29.385s16.196-25.197 16.196-25.197s2.223-8.691 7.294-7.892c5.072.798 8.794 13.786-1.826 21.729c-10.619 7.943 2.112 13.337 6.2 5.88c4.088-7.462 15.24-26.64 21.02-30.306s9.855-1.612 8.492 5.948c-.678 3.753-6.978 10.158-12.866 16.147c-5.97 6.07-11.515 11.708-10.33 13.698c2.351 3.963 10.646-4.66 10.646-4.66s25.954-23.618 31.598-17.465c5.207 5.672-2.824 10.495-15.203 17.925a847 847 0 0 0-3.245 1.954c-14.158 8.57-15.265 10.833-13.25 14.071c.741 1.198 5.481-1.647 11.31-5.146c9.939-5.967 23.045-13.835 24.898-6.793c1.602 6.094-8.04 9.83-16.781 13.213c-7.285 2.822-13.947 5.401-12.965 8.905c1.015 3.631 6.518.602 12.53-2.71c6.755-3.717 14.158-7.792 16.582-3.194c4.579 8.695-31.586 18.919-31.884 18.993c-11.685 3.04-41.356 9.461-51.723-5.737z"/><path fill="#32343d" d="M157.311 87.475c1.468.52 2.56 2.102 3.6 3.606c1.405 2.035 2.712 3.927 4.719 2.86a13.545 13.545 0 0 0 7.128-13.266a13.55 13.55 0 0 0-5.935-9.956a13.56 13.56 0 0 0-18.015 2.634a13.57 13.57 0 0 0-3.028 7.262a13.56 13.56 0 0 0 1.517 7.721c.93 1.75 2.994.925 5.171.054c1.708-.683 3.486-1.394 4.843-.915m-63.867.001c-1.468.52-2.562 2.102-3.6 3.606c-1.406 2.034-2.713 3.927-4.72 2.86a13.55 13.55 0 0 1-6.92-9.295a13.56 13.56 0 0 1 2.789-11.248a13.557 13.557 0 0 1 23.986 7.216a13.55 13.55 0 0 1-1.52 7.721c-.932 1.75-2.995.924-5.173.053c-1.707-.683-3.484-1.394-4.842-.914zm53.985 58.112c10.122-7.975 13.835-20.995 13.835-29.012c0-6.34-4.266-4.345-11.094-.965l-.384.191c-6.269 3.104-14.618 7.236-23.767 7.236c-9.16 0-17.502-4.133-23.767-7.237c-7.049-3.492-11.47-5.682-11.47.776c0 8.272 3.955 21.852 14.817 29.746a23.55 23.55 0 0 1 14.386-12.165c1.084-.323 2.2 1.543 3.344 3.452c1.103 1.844 2.229 3.728 3.376 3.728c1.22 0 2.422-1.857 3.594-3.67c1.224-1.895 2.418-3.742 3.572-3.373a23.57 23.57 0 0 1 13.562 11.29z"/><path fill="#ff323d" d="M147.367 145.624c-5.272 4.154-12.279 6.94-21.405 6.94c-8.573 0-15.277-2.459-20.423-6.202a23.58 23.58 0 0 1 14.387-12.164c2.13-.635 4.384 7.18 6.718 7.18c2.5 0 4.908-7.765 7.168-7.043a23.6 23.6 0 0 1 13.561 11.29z"/><path fill="#ffad03" d="M69.217 98.762a8.8 8.8 0 0 1-6.623 1.335a8.81 8.81 0 0 1-6.939-6.931a8.82 8.82 0 0 1 1.328-6.626a8.812 8.812 0 0 1 15.96 6.615a8.8 8.8 0 0 1-3.726 5.607m126.044 0a8.8 8.8 0 0 1-6.623 1.335a8.81 8.81 0 0 1-6.939-6.931a8.812 8.812 0 1 1 13.562 5.596"/></svg>',
+	// Official Agent Provider artwork from dsh-acp-adapter (assets/agent-icons/icons.json).
+	'google-ai-plan': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><mask height="23" id="ph-ag-0" maskUnits="userSpaceOnUse" width="24" x="0" y="1"><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" fill="#fff"></path></mask><g mask="url(#ph-ag-0)"><g filter="url(#ph-ag-1)"><path d="M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z" fill="#FFE432"></path></g><g filter="url(#ph-ag-2)"><path d="M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z" fill="#FC413D"></path></g><g filter="url(#ph-ag-3)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="#00B95C"></path></g><g filter="url(#ph-ag-4)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="#00B95C"></path></g><g filter="url(#ph-ag-5)"><path d="M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z" fill="#00B95C"></path></g><g filter="url(#ph-ag-6)"><path d="M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z" fill="#3186FF"></path></g><g filter="url(#ph-ag-7)"><path d="M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z" fill="#FBBC04"></path></g><g filter="url(#ph-ag-8)"><path d="M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z" fill="#3186FF"></path></g><g filter="url(#ph-ag-9)"><path d="M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z" fill="#749BFF"></path></g><g filter="url(#ph-ag-10)"><path d="M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z" fill="#FC413D"></path></g><g filter="url(#ph-ag-11)"><path d="M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z" fill="#FFEE48"></path></g></g><defs><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="17.587" id="ph-ag-1" width="19.838" x="-3.288" y="-11.917"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="1.117"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="38.565" id="ph-ag-2" width="38.9" x="4.251" y="-13.493"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="5.4"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="ph-ag-3" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="ph-ag-4" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.595" id="ph-ag-5" width="36.632" x="-19.099" y="-10.278"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="34.087" id="ph-ag-6" width="33.533" x=".981" y="8.758"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.363"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="35.276" id="ph-ag-7" width="35.978" x="-6.143" y="-21.659"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.954"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="46.523" id="ph-ag-8" width="45.114" x="-11.96" y="-.46"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.531"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="24.054" id="ph-ag-9" width="25.094" x="10.485" y=".58"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.159"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="30.007" id="ph-ag-10" width="33.508" x="5.833" y="-12.467"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="2.669"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="26.151" id="ph-ag-11" width="22.194" x="-8.355" y="-8.876"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.303"></feGaussianBlur></filter></defs></svg>',
+	'github-copilot': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M7.99816 14.2779C12.0678 14.2779 14.9997 11.6274 14.9997 10.9574V9.3189C14.939 8.77306 14.4165 7.82349 13.6074 7.48636C13.5959 7.42498 13.5859 7.36153 13.5756 7.29542C13.5506 7.13548 13.5231 6.95977 13.4649 6.75954C13.6409 6.31508 13.6873 5.81187 13.6873 5.31135C13.6873 4.54947 13.5757 3.76321 13.0811 3.13712C12.5745 2.4959 11.7737 2.15372 10.6972 2.03411C9.64215 1.91688 8.71828 2.06409 8.12157 2.70342C8.07827 2.74981 8.0345 2.79812 7.99655 2.84746C7.95861 2.79812 7.91805 2.74981 7.87475 2.70342C7.27804 2.06409 6.35416 1.91688 5.29908 2.03411C4.22263 2.15372 3.42181 2.4959 2.91521 3.13712C2.42057 3.76321 2.30905 4.54947 2.30905 5.31135C2.30905 5.81187 2.35539 6.31508 2.53142 6.75954C2.47323 6.95977 2.44574 7.13542 2.42072 7.29536C2.41037 7.3615 2.40044 7.42496 2.38893 7.48636C1.57983 7.82349 1.05728 8.77306 0.996582 9.3189V10.9574C0.996582 11.6274 3.92849 14.2779 7.99816 14.2779ZM10.5523 3.33859C9.63863 3.23707 9.25001 3.41798 9.0811 3.59896C8.90273 3.79007 8.76738 4.19254 8.86971 5.0112C8.94909 5.64627 9.13423 6.08757 9.41018 6.36929C9.67188 6.63645 10.0966 6.8426 10.8435 6.8426C11.6506 6.8426 11.9631 6.66867 12.1051 6.51046C12.2619 6.33577 12.3748 6.00462 12.3748 5.31135C12.3748 4.64141 12.2675 4.22455 12.0513 3.95077C11.8469 3.69214 11.4446 3.43773 10.5523 3.33859ZM6.91639 3.59896C6.74748 3.41798 6.35886 3.23707 5.44518 3.33859C4.55289 3.43773 4.15058 3.69214 3.94624 3.95077C3.72994 4.22455 3.62271 4.64141 3.62271 5.31135C3.62271 6.00462 3.73563 6.33577 3.89239 6.51046C4.03436 6.66867 4.34693 6.8426 5.15396 6.8426C5.90092 6.8426 6.32561 6.63645 6.58731 6.36929C6.86326 6.08757 7.0484 5.64627 7.12778 5.0112C7.23011 4.19254 7.09476 3.79007 6.91639 3.59896ZM7.99818 12.9788C9.99307 12.9788 12.0088 12.0076 12.3748 11.7248V8.00133L12.3546 7.90026C11.9257 8.08369 11.4142 8.1551 10.8435 8.1551C9.84049 8.1551 9.04148 7.86851 8.47257 7.28773C8.28092 7.09208 8.12536 6.87308 7.99978 6.6378C7.8742 6.87308 7.71544 7.09208 7.52378 7.28773C6.95488 7.86851 6.15587 8.1551 5.15283 8.1551C4.58212 8.1551 4.07068 8.08369 3.6418 7.90026L3.62158 8.00133V11.7248C3.98755 12.0076 6.00329 12.9788 7.99818 12.9788Z" fill="currentColor"/><path d="M6.46854 9.0301C6.83097 9.0301 7.12479 9.32391 7.12479 9.68635V10.9988C7.12479 11.3613 6.83097 11.6551 6.46854 11.6551C6.1061 11.6551 5.81229 11.3613 5.81229 10.9988V9.68635C5.81229 9.32391 6.1061 9.0301 6.46854 9.0301Z" fill="currentColor"/><path d="M10.1873 9.68635C10.1873 9.32391 9.89347 9.0301 9.53104 9.0301C9.1686 9.0301 8.87479 9.32391 8.87479 9.68635V10.9988C8.87479 11.3613 9.1686 11.6551 9.53104 11.6551C9.89347 11.6551 10.1873 11.3613 10.1873 10.9988V9.68635Z" fill="currentColor"/></svg>',
+	kiro: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="currentColor" fill-rule="evenodd" d="M17.383 5.422a7.556 7.556 0 0 1 6.008 3.805c.148.257.406.796.52 1.085.394 1 .632 2.157.769 3.75.035.38.05 1.965.023 2.407-.125 2.168-.625 4.183-1.515 6.078a9.77 9.77 0 0 1-.801 1.437c-.93 1.305-2.320 2.332-3.480 2.570-.895.184-1.602-.1-2.048-.827a3.420 3.420 0 0 1-.25-.528c-.035-.097-.062-.129-.086-.09-.003.008-.09.075-.191.153-.95.722-2.02 1.175-3.059 1.293-.273.03-.859.023-1.085-.016-.715-.121-1.286-.441-1.649-.93a2.563 2.563 0 0 1-.328-.632c-.117-.36-.156-.813-.117-1.227.054-.55.226-1.184.484-1.766a.48.48 0 0 0 .043-.117 2.11 2.11 0 0 0-.137.055c-.363.16-.898.305-1.308.351-.844.098-1.426-.14-1.715-.699-.106-.203-.149-.39-.16-.676-.008-.261.008-.43.066-.656.059-.23.121-.367.403-.89.382-.72.492-.946.636-1.348.328-.899.48-1.723.688-3.754.148-1.469.254-2.14.433-2.766.028-.09.078-.277.114-.414.796-3.074 3.113-5.183 6.148-5.601.129-.016.309-.04.399-.047.238-.016.96-.02 1.195 0ZM16.754 11.336a.815.815 0 0 0-.375.219c-.176.18-.293.441-.356.804-.039.235-.058.602-.039.868.028.406.082.64.204.894.128.262.304.426.546.496.106.031.383.031.5 0 .422-.113.703-.531.801-1.191a4.822 4.822 0 0 0-.012-.95c-.062-.378-.183-.675-.359-.863a.808.808 0 0 0-.648-.293.804.804 0 0 0-.262.016ZM20.375 11.328a1.01 1.01 0 0 0-.363.188c-.164.144-.293.402-.364.718-.05.23-.07.426-.07.743 0 .32.02.511.07.742.11.496.352.808.688.898.121.031.379.031.5 0 .402-.105.68-.5.781-1.11.035-.198.047-.648.024-.87-.063-.63-.293-1.059-.649-1.23a1.513 1.513 0 0 0-.219-.079 1.362 1.362 0 0 0-.398 0Z"/></svg>',
+	devin: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 263 300"><path fill="currentColor" d="M1.84577e-10 100.797V38.6224C1.88813e-05 35.8899 1.45777 33.365 3.82414 31.9988L57.6539 0.920185C60.0203 -0.446051 62.9358 -0.446051 65.3022 0.920185L119.132 31.9988C121.498 33.3651 122.956 35.8899 122.956 38.6224V70.375C123.192 80.9262 128.769 91.103 138.577 96.7655C148.384 102.428 159.986 102.169 169.242 97.0979L196.74 81.2217C199.107 79.8554 202.022 79.8554 204.388 81.2217L258.218 112.3C260.585 113.667 262.042 116.191 262.042 118.924V181.081C262.042 183.814 260.585 186.339 258.218 187.705L204.388 218.783C202.022 220.15 199.107 220.15 196.74 218.783L169.464 203.036C160.173 197.847 148.465 197.536 138.579 203.244C128.772 208.906 123.195 219.083 122.959 229.634V261.378C122.959 264.111 121.501 266.635 119.135 268.002L65.3048 299.08C62.9384 300.447 60.0229 300.447 57.6566 299.08L3.82673 268.002C1.46036 266.635 0.00260562 264.111 0.00260562 261.378V199.221C0.0026245 196.488 1.46038 193.963 3.82675 192.597L57.6565 161.519C60.0229 160.152 62.9384 160.152 65.3048 161.519L92.8656 177.431C102.11 182.467 113.679 182.711 123.463 177.062C133.349 171.355 138.934 161.06 139.086 150.419C138.85 139.868 133.274 128.601 123.466 122.938C113.658 117.276 102.056 117.534 92.8007 122.606L65.1758 138.645C62.7991 140.025 59.8649 140.024 57.4894 138.642L3.80216 107.407C1.44816 106.038 -1.88809e-05 103.52 1.84577e-10 100.797Z"/></svg>',
+	qoder: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><path d="M376.91904 130.12992c-66.9696 17.45408-106.24 40.54528-153.5744 89.41056-49.21856 51.01568-80.41984 111.69792-91.17696 176.9472-5.376 33.82784-5.64736 179.35872-0.26624 209.16224 9.41056 51.28192 36.57728 97.46944 73.69216 124.31872 19.6352 14.49984 297.99936 159.75936 320.59392 167.54688 16.13824 5.63712 26.624 7.24992 53.79072 8.32 29.58336 1.0752 37.11488 0.27136 62.39744-5.90336 28.50816-6.71232 62.1312-18.52928 79.88224-28.19584l9.14432-4.83328 25.81504 12.0832c22.3232 10.4704 28.77952 12.34944 47.87712 13.42464 20.1728 1.0752 23.3984 0.5376 39.26528-6.97856 20.1728-9.40032 36.57728-24.704 45.45536-42.96192L896 829.8496V427.09504l-6.18496-21.4784c-12.91264-45.1072-36.31104-80.55296-67.77856-104.18176-21.7856-16.37888-301.76768-163.7888-325.43232-171.5712-13.45024-4.3008-26.09152-5.90848-53.79072-6.71744-33.35168-0.80384-38.7328-0.26624-65.8944 6.98368z m99.51232 69.00736c11.29472 3.75808 142.54592 71.69024 147.38432 75.9808 1.08032 1.0752-3.2256 3.49184-9.41056 5.376-22.3232 6.7072-69.12 33.024-93.06112 52.62336-64.54784 53.16608-110.26944 132.9152-121.2928 211.85024-3.23072 23.6288-3.76832 176.4096-0.54272 195.47136 1.0752 7.24992 1.6128 12.88704 1.0752 12.88704-0.80384 0-33.88416-17.18272-73.9584-38.39488-80.41984-42.15296-94.94528-52.62848-109.19936-79.2064-15.05792-27.92448-16.67584-41.08288-16.67584-133.9904 0-92.89728 1.34656-104.71424 16.13824-142.30528 34.42688-89.41056 110.27456-151.16288 203.0592-165.66272 13.184-1.87904 43.30496 0.80384 56.48384 5.37088z m260.88448 139.35104c45.45536 11.81184 75.84768 45.37856 84.992 93.70624 2.95936 15.3088 3.2256 377.51808 0.26624 381.81376-1.0752 1.6128-4.57216 4.29568-7.79776 6.17472-5.10976 2.41664-11.02848 0.5376-41.4208-13.15328-20.43904-9.40032-39.26528-16.11264-44.37504-16.11264-5.64736 0-19.0976 5.37088-36.57728 14.49984-28.24192 14.76608-64.8192 26.58304-93.59872 29.80352-33.88928 4.02944-73.15456-10.20416-96.55296-34.90304-15.06304-15.8464-21.7856-28.73344-28.50816-53.70368-7.26528-28.72832-6.72768-30.06976 18.0224-48.32768 49.4848-36.52096 94.6688-98.81088 115.10784-159.49312 11.83232-35.1744 13.71648-50.74944 15.32928-118.94784l1.34656-66.31936 16.94208-5.64224c40.3456-13.42464 69.92896-16.37376 96.82432-9.3952z m-187.72992 110.08512c-1.6128 40.00768-6.99392 62.29504-23.3984 96.6656-10.75712 22.5536-36.31104 59.06944-49.75616 71.15264l-7.26016 6.71232 1.0752-40.27904c1.34144-34.36544 2.41664-43.4944 8.87296-63.09376 12.6464-38.66624 32.54272-74.37824 58.09664-103.10656 9.50272-10.74176 13.62432-0.09216 12.36992 31.9488z" fill="currentColor"></path></svg>',
+	auggie: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M9.972 13.193h2.577q.187 0 .277-.09t.091-.294V10.47q0-.324.133-.59.135-.27.36-.424a1 1 0 0 1 .099-.06 1 1 0 0 1-.1-.058 1.1 1.1 0 0 1-.359-.424 1.3 1.3 0 0 1-.133-.59v-2.33q0-.202-.091-.293t-.277-.089H9.972a.38.38 0 0 1-.294-.124.4.4 0 0 1-.108-.281q.002-.176.131-.293a.46.46 0 0 1 .313-.111h2.775c.36 0 .642.097.836.288q.293.29.294.832V8.24q0 .39.152.562.148.168.555.178a.4.4 0 0 1 .27.128.41.41 0 0 1 .104.287.44.44 0 0 1-.1.282.34.34 0 0 1-.277.132c-.266.006-.452.066-.55.177q-.151.174-.152.573v2.318c0 .235-.043.44-.128.607a.85.85 0 0 1-.389.387 1.3 1.3 0 0 1-.534.124V14h-2.854a.45.45 0 0 1-.315-.118.38.38 0 0 1-.129-.286q0-.164.109-.282a.38.38 0 0 1 .293-.123zM1.103 9.108a.4.4 0 0 1 .276-.128q.4-.008.55-.177.15-.173.151-.562V5.923q.002-.543.294-.832c.195-.191.477-.288.836-.288h2.775q.188 0 .313.111a.37.37 0 0 1 .131.293.4.4 0 0 1-.108.281.38.38 0 0 1-.293.123H3.45q-.186 0-.277.09t-.092.292v2.33c0 .213-.044.413-.133.59a1.1 1.1 0 0 1-.359.424 1 1 0 0 1-.1.059 1 1 0 0 1 .1.059q.225.156.359.423t.133.59v2.34q0 .203.092.293.088.09.277.089h2.577a.38.38 0 0 1 .294.123q.108.12.108.281a.38.38 0 0 1-.13.286.45.45 0 0 1-.314.118l-2.775-.003a1.4 1.4 0 0 1-.613-.126.87.87 0 0 1-.388-.387 1.34 1.34 0 0 1-.129-.608v-2.318q0-.4-.151-.572-.151-.168-.55-.177a.35.35 0 0 1-.278-.132.42.42 0 0 1-.102-.28q0-.173.103-.287"/><path fill="currentColor" d="M5.437 10.36a.986.986 0 0 1-.994-.975c0-.538.446-.976.994-.976s.994.438.994.976a.986.986 0 0 1-.994.976M10.562 8.41c.548 0 .994.437.994.975a.986.986 0 0 1-.994.976.986.986 0 0 1-.994-.976c0-.538.446-.976.994-.976M8.74 2c.37 0 .446.15.446.275v.034q0 .034-.009.201-.01.162-.017.549-.018.378-.044 1.06c0 .106-.065.233-.375.233-.311 0-.376-.126-.376-.23l-.07-1.835v-.003c0-.13.078-.284.446-.284M7.256 2c.369 0 .446.15.446.275v.034q0 .034-.01.201-.007.162-.017.549-.017.378-.043 1.06c0 .106-.065.233-.376.233-.31 0-.375-.126-.375-.23l-.07-1.835v-.003C6.81 2.154 6.887 2 7.256 2"/></svg>',
+	amp: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none"><defs><linearGradient id="ph-amp-background" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse"><stop stop-color="#2C3A2A"/><stop offset="0.38" stop-color="#13261C"/><stop offset="0.68" stop-color="#071C17"/><stop offset="1" stop-color="#061615"/></linearGradient><radialGradient id="ph-amp-right-side" cx="0" cy="0" r="1" gradientTransform="translate(980 300) scale(420 260)" gradientUnits="userSpaceOnUse"><stop stop-color="#526044" stop-opacity="0.45"/><stop offset="1" stop-color="#48503A" stop-opacity="0"/></radialGradient><radialGradient id="ph-amp-below-p" cx="0" cy="0" r="1" gradientTransform="translate(675 690) rotate(2) scale(250 160)" gradientUnits="userSpaceOnUse"><stop stop-color="#504829" stop-opacity="0.2"/><stop offset="1" stop-color="#504829" stop-opacity="0"/></radialGradient><radialGradient id="ph-amp-lower-center" cx="0" cy="0" r="1" gradientTransform="translate(692 900) rotate(-4) scale(235 190)" gradientUnits="userSpaceOnUse"><stop stop-color="#364F28" stop-opacity="0.16"/><stop offset="1" stop-color="#364F28" stop-opacity="0"/></radialGradient><filter id="ph-amp-wordmark-shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="11" stdDeviation="8" flood-color="#000000" flood-opacity="0.5"/></filter></defs><g><rect width="1024" height="1024" fill="url(#ph-amp-background)"/><rect width="1024" height="1024" fill="url(#ph-amp-right-side)"/><rect width="1024" height="1024" fill="url(#ph-amp-below-p)"/><rect width="1024" height="1024" fill="url(#ph-amp-lower-center)"/></g><g filter="url(#ph-amp-wordmark-shadow)"><path transform="translate(113 302.27) scale(2.8362989324)" d="M236.014 20C260.431 20.0001 280.602 37.4115 280.603 64.7432C280.602 93.5337 260.065 114.166 233.52 114.166C224.158 114.166 215.639 112.422 208.63 108.49C202.886 105.27 198.203 100.605 194.919 94.3379L188.115 141.822L187.946 143.016H174.214L174.448 141.423L191.772 22.4941H205.372L203.937 31.3369C212.143 23.8608 223.2 20.0002 236.014 20ZM47.082 20.1543C56.4435 20.1543 65.0012 21.8991 72.0488 25.8486C77.8222 29.0831 82.5323 33.7713 85.8271 40.085L88.1201 23.6924L88.2861 22.4932H101.863L89.1611 110.633L88.9873 111.826H75.4092L76.7227 102.855C68.5854 110.456 57.3981 114.323 44.5889 114.323C20.1709 114.323 0.000167223 96.9087 0 69.5771C0.000149745 40.7854 20.54 20.1549 47.082 20.1543ZM116.234 110.636L116.061 111.827H102.485L115.351 23.6855L115.521 22.4941H129.083L116.234 110.636ZM140.673 110.636L140.499 111.827H126.924L139.789 23.6855L139.96 22.4941H153.521L140.673 110.636ZM177.958 22.4941L165.108 110.636L164.935 111.827H151.36L164.225 23.6855L164.396 22.4941H177.958ZM48.4854 31.9844C27.8638 31.985 14.0133 48.3799 14.0127 68.9521C14.0127 77.7907 16.8094 86.1771 22.3145 92.334C27.7973 98.4657 36.0631 102.493 47.2402 102.493C67.8534 102.493 81.7122 85.9487 81.7129 65.3682C81.7129 55.4076 78.2493 47.0792 72.4131 41.2441C66.5794 35.4088 58.2871 31.9844 48.4854 31.9844ZM233.362 31.8291C212.749 31.8297 198.89 48.3716 198.89 68.9521C198.89 78.9123 202.356 87.2403 208.189 93.0742C214.023 98.9107 222.315 102.336 232.116 102.336C252.738 102.335 266.589 85.9407 266.59 65.3682C266.59 56.5296 263.795 48.1424 258.29 41.9863C252.807 35.8551 244.542 31.8291 233.362 31.8291Z" fill="#DFDFC1"/></g></svg>',
+	'factory-droid': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 900" fill="none"><path fill="currentColor" d="M622.037 192.524a10.58 10.58 0 0 1-4.056-2.001 10.573 10.573 0 0 1-3.98-7.89 10.595 10.595 0 0 1 .804-4.452c20.214-49.194 29.134-88.555 14.74-105.033-38.123-43.716-191.004 43.219-239.75 72.663a10.596 10.596 0 0 1-10.841.041 10.576 10.576 0 0 1-4.396-5.07c-20.491-49.089-42.031-83.233-63.865-84.714-57.871-3.96-104.516 165.624-118.17 220.895a10.574 10.574 0 0 1-1.993 4.057 10.572 10.572 0 0 1-7.884 3.977 10.586 10.586 0 0 1-4.447-.802c-49.194-20.215-88.572-29.134-105.033-14.74-43.717 38.123 43.202 191.005 72.644 239.75a10.553 10.553 0 0 1 1.454 4.279 10.573 10.573 0 0 1-6.481 10.958c-49.072 20.491-83.216 42.031-84.715 63.864-3.944 57.871 165.624 104.516 220.913 118.171a10.566 10.566 0 0 1 5.658 3.601 10.57 10.57 0 0 1 2.355 6.281 10.58 10.58 0 0 1-.799 4.442c-20.214 49.194-29.134 88.572-14.739 105.033 38.121 43.717 191.021-43.202 239.767-72.644a10.566 10.566 0 0 1 15.238 5.027c20.489 49.072 42.013 83.216 63.862 84.715 57.871 3.944 104.516-165.624 118.153-220.913a10.603 10.603 0 0 1 9.895-8.021 10.566 10.566 0 0 1 4.449.808c49.193 20.214 88.553 29.116 105.032 14.738 43.718-38.121-43.219-191.022-72.663-239.767a10.602 10.602 0 0 1 1.326-12.655 10.604 10.604 0 0 1 3.703-2.582c49.089-20.49 83.233-42.031 84.714-63.863 3.96-57.871-165.624-104.516-220.895-118.153Zm-66.394-55.478c11.123 19.938-46.196 152.797-88.83 245.724a8.36 8.36 0 0 1-8.239 4.855 8.374 8.374 0 0 1-7.412-6.043c-17.219-60.42-36.899-131.411-57.957-191.675a10.557 10.557 0 0 1 4.924-12.759c52.586-28.721 142.568-66.86 157.514-40.102ZM303.635 153.49c21.953 6.233 75.365 140.709 110.92 236.564a8.364 8.364 0 0 1-2.394 9.249 8.364 8.364 0 0 1-9.504.978c-54.943-30.493-119.013-66.824-176.522-94.546a10.565 10.565 0 0 1-5.528-12.501c16.926-57.44 53.532-148.095 83.028-139.744ZM137.064 343.322c19.921-11.123 152.795 46.197 245.707 88.83a8.369 8.369 0 0 1-1.189 15.652c-60.401 17.219-131.411 36.899-191.675 57.957a10.552 10.552 0 0 1-12.742-4.925c-28.668-52.584-66.876-142.568-40.101-157.514Zm16.443 252.009c6.217-21.953 140.709-75.365 236.564-110.921a8.368 8.368 0 0 1 10.227 11.898c-30.511 54.945-66.842 119.014-94.563 176.507a10.548 10.548 0 0 1-5.229 5.075 10.544 10.544 0 0 1-7.271.468c-57.441-16.822-148.095-53.531-139.728-83.027ZM343.34 761.902c-11.14-19.922 46.197-152.796 88.829-245.707a8.383 8.383 0 0 1 5.713-4.66 8.38 8.38 0 0 1 7.182 1.664 8.371 8.371 0 0 1 2.758 4.184c17.217 60.403 36.898 131.412 57.957 191.675a10.558 10.558 0 0 1-4.942 12.743c-52.568 28.668-142.568 66.875-157.445 40.101h-.052Zm252.009-16.443c-21.971-6.216-75.383-140.709-110.939-236.564a8.37 8.37 0 0 1 11.916-10.228c54.926 30.494 119.014 66.842 176.506 94.563a10.538 10.538 0 0 1 5.527 12.502c-16.909 57.526-53.515 148.094-83.01 139.727Zm166.57-189.834c-19.938 11.141-152.796-46.197-245.724-88.83a8.367 8.367 0 0 1-2.993-12.892 8.378 8.378 0 0 1 4.182-2.759c60.419-17.218 131.41-36.899 191.675-57.958a10.577 10.577 0 0 1 12.758 4.943c28.652 52.568 66.86 142.569 40.102 157.496Zm-16.444-252.009c-6.232 21.971-140.709 75.383-236.562 110.94a8.371 8.371 0 0 1-10.229-11.917c30.495-54.926 66.825-119.012 94.547-176.505a10.555 10.555 0 0 1 12.5-5.528c57.441 16.909 148.096 53.516 139.744 83.01Z"/></svg>',
+	junie: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none"><path d="M25 15H35V16.75C35 29 30.5001 35 16.5001 35H15V25H16.5001C22.6251 25 25 22.875 25 16.75V15Z" fill="currentColor"/><rect x="5" y="15" width="10" height="10" fill="currentColor"/><rect x="15" y="5" width="10" height="10" fill="currentColor"/></svg>',
+	'muse-code': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M9.12 5.39C9.87 5.39 10.39 5.85 10.39 6.72C10.39 7.59 10.23 8.77 10.02 10.34C9.88 11.54 9.65 13.08 9.54 13.76C9.77 13.32 10.3 12.31 10.39 12.11C11.5 9.87 12.67 7.87 13.01 7.33C13.45 6.6 13.9 6.32 14.47 6.32C15.21 6.32 15.62 6.91 15.62 7.87C15.62 8.62 15.51 9.95 15.36 11.34C15.29 11.95 15.18 13.21 15.1 14.05C15.82 12.77 17.15 10.41 17.69 9.59C18.15 8.87 18.62 8.41 19.29 8.41C19.88 8.41 20.46 8.78 20.43 9.8C20.36 11.31 20.15 14.53 20.05 16.01C20.85 14.83 21.55 13.7 21.9 13.12C22.23 12.57 22.55 12.11 23.15 12.11C23.66 12.11 24 12.45 24 13.02C24 13.59 23.59 14.29 23.23 14.92C22.87 15.55 22.16 16.59 21.73 17.13C21.32 17.65 21.03 17.97 20.75 18.18C20.41 18.46 20.06 18.61 19.54 18.61C19.08 18.61 18.7 18.46 18.44 18.18C18.16 17.89 18.03 17.46 18.01 16.94C18 16.41 18.06 15.44 18.15 14.58C18.23 13.57 18.33 12.61 18.4 11.96C17.68 13.28 16.17 16 15.49 17.07C14.83 18.12 14.52 18.48 13.82 18.48C13.11 18.48 12.82 17.99 12.8 17.23C12.79 16.41 13.39 11.58 13.61 9.88C13.24 10.64 12.43 12.34 11.93 13.36C11.42 14.41 10.55 16.17 9.94 17.2C9.5 17.94 8.98 18.48 8.24 18.48C7.5 18.48 7.16 17.9 7.16 17.08C7.16 16.26 7.3 15.05 7.57 13.39C7.66 12.79 8.17 9.58 8.4 8.16C8.08 8.66 7.6 9.42 7.27 9.87C6.9 10.37 6.6 10.57 6.18 10.57C5.93 10.57 5.72 10.45 5.57 10.31C5.39 10.14 5.28 9.9 5.28 9.64C5.28 9.27 5.38 8.95 5.87 8.29C6.37 7.58 6.95 6.82 7.45 6.3C8.02 5.71 8.51 5.39 9.12 5.39Z"/><path fill="currentColor" d="M0.98 6.3C1.54 6.3 1.85 6.63 2.31 7.32C2.76 8.01 4.16 10.1 4.62 10.82C5.04 11.49 5.22 11.81 5.22 12.29C5.22 12.76 4.97 13.23 4.51 14.03C4.05 14.74 2.76 16.77 2.31 17.46C1.85 18.15 1.53 18.48 0.97 18.48C0.35 18.48 0 18.01 0 17.54C0 17.08 0.27 16.76 0.59 16.28C1.22 15.35 2.71 13.06 3.18 12.39C2.69 11.66 1.08 9.29 0.61 8.58C0.29 8.1 0 7.72 0 7.24C0 6.76 0.35 6.3 0.98 6.3Z"/></svg>',
 }
 PROVIDER_LOGOS.chatgpt = PROVIDER_LOGOS.openai
+// External Agent Providers reuse the vendor artwork already inlined above.
+PROVIDER_LOGOS.codebuddy = PROVIDER_LOGOS.workbuddy
 const PROVIDER_MARKS = {
 	'opencode-go': { mark: 'OC', hue: 158 },
 	'opencode-zen': { mark: 'OZ', hue: 172 },
@@ -5817,6 +9135,17 @@ const PROVIDER_MARKS = {
 	fireworks: { mark: 'FW', hue: 298 },
 	nvidia: { mark: 'NV', hue: 108 },
 	huggingface: { mark: 'HF', hue: 44 },
+	'google-ai-plan': { mark: 'AG', hue: 217 },
+	'github-copilot': { mark: 'GH', hue: 212 },
+	codebuddy: { mark: 'CB', hue: 195 },
+	kiro: { mark: 'KI', hue: 286 },
+	devin: { mark: 'DV', hue: 236 },
+	qoder: { mark: 'QD', hue: 188 },
+	auggie: { mark: 'AG', hue: 142 },
+	amp: { mark: 'AM', hue: 16 },
+	'factory-droid': { mark: 'FD', hue: 28 },
+	junie: { mark: 'JN', hue: 128 },
+	'muse-code': { mark: 'MC', hue: 300 },
 }
 
 /**
@@ -5837,6 +9166,14 @@ function providerIdentity(id, name) {
 		hash = Math.imul(hash, 16777619)
 	}
 	return { mark: mark.toUpperCase(), hue: (hash >>> 0) % 360 }
+}
+/** Brand logo (official inline SVG) or stable monogram for any provider or Agent Provider. */
+function ProviderMark({ id, name }) {
+	const identity = providerIdentity(id, name)
+	const logo = PROVIDER_LOGOS[id]
+	return logo === undefined
+		? h('span', { className: 'pu-providerMark', 'aria-hidden': 'true', style: { '--pu-mark-color': 'hsl(' + identity.hue + ' 68% 48%)' } }, identity.mark)
+		: h('span', { className: 'pu-providerMark', 'data-logo': id, 'aria-hidden': 'true', dangerouslySetInnerHTML: { __html: logo } })
 }
 /** Outline status glyphs sized like the host panel's 16px row icons. */
 		function StatusGlyph({ tone }) {
@@ -6271,6 +9608,20 @@ function providerIdentity(id, name) {
 				void controller.load({ silent: true })
 			}, [controller])
 			React.useEffect(() => {
+				const target = typeof window !== 'undefined' ? window : undefined
+				const onAccountsChanged = () => { void controller.load({ silent: true }) }
+				if (typeof target?.addEventListener === 'function') {
+					target.addEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
+					target.addEventListener(EXTERNAL_AGENTS_CHANGED_EVENT, onAccountsChanged)
+				}
+				return () => {
+					if (typeof target?.removeEventListener === 'function') {
+						target.removeEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
+						target.removeEventListener(EXTERNAL_AGENTS_CHANGED_EVENT, onAccountsChanged)
+					}
+				}
+			}, [controller])
+			React.useEffect(() => {
 				if (typeof document === 'undefined') return undefined
 				const poll = () => {
 					if (document.visibilityState === 'hidden') return
@@ -6333,11 +9684,7 @@ function providerIdentity(id, name) {
 				body = h('p', { className: 'pu-empty' }, t('usageEmptyDescription'))
 			} else {
 				body = h(DshHoverCardGroup, { className: 'pu-list' }, groups.map((group, groupIndex) => {
-					const identity = providerIdentity(group.id, group.name)
-					const logo = PROVIDER_LOGOS[group.id]
-					const mark = logo === undefined
-						? h('span', { className: 'pu-providerMark', 'aria-hidden': 'true', style: { '--pu-mark-color': 'hsl(' + identity.hue + ' 68% 48%)' } }, identity.mark)
-						: h('span', { className: 'pu-providerMark', 'data-logo': group.id, 'aria-hidden': 'true', dangerouslySetInnerHTML: { __html: logo } })
+					const mark = h(ProviderMark, { id: group.id, name: group.name })
 					const hasBalance = group.accounts.some((account) => usageBalanceOf(state.data, group.id, account.ref) !== undefined)
 					const providerCollapsed = collapsed.providers.includes(group.id)
 					const rowsId = `${panelId}-provider-${groupIndex}-rows`
@@ -6428,9 +9775,8 @@ function providerIdentity(id, name) {
 			ctx.effect(() => ctx.locale.register(LOCALE_NS, { zh, en }), 'provider-accounts: page dictionaries')
 			ctx.effect(() => {
 				const refresh = () => {
-					if (!store.opened) return
-					if (store.getSnapshot().status === 'idle') return
-					void store.load()
+					if (store.opened && store.getSnapshot().status !== 'idle') void store.load()
+					if (usage.opened || usage.listeners.size > 0) void usage.load({ silent: true })
 				}
 				const disposers = [
 					ctx.remote.$on('settings/document-updated', refresh),

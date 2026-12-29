@@ -156,7 +156,24 @@ try {
   deep(googleEventsFromTracker[1].usage, googleNormalized, 'Google tracker usage unchanged')
 
   // ---- 3. Drain whitelist / dispatch --------------------------------------
-  deep([...ACP_USAGE_PROVIDERS], ['google-ai-plan', 'grok-build'])
+  deep(
+    [...ACP_USAGE_PROVIDERS],
+    [
+      'google-ai-plan',
+      'grok-build',
+      'github-copilot',
+      'codebuddy',
+      'kiro',
+      'devin',
+      'qoder',
+      'auggie',
+      'amp',
+      'factory-droid',
+      'junie',
+      'muse-code',
+    ],
+    'ACP_USAGE_PROVIDERS contains both built-ins and all 10 external Agent Providers',
+  )
   eq(GROK_ACP_PROVIDER, 'grok-build')
   eq(GROK_USAGE_REF, 'GROK_BUILD_OAUTH')
   const dispatched = []
@@ -211,16 +228,21 @@ try {
 
   const settings = { command: 'C:\\synthetic\\grok.exe' }
   const upstream = buildUpstreamConfig({}, settings, activeStore)
-  for (const id of ['grok', 'grok-second']) {
-    const profile = upstream.agents[id]
-    deep(Object.keys(profile.env).sort(), ['GROK_HOME', 'GROK_SUBAGENTS'], `${id} profile env keys unchanged`)
-    eq(profile.env.GROK_HOME, id === 'grok' ? home1 : home2)
-    eq(profile.env.GROK_SUBAGENTS, '0')
-    eq(profile.command, process.execPath)
-    eq(profile.args[0], proxyPath)
-    deep(profile.args.slice(1), [settings.command, '--allow', GROK_DSH_ALLOW_RULE, 'agent', '--no-leader', 'stdio'], `${id} profile args unchanged`)
-    for (const key of Object.values(USAGE_ENV)) eq(key in profile.env, false, `${id} profile adds no ${key}`)
-  }
+  deep(Object.keys(upstream.agents), ['grok'], 'only the active Grok account projects to the single acp-grok route')
+  const profile = upstream.agents.grok
+  deep(
+    Object.keys(profile.env).sort(),
+    ['GROK_AUTO_COMPACT_THRESHOLD_PERCENT', 'GROK_HOME', 'GROK_SUBAGENTS'],
+    'grok profile env keys include the compaction marker',
+  )
+  eq(profile.env.GROK_HOME, home1, 'grok profile uses the active account home')
+  eq(profile.env.GROK_SUBAGENTS, '0')
+  eq(profile.env.GROK_AUTO_COMPACT_THRESHOLD_PERCENT, '', 'compaction override defaults to an explicit empty marker')
+  eq(profile.name, 'Grok Build · Main')
+  eq(profile.command, process.execPath)
+  eq(profile.args[0], proxyPath)
+  deep(profile.args.slice(1), [settings.command, '--allow', GROK_DSH_ALLOW_RULE, 'agent', '--no-leader', 'stdio'], 'grok profile args unchanged')
+  for (const key of Object.values(USAGE_ENV)) eq(key in profile.env, false, `grok profile adds no ${key}`)
 
   // ---- 5. Proxy end-to-end with a synthetic Grok child ---------------------
   const fakeGrok = join(root, 'fake-grok.mjs')

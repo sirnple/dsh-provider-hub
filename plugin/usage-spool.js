@@ -13,8 +13,21 @@ export const USAGE_ENV = Object.freeze({
 export const GROK_ACP_PROVIDER = 'grok-build'
 /** Ledger ref of the legacy first Grok account; also the fallback when no account matches. */
 export const GROK_USAGE_REF = 'GROK_BUILD_OAUTH'
+/** Additional non-Claude official Agent Providers supported via external-agents.js. */
+export const EXTERNAL_ACP_USAGE_PROVIDERS = Object.freeze([
+  'github-copilot',
+  'codebuddy',
+  'kiro',
+  'devin',
+  'qoder',
+  'auggie',
+  'amp',
+  'factory-droid',
+  'junie',
+  'muse-code',
+])
 /** ACP providers whose spooled attempt/outcome events are written to the usage ledger. */
-export const ACP_USAGE_PROVIDERS = Object.freeze(['google-ai-plan', GROK_ACP_PROVIDER])
+export const ACP_USAGE_PROVIDERS = Object.freeze(['google-ai-plan', GROK_ACP_PROVIDER, ...EXTERNAL_ACP_USAGE_PROVIDERS])
 
 export function usageSpoolDir(env = process.env) {
   return env[USAGE_ENV.spool]
@@ -116,6 +129,7 @@ export function dispatchAcpUsageEvent(event, sink) {
 
 export function createAcpUsageTracker({ providerId, ref, write }) {
   const pending = new Set()
+  let latestUpdateUsage
   const emit = (event) => {
     try { write({ providerId, ref, ...event, at: Date.now() }) } catch {}
   }
@@ -126,7 +140,19 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
       const id = promptId(message.id)
       if (id === undefined || pending.has(id)) return
       pending.add(id)
+      latestUpdateUsage = undefined
       emit({ kind: 'attempt', requestId: id })
+    },
+    notification(message) {
+      if (message?.method !== 'session/update') return
+      const update = message?.params?.update
+      if (update?.sessionUpdate !== 'usage_update') return
+      const parsed = normalizedTokenUsage(update.usage ?? update)
+      if (parsed && (parsed.inputTokens > 0 || parsed.outputTokens > 0)) {
+        latestUpdateUsage = parsed
+      } else if (typeof update.used === 'number' && Number.isSafeInteger(update.used) && update.used > 0) {
+        latestUpdateUsage = { inputTokens: update.used, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 }
+      }
     },
     response(message) {
       if (message?.method !== undefined) return
@@ -135,7 +161,8 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
       const result = message.result
       const failure = message.error === undefined ? undefined : failureFor(message.error)
       const stopReason = result?.stopReason
-      const usage = acpTokenUsage(result)
+      const usage = acpTokenUsage(result) ?? latestUpdateUsage
+      latestUpdateUsage = undefined
       emit({
         kind: 'outcome',
         requestId: id,
@@ -145,6 +172,7 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
       })
     },
     childExited(message) {
+      latestUpdateUsage = undefined
       for (const id of pending) {
         emit({ kind: 'outcome', requestId: id, failure: { code: 'PROVIDER_ERROR', message }, completed: false })
       }

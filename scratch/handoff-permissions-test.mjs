@@ -57,8 +57,18 @@ presets.set = (session, name) => {
   calls.push([session.id, name])
   state.set(session, name)
 }
-assert.deepEqual(await carryPermissionMode(standardSource, standardTarget, presets), { changed: true, full: false })
+const callsBeforeStandard = calls.length
+assert.deepEqual(await carryPermissionMode(standardSource, standardTarget, presets), { changed: false, full: false })
 assert.equal(standardTarget.events.length, 3)
+assert.equal(calls.length, callsBeforeStandard, 'identical workspace-write preset must not call presets.set')
+
+const alreadyFullSource = fakeSession('already-full-source', [...sourceDefaults])
+const alreadyFullTarget = fakeSession('already-full-target', [...sourceDefaults])
+state.set(alreadyFullSource, 'danger-full-access')
+state.set(alreadyFullTarget, 'danger-full-access')
+const callsBeforeAlreadyFull = calls.length
+assert.deepEqual(await carryPermissionMode(alreadyFullSource, alreadyFullTarget, presets), { changed: false, full: true })
+assert.equal(calls.length, callsBeforeAlreadyFull, 'identical danger-full-access preset must not call presets.set')
 
 const customSource = fakeSession('custom-source', [
   { type: 'sandbox/mode', data: { mode: 'danger-full-access' } },
@@ -95,6 +105,7 @@ let handler
 const eventHandlers = new Map()
 let cleanup
 const live = new Map([['source', source], ['target', target]])
+state.set(target, 'workspace-write')
 const warnings = []
 const applied = []
 const child = {
@@ -137,6 +148,7 @@ assert.equal(await approval({ agent: { id: 'other', session: standardTarget } },
 assert.equal(await handler({ agent: { id: 'target', session: target } }, async () => decision), decision)
 assert.deepEqual(applied, [['target', 'danger-full-access']], 'second step must not overwrite later target permission changes')
 assert.match(warnings[0][0], /source -> target applied \(danger-full-access, native allow-once\)/)
+assert.equal(warnings.length, 1, 'second pre-step for an already handled target must not re-run carryPermissionMode')
 state.set(target, 'workspace-write')
 assert.equal(await approval({ agent: { id: 'target', session: target } }, () => 'unavailable'), 'unavailable')
 for (const policyEvent of ['dsh-acp/binary-permission-policy', 'dsh-acp/permission-policy']) {
@@ -149,4 +161,49 @@ assert.equal(await handler({ agent: { id: 'target', session: target } }, async (
 cleanup()
 assert.equal(handler, undefined)
 assert.equal(eventHandlers.size, 0)
-console.log('handoff-permissions: named/custom knobs, delivery lookup, one-time application and inherited full-access ACP policy passed')
+
+// Destination already received danger-full-access before the first step (destination.ts copy):
+// carryPermissionMode is idempotent (changed:false) but full:true still enables native allow-once.
+const preSource = fakeSession('pre-source', [...sourceDefaults])
+const preTarget = fakeSession('pre-target', [...sourceDefaults])
+state.set(preSource, 'danger-full-access')
+state.set(preTarget, 'danger-full-access')
+let preHandler
+const preEventHandlers = new Map()
+let preCleanup
+const preWarnings = []
+const preApplied = []
+const preChild = {
+  permissionPresets: {
+    names: ['workspace-write', 'danger-full-access'],
+    current: session => state.get(session) ?? 'custom',
+    set: (session, name) => { preApplied.push([session.id, name]); state.set(session, name) },
+  },
+  sessions: { get: id => id === 'pre-source' ? preSource : id === 'pre-target' ? preTarget : undefined },
+  acpHandoffs: { store: { readHandoff: (id, op) => op === 'handoff-1' && id === 'pre-target' ? { sourceSessionId: 'pre-source', destinationSessionId: 'pre-target' } : undefined } },
+  on: (name, fn, options) => {
+    if (name === 'agent/pre-step') preHandler = fn
+    else preEventHandlers.set(name, fn)
+    return () => { if (name === 'agent/pre-step') preHandler = undefined; else preEventHandlers.delete(name) }
+  },
+  effect: fn => { preCleanup = fn() },
+}
+installHandoffPermissions({ inject: (deps, fn) => fn(preChild) }, (message, error) => preWarnings.push([message, error]))
+const preDecision = { kind: 'enter', messages: [delivery] }
+assert.equal(await preHandler({ agent: { id: 'pre-target', session: preTarget } }, async () => preDecision), preDecision)
+assert.deepEqual(preApplied, [], 'already copied destination must not call permissionPresets.set again')
+assert.match(preWarnings[0][0], /pre-source -> pre-target unchanged \(danger-full-access, native allow-once\)/)
+for (const policyEvent of ['dsh-acp/binary-permission-policy', 'dsh-acp/permission-policy']) {
+  assert.deepEqual(await preEventHandlers.get(policyEvent)({ agent: { id: 'pre-target', session: preTarget } }, () => 'not-applicable'), { decision: 'allow-once' })
+}
+assert.equal(await preEventHandlers.get('approval/request')({ agent: { id: 'pre-target', session: preTarget } }, () => 'unavailable'), 'allowed-once')
+state.set(preTarget, 'workspace-write')
+assert.equal(await preEventHandlers.get('approval/request')({ agent: { id: 'pre-target', session: preTarget } }, () => 'unavailable'), 'unavailable')
+for (const policyEvent of ['dsh-acp/binary-permission-policy', 'dsh-acp/permission-policy']) {
+  assert.equal(await preEventHandlers.get(policyEvent)({ agent: { id: 'pre-target', session: preTarget } }, () => 'not-applicable'), 'not-applicable')
+}
+preCleanup()
+assert.equal(preHandler, undefined)
+assert.equal(preEventHandlers.size, 0)
+
+console.log('handoff-permissions: named/custom knobs, idempotent copy, delivery lookup, one-time application and pre-copied/ad-hoc inherited full-access ACP policy passed')

@@ -12,11 +12,67 @@
  */
 import http from 'node:http'
 import { spawn } from 'node:child_process'
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { applyGoogleLoadBalance } from './account-balancer.js'
+import { acquireAccountLease } from './account-leases.js'
 import { AGY_COMPACTION_ENV, childCompactionEnv } from './external-compaction.js'
 import { createAcpUsageTracker, USAGE_ENV, writeUsageEvent } from './usage-spool.js'
+
+const GOOGLE_AGENT_PROVIDER = 'google-ai-plan'
+const GOOGLE_SYSTEM_USAGE_REF = 'GOOGLE_AI_PLAN_SYSTEM'
+
+function googleUsageRef(id) {
+  return id === 'system' || id === 'google-host'
+    ? GOOGLE_SYSTEM_USAGE_REF
+    : `GOOGLE_AI_PLAN_${String(id).replace(/[^a-z0-9]+/gi, '_').toUpperCase()}`
+}
+
+function comparablePath(value) {
+  try {
+    const real = realpathSync(value)
+    return process.platform === 'win32' ? real.toLowerCase() : real
+  } catch {
+    const absolute = resolve(String(value))
+    return process.platform === 'win32' ? absolute.toLowerCase() : absolute
+  }
+}
+
+function resolveGoogleAccountId(selection, env = process.env) {
+  if (selection?.balanced === true && typeof selection.accountId === 'string' && selection.accountId.length > 0) {
+    return selection.accountId
+  }
+  try {
+    const dshHome = env.DSH_HOME || join(homedir(), '.dsh')
+    const raw = JSON.parse(readFileSync(join(dshHome, 'provider-google-accounts.json'), 'utf8'))
+    const accounts = Array.isArray(raw?.accounts)
+      ? raw.accounts.filter(account => account !== null && typeof account === 'object' && typeof account.id === 'string' && account.id.length > 0)
+      : []
+    const ref = env[USAGE_ENV.ref]
+    if (typeof ref === 'string' && ref.length > 0) {
+      const byRef = accounts.find((account) => {
+        const accountRef = typeof account.usageRef === 'string' && account.usageRef.length > 0
+          ? account.usageRef
+          : googleUsageRef(account.id)
+        return accountRef === ref
+      })
+      if (byRef !== undefined) return byRef.id
+    }
+    const geminiDir = typeof env.ANTIGRAVITY_GEMINI_DIR === 'string' ? env.ANTIGRAVITY_GEMINI_DIR.trim() : ''
+    if (geminiDir.length > 0) {
+      const wanted = comparablePath(geminiDir)
+      const byDir = accounts.find((account) => typeof account.dir === 'string' && account.dir.trim().length > 0
+        && comparablePath(join(account.dir.trim(), '.gemini')) === wanted)
+      if (byDir !== undefined) return byDir.id
+    }
+    const active = accounts.find(account => account.id === raw?.active)
+    if (active !== undefined) return active.id
+  } catch {}
+  return ''
+}
 
 /** Add the eagerly-loaded hint to one JSON-RPC tools/list response. */
 export function markMcpToolsEager(payload) {
@@ -117,10 +173,42 @@ export async function rewriteSessionMcpServers(message) {
 export function startAgyAcpProxy(argv, io = process) {
   const [command, ...args] = argv
   if (typeof command !== 'string' || command.length === 0) throw new Error('agy-acp-proxy: missing official CLI executable')
-  const childEnv = childCompactionEnv(process.env, AGY_COMPACTION_ENV)
-  const child = spawn(command, args, { cwd: process.cwd(), env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  // One proxy process is one new agent session. With loadBalance on and two or
+  // more ready accounts this advances the provider cursor and overrides the
+  // child's isolation env, agy directory flags and usage ref; otherwise the
+  // original env and args are used unchanged.
+  const selection = applyGoogleLoadBalance({ args, env: process.env })
+  const childEnv = childCompactionEnv(selection.env, AGY_COMPACTION_ENV)
+  const accountId = resolveGoogleAccountId(selection, process.env)
+  const lease = acquireAccountLease({ providerId: GOOGLE_AGENT_PROVIDER, accountId })
+  const releaseLease = () => lease.release()
+  let child
+  try {
+    child = spawn(command, selection.args, { cwd: process.cwd(), env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  } catch (error) {
+    releaseLease()
+    throw error
+  }
+  const onSigint = () => {
+    releaseLease()
+    try { child.kill('SIGINT') } catch {}
+    process.exit(130)
+  }
+  const onSigterm = () => {
+    releaseLease()
+    try { child.kill('SIGTERM') } catch {}
+    process.exit(143)
+  }
+  const detachLeaseHooks = () => {
+    process.removeListener('exit', releaseLease)
+    process.removeListener('SIGINT', onSigint)
+    process.removeListener('SIGTERM', onSigterm)
+  }
+  process.on('exit', releaseLease)
+  process.on('SIGINT', onSigint)
+  process.on('SIGTERM', onSigterm)
   const usageProvider = process.env[USAGE_ENV.provider]
-  const usageRef = process.env[USAGE_ENV.ref]
+  const usageRef = selection.balanced ? selection.usageRef : process.env[USAGE_ENV.ref]
   const usageSpool = process.env[USAGE_ENV.spool]
   const usageTracker = usageProvider && usageRef && usageSpool
     ? createAcpUsageTracker({
@@ -134,6 +222,8 @@ export function startAgyAcpProxy(argv, io = process) {
   const cleanup = () => {
     if (closed) return
     closed = true
+    releaseLease()
+    detachLeaseHooks()
     for (const close of closeProxies) try { close() } catch {}
     closeProxies.clear()
   }

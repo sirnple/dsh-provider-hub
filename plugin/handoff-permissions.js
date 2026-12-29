@@ -49,6 +49,13 @@ export async function carryPermissionMode(sourceSession, targetSession, permissi
   }
   if (typeof preset === 'string' && preset !== 'custom'
     && Array.isArray(permissionPresets.names) && permissionPresets.names.includes(preset)) {
+    let targetPreset
+    try {
+      targetPreset = permissionPresets.current(targetSession)
+    } catch {
+      targetPreset = undefined
+    }
+    if (targetPreset === preset) return { changed: false, full: preset === 'danger-full-access' }
     permissionPresets.set(targetSession, preset)
     return { changed: true, full: preset === 'danger-full-access' }
   }

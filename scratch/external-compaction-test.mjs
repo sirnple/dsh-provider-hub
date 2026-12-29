@@ -110,8 +110,9 @@ const store = {
 }
 bindExternalCompactionPolicy({ configured: true, thresholdPercent: 40, agentProviderOverrideEnabled: ['grok-build'], agentProviderOverrides: [{ provider: 'grok-build', thresholdPercent: 65 }] })
 const upstream = buildUpstreamConfig({ agents: { google: { runtime: 'antigravity' } } }, settings, store)
-for (const id of ['grok', 'grok-work']) assert.equal(upstream.agents[id].env.GROK_AUTO_COMPACT_THRESHOLD_PERCENT, '65')
-check(true, 'every Grok account profile receives the Agent Provider percentage while Grok is enabled')
+assert.equal(upstream.agents.grok.env.GROK_AUTO_COMPACT_THRESHOLD_PERCENT, '65')
+assert.equal('grok-work' in upstream.agents, false)
+check(true, 'active Grok account profile receives the Agent Provider percentage while Grok is enabled')
 bindExternalCompactionPolicy({ configured: true, thresholdPercent: 40, agentProviderOverrideEnabled: ['grok-build'], agentProviderOverrides: [] })
 check(buildUpstreamConfig({}, settings, store).agents.grok.env.GROK_AUTO_COMPACT_THRESHOLD_PERCENT === '40', 'enabled Grok profiles inherit the global percentage when their entry is absent')
 bindExternalCompactionPolicy({ configured: true, thresholdPercent: 40, agentProviderOverrideEnabled: [], agentProviderOverrides: [{ provider: 'grok-build', thresholdPercent: 65 }] })

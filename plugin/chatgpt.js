@@ -634,7 +634,7 @@ export function createChatGptAdapter(resolveRef = () => CHATGPT_REF) {
     async prepareCall(provider, model) {
       return { model: await resolveModel(provider, model), stream: (options) => this.stream(options) }
     },
-    async *stream(options) { yield* chatgptStream(this.ctx, options, this.accountRef()) },
+    async *stream(options) { yield* chatgptStream(this.ctx, options, this.accountRef(options?.sessionId)) },
     accountRef: resolveRef,
   }
 }
