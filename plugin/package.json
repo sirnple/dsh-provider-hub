@@ -1,6 +1,6 @@
 {
   "name": "@sirnple/dsh-provider-hub",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Provider hub for DeepSeek Harness with account management, failover, usage tracking, native ACP Agents and the required ACP adapter dependency.",
   "type": "module",
   "icon": "./assets/icon-180.png",
@@ -15,12 +15,18 @@
   },
   "files": [
     "index.js",
+    "account-balancer.js",
+    "account-leases.js",
+    "browser-open.js",
     "compaction.js",
     "external-compaction.js",
     "failure-classification.js",
     "grok-agent.js",
     "google-agent.js",
     "agy-acp-proxy.js",
+    "external-agents.js",
+    "external-acp-proxy.js",
+    "agent-clients.js",
     "handoff-title.js",
     "handoff-permissions.js",
     "usage-hooks.js",
@@ -44,7 +50,7 @@
     "screenshots.json"
   ],
   "peerDependencies": {
-    "@deepseek-ai/dsh-compaction-basic": ">=0.2.2-rc.1",
+    "@deepseek-ai/dsh-compaction-basic": "^0.3.0-rc.5",
     "@deepseek-ai/schemastery": "^3.18.5"
   },
   "peerDependenciesMeta": {
@@ -100,9 +106,9 @@
     "access": "public"
   },
   "engines": {
-    "dsh": ">=0.2.1-rc.1"
+    "dsh": "^0.3.0-rc.5"
   },
   "dependencies": {
-    "@sirnple/dsh-acp-adapter": "0.3.0-rc.5.2-sirnple.6"
+    "@sirnple/dsh-acp-adapter": "0.3.0-rc.5.2-sirnple.7"
   }
 }

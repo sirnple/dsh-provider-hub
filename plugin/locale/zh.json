@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "提供商",
-    "description": "统一管理模型提供商与 Agent 提供商：查看各账号配额余额与今日用量，支持多账号自动换号、DSH 原生按提供商百分比压缩，以及 Antigravity 与 Grok Build 各自可选的外部阈值覆盖（默认关闭并遵循厂商默认值，开启后提供商百分比优先、全局兜底）。通过必需依赖 @sirnple/dsh-acp-adapter 及自动挂载，让不允许反代的官方 Agent 无需反代即可接入 DSH 主会话。"
+    "description": "统一管理模型提供商与 Agent 提供商：查看各账号配额、余额与今日用量，支持多账号登录与重复账号检测、自动换号、DSH 原生按提供商百分比压缩，以及 Antigravity 与 Grok Build 各自可选的外部阈值覆盖（默认关闭并遵循厂商默认值；开启后提供商单独百分比优先，未设置时沿用全局百分比）。内置 12 家非 Claude 官方 Agent 提供商（Antigravity、Grok Build 与 10 家外部官方 CLI），并可添加自定义 Agent（ACP）：仅启动命令必填、自动派生名称与路由、结构化环境变量编辑器与默认 home-full 标准目录隔离。支持新会话持久化轮询负载均衡与故障切换、账号使用中删除两层保护（HTTP 409 ACCOUNT_IN_USE 与默认/末账号确认），以及受管客户端安装、接管与切换。必需依赖 @sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.7 自动加载，让官方 Agent 无需反代即可接入 DSH 主会话。"
   }
 }
