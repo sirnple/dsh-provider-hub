@@ -4,7 +4,7 @@
 
 本插件围绕两个核心能力设计：
 
-1. **统一用量与配额展示**：把你所有的模型提供商与 Agent 提供商账号集中到一处，在 DSH 内置会话侧栏悬停即可查看每个账号的配额进度条、余额、重置倒计时与今日 Token / 请求统计，同时支持多账号登录与重复账号检测、切换活动账号、新会话持久化轮询负载均衡、额度耗尽自动换号、账号使用中删除两层保护（HTTP 409 `ACCOUNT_IN_USE` 与默认/末账号确认），以及按提供商百分比配置自动压缩阈值。
+1. **统一用量与配额展示**：把你所有的模型提供商与 Agent 提供商账号集中到一处，在 DSH 内置会话侧栏即可按 **今日 / 7 天 / 总计** 三个统计窗口查看每个账号的配额进度条、余额、重置倒计时与真实总 Token / 请求统计，悬停展开完整详情卡片（含未缓存输入、缓存读取/写入与按模型明细），同时支持多账号登录与重复账号检测、切换活动账号、新会话持久化轮询负载均衡、额度耗尽自动换号、账号使用中删除两层保护（HTTP 409 `ACCOUNT_IN_USE` 与默认/末账号确认），以及按提供商百分比配置自动压缩阈值。
 2. **让不支持反代的官方 Agent 接入 DSH**：不少订阅制 AI 工具只面向官方 CLI 开放，且上游禁止第三方反向代理或提取转发令牌。本插件将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖并由 Provider Hub 的 bundle patch 自动加载，直接调用官方 CLI 的原生协议将它们作为 **Agent 提供商** 接入 DSH 主会话——**不用搭反代网关，也不提取明文令牌**，在 DSH 里就能直接使用。当前支持 **12 家非 Claude 官方 Agent**：独立适配的 **Antigravity**（官方 CLI `agy`，内部 provider ID `google-ai-plan`）与 **Grok Build**，以及 **GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code** 10 家声明式外部官方 Agent。归属原则：能使用 API Key 或模型直连的走模型提供商（如 OpenCode Go、ChatGPT 订阅、Qwen Token Plan）；只有不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的才走 Agent 提供商。此外可在「＋ 添加提供商 → 自定义 Agent（ACP）」中接入任意支持 stdio ACP 的 CLI：仅启动命令必填，名称与路由自动派生，使用结构化环境变量编辑器，新建隔离账号默认采用 `home-full` 标准目录隔离。全部 12 家官方 Agent（含 Antigravity 官方 `agy` CLI 1.6.4）的官方客户端均可在设置页或账号弹窗安装到独立托管目录（共 12 家托管客户端）；本机已安装的官方 CLI 默认静默接管，可随时改用独立托管版；所有模型提供商统一使用可勾选、可搜索的 `ModelListEditor` 与「编辑」窗口。按 MITNC-1.0 许可（MIT + NO CLAUDE）与项目边界，**永久不适配 Claude Code（`claude` / `claude-acp`）**，自定义 Agent 的名称、启动命令与参数也不得包含 `claude` 或 `anthropic`。
 
 ## 支持的两类提供商
@@ -24,7 +24,7 @@
 插件把所有受管模型提供商与 Agent 提供商统一收纳进 DSH 内置会话侧栏与「设置 → 用量与余额」，按提供商分组、按账号分行显示：
 
 - 配额窗口进度条、已用百分比、重置倒计时与本地重置时间；
-- 今日总 Token、输入 Token、输出 Token、请求数（或 Agent 提示轮次）与失败数；
+- 支持 **今日 / 7 天 / 总计** 窗口切换的真实总 Token（含缓存读取与缓存写入）、总输入、输出、14 天趋势柱、请求数（或 Agent 提示轮次）与失败数；悬停详情按需展示未缓存输入、缓存读取/写入明细以及按模型分组的用量前 6 项（其余合并为「其他模型」）；
 - 可用、已限流、额度已用尽等账号状态（额度恢复或窗口重置后自动清除历史告警）；
 - 服务商提供余额接口时显示预付余额、赠送额度或充值余额。
 
@@ -87,14 +87,14 @@ DSH 的一条 `llm-pi-ai` 模型路由通常只认一个凭据引用，换 Key �
 
 1. 自行安装并登录目标 CLI。自定义 Agent 不显示托管客户端安装面板，也不提供厂商内置登录流程；插件只负责启动、隔离、投影与用量归账。
 2. 打开 **设置 → 提供商 → ＋ 添加提供商**，切换至 **自定义 Agent（ACP）**。必填项只有 **启动命令**：可以填 `PATH` 中的命令名，或可执行文件的绝对路径。**显示名称** 可留空，默认取启动命令的文件名并去掉 `.exe`、`.cmd`、`.bat`、`.sh` 等常见可执行后缀；路由 ID 由名称或命令名自动派生为 `acp-<id>`，与保留名或已有提供商冲突时会追加 `-2`、`-3` 等后缀。
-3. 按需展开 **高级选项**：**ACP 启动参数** 以空格分隔，支持单引号、双引号包裹含空格的参数；**静态环境变量** 使用结构化编辑器，每行分别填写变量名与值，可点 **＋ 添加环境变量** 或 **删除**。变量名只允许字母、数字与下划线且不能以数字开头，不能重复；空行忽略，名字与值按字符串保存。**登录命令提示** 与 **简短说明** 为可选项，前者仅作为账号弹窗中展示的提示。
+3. 按需展开 **高级选项**：**ACP 启动参数** 以空格分隔，支持单引号、双引号包裹含空格的参数；**静态环境变量** 使用结构化编辑器，每行分别填写变量名与值，可点 **＋ 添加环境变量** 或 **删除**。变量名只允许字母、数字与下划线且不能以数字开头，不能重复；空行忽略，名字与值按字符串保存。
 4. 保存前可点击 **测试 ACP 握手**：Host 使用所填命令、参数与静态环境变量启动进程并发送真实 ACP `initialize`（超时 15000 ms），成功时显示识别到的 `agentName` 与耗时，失败时显示超时、进程退出或 ACP 错误原因。该测试只检查握手，不代表命令的所有行为已受沙箱限制。
-5. 保存后提供商显示在 **智能体** 列表并带 **自定义 ACP** 标签，同时立即投影为 `dsh-acp-adapter` 的 `acp-<id>` profile。点击 **管理账号**：顶部显示完整启动命令，**编辑 ACP 配置** 可修改名称、命令、启动参数、静态环境变量、登录提示与说明并保留已有账号。「添加账号」创建新的隔离目录账号（默认 `home-full` 模式：注入 `HOME`、`USERPROFILE`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`，Windows 另设 `APPDATA`、`LOCALAPPDATA`）；初始 `默认环境` 账号（`host`）使用宿主环境。
+5. 保存后提供商显示在 **智能体** 列表并带 **自定义 ACP** 标签，同时立即投影为 `dsh-acp-adapter` 的 `acp-<id>` profile。点击 **管理账号**：顶部显示完整启动命令，**编辑 ACP 配置** 可修改名称、命令、启动参数与静态环境变量并保留已有账号。「添加账号」创建新的隔离目录账号（默认 `home-full` 模式：注入 `HOME`、`USERPROFILE`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`，Windows 另设 `APPDATA`、`LOCALAPPDATA`）；初始 `默认环境` 账号（`host`）使用宿主环境。
 6. 账号达到 2 个及以上时可打开 **新会话负载均衡**：每次新建 ACP 代理进程按持久化游标选择下一个账号，并把环境变量与用量归账切换到该账号。**设为当前** 只决定手动模式和单账号时使用的账号，并更新唯一的 `acp-<id>` 投影。
 7. **测试连接** 执行 ACP `initialize` 握手；**移除账号** 或 **移除提供商** 在账号/提供商正被运行时进程使用时返回 HTTP 409 `ACCOUNT_IN_USE`，当前默认账号或最后一个账号还需二次确认；移除提供商会删除状态条目、插件自建隔离目录与对应 ACP 路由。
 8. 按 MITNC-1.0 的防护规则，自定义 Agent 的 ID、名称、启动命令或参数中包含 `claude` 或 `anthropic`（大小写不敏感）时，保存、更新与握手测试都会被拒绝；`grok`、`grok-*`、`google-ai-plan`、`antigravity`、`kimi`、`acp-*` 与全部内置 ID 为保留 ID。静态环境变量不得覆盖 `DSH_HOME`、`PATH`、`SystemRoot`、`ComSpec` 或用量事件变量。
 
-> 用量限制：`external-acp-proxy.js` 会为自定义 Agent 写出带其 ID 的事件，但当前 `ACP_USAGE_PROVIDERS` 只包含 12 家内置 Agent，`dispatchAcpUsageEvent()` 会拒绝自定义 ID。因此在 0.4.4 中，自定义 ACP Agent 的提示与 Token 暂不记入「用量与余额」；代理转发、账号、负载均衡与握手测试不受影响。
+> 用量限制：`external-acp-proxy.js` 会为自定义 Agent 写出带其 ID 的事件，但当前 `ACP_USAGE_PROVIDERS` 只包含 12 家内置 Agent，`dispatchAcpUsageEvent()` 会拒绝自定义 ID。因此在 0.4.5 中，自定义 ACP Agent 的提示与 Token 暂不记入「用量与余额」；代理转发、账号、负载均衡与握手测试不受影响。
 
 ## 使用前先了解这些边界
 
@@ -130,7 +130,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 完成安装或更新后，请**完整退出并重新打开 DSH**。Host 侧与随包加载的 ACP 适配器只在应用启动时加载，仅刷新界面不足以启用新版本后台代码。
 
-> 提示：本包已将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖，并在 `cordis.patch.yml` 自动加载其插件行。安装 Provider Hub 时会由 npm 自动装入适配器；如果旧 profile 中曾手动安装过独立的 `@zaimokuza/dsh-acp-adapter` 或 `@sirnple/dsh-acp-adapter` bundle，建议在插件管理中停用旧条目，避免重复。
+> 提示：本包已将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖，并在 `cordis.patch.yml` 自动加载其插件行（适配 DSH `^0.4.0-rc.2`，内置原生审批卡片结构化详情展示与中文记住范围本地化）。安装 Provider Hub 时会由 npm 自动装入适配器；如果旧 profile 中曾手动安装过独立的 `@zaimokuza/dsh-acp-adapter` 或 `@sirnple/dsh-acp-adapter` bundle，建议在插件管理中停用旧条目，避免重复。
 
 安装后可在 DSH 中使用两个设置页与一个会话侧栏分栏：
 
@@ -202,7 +202,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
    - 可管理多个独立 `GROK_HOME` 目录的账号，点击 **设为活动** 指定 `acp-grok` 路由对应的当前账号；
    - 插件自动经 `grok-acp-proxy.js` 以 `grok --allow "MCPTool(dshteam_*__*)" agent --no-leader stdio` 与 `GROK_SUBAGENTS=0` 投影原生配置，并同步自动压缩阈值标记（`GROK_AUTO_COMPACT_THRESHOLD_PERCENT`，仅开启覆盖时非空）；代理启动官方 `grok` 前删除关闭状态的空标记变量。使用托管版时，node 模式由当前 Node 进程启动 JS 入口，ACP profile 写入 `catalogId: 'grok-build'` 与 `runtime: 'grok'`。
 3. 在 DSH 模型选择器中选择 **Grok Build**（`acp-grok`）及具名模型（如 `grok-4.7-build-fast`、`grok-4.7`）作为主会话。
-4. 支持同会话切换具名模型、从原生模型会话 **交接会话**（带可编辑摘要与 `handoffHistoryTool: true`），以及审批超时断线后直接恢复 Goal。
+4. 支持同会话切换具名模型、通过 DSH 原生权限选择框切换 Grok 权限模式（默认询问 / 自动审查 / 始终允许，由 `grok-acp-proxy.js` 经 `session/load` 的 `_meta.yoloMode` / `_meta.autoMode` 桥接并在切换期间静默过滤历史重放）、从原生模型会话 **交接会话**（带可编辑摘要与 `handoffHistoryTool: true`），以及审批超时断线后直接恢复 Goal。
 
 **示例 C：10 家声明式外部官方 Agent（按需启用）**
 
@@ -272,9 +272,9 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 **在会话侧栏查看**
 
-1. 打开任意对话，在右侧会话面板找到 **用量与余额**（面板可见时每 15 秒自动轮询刷新）。
-2. 每个模型提供商与 Agent 提供商独立分组，每个账号占一行，展示进度条与当前状态。
-3. 把鼠标移到任意账号行，卡片在分组左侧展开，显示账号与提供商、当前状态、5 小时/每周/每月等配额窗口百分比、重置倒计时、按本地时区显示的绝对重置时间，以及今日总 Token、输入/输出 Token、请求（或提示轮次）与失败数。
+1. 打开任意对话，在右侧会话面板找到 **用量与余额**（面板可见时每 15 秒自动轮询刷新），顶部可在 **今日 / 7 天 / 总计** 三个窗口间切换（自动记忆当前选择）。
+2. 每个模型提供商与 Agent 提供商独立分组，每个账号占一行，展示进度条、当前状态、所选窗口的真实总 Token / 输入 / 输出、14 天趋势柱与请求/失败统计。
+3. 把鼠标移到任意账号行，卡片在分组左侧展开，显示账号与提供商、当前状态、5 小时/每周/每月等配额窗口百分比、重置倒计时、按本地时区显示的绝对重置时间，以及当前窗口的精确总 Token、未缓存输入、缓存读取/写入（非零时展示）、输出 Token、请求（或提示轮次）、失败数与按模型统计的前 6 项（超过 6 个模型时其余汇总为「其他模型」）。
 4. 鼠标移开后卡片收起，不会切换当前账号或改动配置。
 
 **在设置页集中查看**

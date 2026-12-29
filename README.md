@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@sirnple/dsh-provider-hub"><img alt="npm" src="https://img.shields.io/npm/v/@sirnple/dsh-provider-hub?label=npm"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/License-MITNC--1.0-red.svg"></a>
-  <img alt="dsh" src="https://img.shields.io/badge/dsh-%5E0.3.0--rc.5-4a4a4a">
+  <img alt="dsh" src="https://img.shields.io/badge/dsh-%5E0.4.0--rc.2-4a4a4a">
 </p>
 
 Unified **Model Provider** and **Agent Provider** hub for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Built around two core capabilities: **per-account usage/quota visibility** (with multi-account switching, failover, and per-provider percentage auto-compaction), and **proxy-free native integration for official Agents that prohibit reverse proxies** — declaring `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` as a required npm dependency and mounting its row through the Provider Hub bundle patch, so official Agent CLIs run natively through ACP without reverse-proxy gateways or token extraction. Providers that accept an API key or expose a direct model endpoint are handled as **Model Providers**; **Agent Providers** cover exclusive official CLIs that have no external model API key, plus user-supplied **Custom Agent (ACP)** CLIs. Supported non-Claude official Agent Providers (12 in total): **Antigravity** (official CLI `agy`, internal provider ID `google-ai-plan`) and **Grok Build** with dedicated adapters, plus 10 declaratively adapted external official Agents — **GitHub Copilot**, **CodeBuddy / WorkBuddy Code**, **Kiro CLI**, **Devin CLI**, **Qoder CLI**, **Auggie CLI**, **Amp**, **Factory Droid**, **JetBrains Junie** and **Muse Code**. All 12 official Agent Providers share unified managed-client installation under `~/.dsh/provider-agent-clients/` (Antigravity installs Google's official `agy` CLI 1.6.4 with SHA-512 verification), and a locally installed official CLI is adopted silently by default. A **Custom Agent (ACP)** is added from the Provider Hub dialog with only the launch command required; the display name and `acp-<id>` route are derived automatically, static environment variables use a structured key/value editor, and new isolated accounts default to home-full standard-directory isolation. ChatGPT subscriptions and Agent Providers support persistent round-robin load balancing for new sessions; account removal uses two-layer protection, and model requests retain automatic failover. Claude Code and Claude/Anthropic content are permanently unsupported under the MITNC-1.0 license and the repository's built-in guards.
@@ -28,11 +28,11 @@ Unified **Model Provider** and **Agent Provider** hub for [DeepSeek Harness](htt
 
 DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`），既看不到各账号实时余量与今日消耗，也无法直接纳管那些**不开放标准 API、上游禁止反代**的官方订阅制 Agent CLI。本插件把 **模型提供商** 与 **Agent 提供商** 统一到同一管理面板与本机账本中：
 
-- **核心一 · 全账号用量与配额可视化**：在 DSH 内置会话面板（悬停展开完整卡片）与设置页中，统一查看模型提供商与 Agent 提供商的配额进度条、余额、重置倒计时与今日 Token / 请求统计；支持同提供商多账号一键切换、10 家外部 Agent 弹窗内登录前置流程与重复账号检测、新会话持久化轮询负载均衡、额度耗尽自动换号、账号使用中删除拦截，以及按提供商百分比统一配置自动压缩阈值
+- **核心一 · 全账号用量与配额可视化**：在 DSH 内置会话面板（支持 **今日 / 7 天 / 总计** 三窗口切换，悬停展开含缓存与按模型明细的完整卡片）与设置页中，统一查看模型提供商与 Agent 提供商的配额进度条、余额、重置倒计时与真实总 Token / 请求统计；支持同提供商多账号一键切换、10 家外部 Agent 弹窗内登录前置流程与重复账号检测、新会话持久化轮询负载均衡、额度耗尽自动换号、账号使用中删除拦截，以及按提供商百分比统一配置自动压缩阈值
 - **核心二 · 免反代接入官方 Agent**：将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖，由 Provider Hub 的 `plugin/cordis.patch.yml` 自动加载其插件行，直接以官方 CLI 原生 ACP 协议接入 DSH 主会话——**不搭反代网关、不提取明文令牌**。当前支持 **12 家非 Claude 官方 Agent 提供商**：
   - **独立适配（2 家）**：**Antigravity**（官方 CLI `agy`，内部 provider ID `google-ai-plan`）与 **Grok Build**，支持同会话具名切换模型、会话交接（`handoffHistoryTool: true`）、审批超时后直接恢复 Goal、多账号隔离目录与 DSH MCP 工具桥接。
   - **声明式外部官方 Agent 适配（10 家）**：**GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code**。由 `plugin/external-agents.js` 与 `plugin/external-acp-proxy.js` 按需在「设置 → 提供商 → 添加提供商」中启用，支持 CLI 发现（含适用的 `npx` 回退与自定义路径覆盖）、多账号隔离目录、真实 ACP `initialize` 握手探测、`dsh-acp-adapter` 路由投影与本地用量归账。
-  - **自定义 Agent（ACP）**：在「＋ 添加提供商 → 自定义 Agent（ACP）」中填写任意支持 stdio ACP 的 CLI 启动命令即可；显示名称与路由 ID 可自动从命令派生（同名冲突依次追加 `-2`、`-3`），`ACP 启动参数`、结构化静态环境变量、登录命令提示与说明均为可选项，创建前可执行真实 ACP `initialize` 握手测试。隔离账号默认使用 `home-full` 标准目录隔离。
+  - **自定义 Agent（ACP）**：在「＋ 添加提供商 → 自定义 Agent（ACP）」中填写任意支持 stdio ACP 的 CLI 启动命令即可；显示名称与路由 ID 可自动从命令派生（同名冲突依次追加 `-2`、`-3`），`ACP 启动参数` 与结构化静态环境变量均为可选项，创建前可执行真实 ACP `initialize` 握手测试。隔离账号默认使用 `home-full` 标准目录隔离。
   - **归属原则**：能使用 API Key 或模型直连的走模型提供商（如 OpenCode Go、ChatGPT 订阅、Qwen Token Plan）；只有不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的才走 Agent 提供商。
   - 按 MITNC-1.0 许可（MIT + NO CLAUDE）与项目边界，**永久不适配 Claude Code（`claude` / `claude-acp`）**。
 
@@ -40,18 +40,18 @@ DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`）�
 
 | 能力 | 说明 |
 |---|---|
-| 统一用量与余额展示 | 注册到 DSH 内置会话面板的「环境」下方（`conversation.session.panel.section`，`order: 50`），与「设置 → 用量与余额」共用快照；面板可见时每 15s 轮询，悬停账号行在左侧展开完整详情卡片。覆盖模型提供商（ChatGPT 订阅窗口、opencode-zen、DeepSeek、OpenRouter、xAI 等）与 Agent 提供商（如 `agy usage --json` 与 Grok 提示归账）。10 家声明式外部 Agent 展示本地 Token / 请求 / 失败统计；官方 CLI 无独立额度查询命令时，配额区域标明不可用，不编造数字 |
-| 免反代 Agent 提供商接入 | 将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖，由 Provider Hub 的 bundle patch 自动加载，不搭建反代网关、不读取官方明文令牌，通过官方 CLI 原生 ACP 协议接入 DSH 主会话。当前支持 12 家非 Claude 官方 Agent：**Antigravity（`agy`）**（`agy-acp-proxy.js`，多隔离目录账号、同会话切换 `gemini-4-neon ↔ gemini-4-carbon`、每连接精确放行 `mcp(dshteam_<nonce>/*)`）与 **Grok Build**（`grok-acp-proxy.js`，多 `GROK_HOME` 账号、同会话切换 `grok-4.7-build-fast ↔ grok-4.7`、`GROK_SUBAGENTS=0` 接入 DSH 成员树、会话交接与审批超时直连恢复 Goal）为独立适配；**GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code** 10 家经 `external-agents.js` + `external-acp-proxy.js` 声明式适配，按需在「添加提供商」中启用；同时支持添加任意支持 stdio ACP 的**自定义 Agent（ACP）**。Grok Build 同时保留一次性子代理工具后备；永久不适配 Claude Code（`claude` / `claude-acp`） |
+| 统一用量与余额展示 | 注册到 DSH 内置会话面板的「环境」下方（`conversation.session.panel.section`，`order: 50`），与「设置 → 用量与余额」共用快照；面板可见时每 15s 轮询，顶部提供 **今日 / 7 天 / 总计** 窗口切换，悬停账号行在左侧展开完整详情卡片（含真实总 Token、未缓存输入、缓存读取/写入与按模型明细，14 天趋势柱同步计入缓存 Token）。覆盖模型提供商（ChatGPT 订阅窗口、opencode-zen、DeepSeek、OpenRouter、xAI 等）与 Agent 提供商（如 `agy usage --json` 与 Grok 提示归账）。10 家声明式外部 Agent 展示本地 Token / 请求 / 失败统计；官方 CLI 无独立额度查询命令时，配额区域标明不可用，不编造数字 |
+| 免反代 Agent 提供商接入 | 将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖（适配 DSH `^0.4.0-rc.2`，内置原生审批卡片结构化详情展示与中文记住范围本地化），由 Provider Hub 的 bundle patch 自动加载，不搭建反代网关、不读取官方明文令牌，通过官方 CLI 原生 ACP 协议接入 DSH 主会话。当前支持 12 家非 Claude 官方 Agent：**Antigravity（`agy`）**（`agy-acp-proxy.js`，多隔离目录账号、同会话切换 `gemini-4-neon ↔ gemini-4-carbon`、每连接精确放行 `mcp(dshteam_<nonce>/*)`）与 **Grok Build**（`grok-acp-proxy.js`，多 `GROK_HOME` 账号、同会话切换 `grok-4.7-build-fast ↔ grok-4.7`、原生权限选择框桥接 `default` / `auto` / `bypassPermissions`、`GROK_SUBAGENTS=0` 接入 DSH 成员树、会话交接与审批超时直连恢复 Goal）为独立适配；**GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code** 10 家经 `external-agents.js` + `external-acp-proxy.js` 声明式适配，按需在「添加提供商」中启用（移除全部账号或提供商时同步清理历史孤立 ACP 投影路由）；同时支持添加任意支持 stdio ACP 的**自定义 Agent（ACP）**。Grok Build 同时保留一次性子代理工具后备；永久不适配 Claude Code（`claude` / `claude-acp`） |
 | 模型提供商接入 | 支持 pi-ai 内置目录提供商（API Key）、自定义兼容端点（`openai-completions` / `anthropic-messages` / `openai-responses`）、ChatGPT 订阅设备码 OAuth，以及一键导入已有 `llm-pi-ai` 路由；所有模型提供商行统一提供「编辑」入口，探测与编辑模型使用可勾选、搜索、批量添加与移除的 `ModelListEditor` |
 | 多账号与一键切换 | 同一模型提供商保存任意多个凭据引用（`<ROUTE>_API_KEY_0`、`_1`…），切换仅改写 `llm-pi-ai.providers.<route>.apiKeyEnv`，下一次请求即时生效，无需重启；Agent 提供商通过独立隔离目录切换活动账号。10 家声明式外部 Agent 的隔离变量为 `COPILOT_HOME`、`CODEBUDDY_CONFIG_DIR`、`KIRO_HOME`、`XDG_DATA_HOME`（仅 Devin 在 Windows 同时设置 `APPDATA`）与 `HOME` + `USERPROFILE` |
 | 多账号登录与重复检测 | 10 家外部官方 Agent 在添加或重新登录弹窗内提供登录前置流程：GitHub Copilot、Factory Droid、Muse Code 为 CLI 设备码轮询；Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp 为 CLI 浏览器登录；CodeBuddy / WorkBuddy Code 使用 ACP `authenticate`（微信中国站、Google/GitHub 国际站、iOA 与企业域名四种方式）；JetBrains Junie 显示带隔离环境的终端命令并等待凭据出现。新账号仅在官方登录成功后写入状态；对同一提供商检测到相同公开身份 `identityKey` 时返回 `duplicate: true` / `ACCOUNT_ALREADY_EXISTS` 并清理临时隔离目录。ChatGPT / 组织版 Gemini 订阅登录也按账号 ID 或规范化邮箱拒绝重复账号。 |
 | 新会话负载均衡与故障切换 | `loadBalance` 开启且至少 2 个就绪账号时，ChatGPT 订阅由 Host `selectBalancedAccount()` 在新会话按持久化轮询游标选择凭据，同一 DSH 会话在内存中保持首个账号绑定（LRU 上限 4096 个会话）；12 家 Agent 每次新建 ACP 代理进程时由 `account-balancer.js` 读取 `$DSH_HOME/provider-load-balance.json` 并选择下一个就绪账号，同一进程内保持该账号，并将用量归账指向选中的 `usageRef`。`selectBalancedAccount()` 支持 `excludeIds` 供失败重试跳过账号；模型请求在未输出内容前命中换号规则时仍由 `failoverStream()` 与 `switchAccount()` 执行自动换号。`llm-pi-ai` API Key 路由不读取 `loadBalance` 开关，仍使用当前账号并在失败后顺次重试。 |
 | 账号使用中保护 | 存在运行中的 Agent 代理进程（`$DSH_HOME/provider-active-leases/` PID 租约）或 Host 在途请求（内存计数）时，Agent 的 `remove-account`、`remove-provider` / `disable` 接口返回 HTTP 409 `ACCOUNT_IN_USE`，保留账号、提供商与隔离目录；模型提供商删除账号前调用 `/api/provider-accounts-in-use`，命中时在删除弹窗内拦截。删除当前默认账号或最后一个账号前，界面展示切换目标或停用影响并要求二次确认；失效 PID 与损坏租约在扫描时清理。 |
-| 自定义 Agent（ACP） | 在「＋ 添加提供商 → 自定义 Agent（ACP）」中接入任意 stdio ACP CLI：仅启动命令必填，显示名称留空时取命令 basename 并去除常见可执行后缀，路由 ID 由名称或命令派生且避开保留名（同名追加 `-2`、`-3`）；ACP 启动参数、静态环境变量、登录提示与说明可选。环境变量由结构化行编辑器维护（变量名、值、添加/删除与重复/非法名校验），提交前可测真实 ACP 握手；隔离账号默认采用 `home-full`（`HOME`、`USERPROFILE`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`，Windows 另设 `APPDATA`、`LOCALAPPDATA`）。 |
+| 自定义 Agent（ACP） | 在「＋ 添加提供商 → 自定义 Agent（ACP）」中接入任意 stdio ACP CLI：仅启动命令必填，显示名称留空时取命令 basename 并去除常见可执行后缀，路由 ID 由名称或命令派生且避开保留名（同名追加 `-2`、`-3`）；ACP 启动参数与静态环境变量可选。环境变量由结构化行编辑器维护（变量名、值、添加/删除与重复/非法名校验），提交前可测真实 ACP 握手；隔离账号默认采用 `home-full`（`HOME`、`USERPROFILE`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`，Windows 另设 `APPDATA`、`LOCALAPPDATA`）。 |
 | Agent 托管客户端 | **全部 12 家官方 Agent 提供商（含 Antigravity / `google-ai-plan`）**统一纳入客户端管理，可从官方渠道下载并安装到 `~/.dsh/provider-agent-clients/<providerId>/`：6 家 npm 包 + 6 家官方 HTTPS 二进制（含 Google 官方 `agy` CLI 1.6.4，Windows 单文件 `.exe`、macOS / Linux `tar.gz` 内 `./antigravity`，强制 SHA-512 校验）；支持锁定版安装、npm 升级到 `latest`、本机已安装 CLI 默认静默接管（徽标「已接管本机安装 vX.Y.Z」）、按需「改用独立托管版（vX.Y.Z）」、切回系统 / 托管、卸载与取消；Claude 永久排除 |
 | 自动换号 | 模型请求在产出内容前失败于 `QUOTA` / `AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` 时自动切换至下一个账号，单请求最多 2 跳，可按错误码配置或关闭 |
 | 按提供商百分比自动压缩 | 仅按百分比配置。全局触发比例（1–100%，默认 80%）与「提供商阈值」列表控制 DSH 原生模型提供商。Antigravity 与 Grok Build 各自有默认关闭的「覆盖外部 Agent 默认阈值」开关；关闭时不注入阈值并绕过 DSH 原生压缩，使用外部 Agent 自己的默认值。开启后优先使用独立的提供商百分比，未设置时继承全局百分比，分别投影为 `AGY_CLI_AUTO_COMPACT_OVERRIDE: "<pct>%"` 与 `GROK_AUTO_COMPACT_THRESHOLD_PERCENT: "<pct>"`；旧固定 token 字段自动迁移移除。外部覆盖开关（`agentProviderOverrideEnabled`）目前仍仅作用于 `google-ai-plan` 与 `grok-build`；新增 10 家外部 Agent 均保持各自厂商默认压缩策略，不接收 DSH 全局或提供商百分比 |
-| 用量账本与错误恢复 | 按 `<route>::<ref>` 记录请求/提示轮次、失败数与输入/输出/缓存 Token，90 天滚动落盘；12 家 Agent 提供商的 ACP 提示轮次与上报 Token 经 `$DSH_HOME/storages/provider-accounts/acp-pending/` spool 写入同一账本；配额窗口到达重置时间或额度恢复后自动清除早于探测时间的限流错误状态 |
+| 用量账本与错误恢复 | 按 `<route>::<ref>` 与按模型维度（`models`，每账号与每日桶上限 64 个模型）记录请求/提示轮次、失败数与不重叠的输入/输出/缓存 Token，90 天滚动落盘；12 家 Agent 提供商的 ACP 提示轮次、模型与上报 Token 经 `$DSH_HOME/storages/provider-accounts/acp-pending/` spool 写入同一账本；配额窗口到达重置时间或额度恢复后自动清除早于探测时间的限流错误状态 |
 | 提供商排序与目录名修正 | 设置页卡片、添加目录与用量分组按显示名称首字母（中文按拼音首字母）排列，不改动底层配置顺序；为 `opencode-go` 的 `deepseek-v4.1-flash` 修正显示名为 `DeepSeek V4.1 Flash 1214` |
 
 ## 支持的 Agent 提供商（12 家，永久排除 Claude）
@@ -85,7 +85,7 @@ DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`）�
 
 在 **设置 → 提供商 → ＋ 添加提供商 → 自定义 Agent（ACP）** 中接入任意通过 stdio 说 ACP 的 CLI：
 
-- **必填与自动派生**：只有 **启动命令** 必填（PATH 中的命令名或可执行文件绝对路径）。**显示名称** 留空时取启动命令的 basename 并去除 `.exe`、`.cmd`、`.bat`、`.com`、`.ps1`、`.sh`、`.mjs`、`.cjs`、`.js` 后缀；路由 ID 由名称或命令名转为小写 slug 自动派生（`acp-<id>`），避开 `grok*`、`google-ai-plan`、`antigravity`、`kimi`、`acp-*` 与全部内置 ID，同名冲突依次追加 `-2`、`-3`。用户仍可在高级选项显式填写 `ACP 启动参数`、静态环境变量、登录命令提示与简短说明。
+- **必填与自动派生**：只有 **启动命令** 必填（PATH 中的命令名或可执行文件绝对路径）。**显示名称** 留空时取启动命令的 basename 并去除 `.exe`、`.cmd`、`.bat`、`.com`、`.ps1`、`.sh`、`.mjs`、`.cjs`、`.js` 后缀；路由 ID 由名称或命令名转为小写 slug 自动派生（`acp-<id>`），避开 `grok*`、`google-ai-plan`、`antigravity`、`kimi`、`acp-*` 与全部内置 ID，同名冲突依次追加 `-2`、`-3`。用户仍可在高级选项显式填写 `ACP 启动参数` 与静态环境变量。
 - **结构化环境变量编辑器**：静态环境变量在添加与编辑表单中按行维护，每行包含变量名、变量值与删除按钮，另有「＋ 添加环境变量」追加一行；变量名必须匹配 `[A-Za-z_][A-Za-z0-9_]*`、不可重复，禁止覆盖 `DSH_HOME`、`PATH`、`SystemRoot`、`ComSpec` 与用量事件变量。变量值按原文字符串保存；空行被忽略。
 - **默认 `home-full` 隔离**：新建自定义 Agent 不要求选择隔离方式，统一默认 `home-full` 并支持立即添加隔离账号。隔离账号目录默认是 `$DSH_HOME/provider-agent-auth/<id>/<accountId>`，启动时注入 `HOME`、`USERPROFILE`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`，Windows 另外注入 `APPDATA` 与 `LOCALAPPDATA`；默认的 `host` 账号（「默认环境」）使用宿主环境。历史状态中显式保存的 `home` / `env` / `none` 仍可读取；`none` 不支持多账号隔离。
 - **握手测试与投影**：创建前可点击 **测试 ACP 握手**，Host 使用试运行参数执行真实 ACP `initialize`（超时 15000 ms）并返回 `agentName`、`protocolVersion` 与耗时；保存后立即投影为 `dsh-acp-adapter` 的 `acp-<id>` profile，由 `external-acp-proxy.js` 以 stdio 转发。认证仍由该 CLI 自己负责；插件不读取其令牌。**用量限制**：当前 `ACP_USAGE_PROVIDERS` 仍只列出 12 家内置 Agent，代理为自定义 ID 写出的用量事件会被 `dispatchAcpUsageEvent()` 拒绝，因此自定义 ACP Agent 的提示/Token 暂不进入本地用量账本。
@@ -189,7 +189,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 - 提供商卡片：id、是否目录提供商、当前活跃账号；每行一个账号，含凭据引用、配额条、今日用量
 - 添加提供商：列表底部的内联表单参考原生模型设置；三个页签分别为第三方提供商（从列表选择后填 API Key）、自定义模型 API（协议 + 地址 + 模型列表）与自定义 Agent（ACP）。Agent 提供商：Antigravity（`agy`）、Grok Build 与 10 家声明式外部官方 Agent（GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI 等）都在「智能体」分组管理多账号投影、状态检测与托管客户端；在「＋ 添加提供商 → 第三方提供商 → 提供商选择框的「智能体」分组」中选择后，卡片显示摘要、来源与完整性状态（托管版、已接管本机安装、本机安装、自定义路径、npx 回退或未安装；npm 锁定版、SHA-512 校验、SHA-256 校验或官方 HTTPS 下载）与隔离环境变量提示，可填自定义命令路径并点击「添加并启用」；卡片同时内嵌托管客户端面板，可安装官方客户端。启用后出现在主列表「智能体」分组（在 Grok Build、Antigravity 之后），点击「管理账号」可使用登录前置流程添加隔离账号（10 家外部 Agent 均提供相应官方登录入口并检测重复账号）、设为当前、重命名、测试连接（真实 ACP `initialize` 握手）、管理托管客户端、切换负载均衡或移除账号/提供商。
-- 自定义 Agent（ACP）：在「＋ 添加提供商」切换至「自定义 Agent（ACP）」，仅启动命令必填，名称留空时默认取命令名；ACP 参数、静态环境变量（按行编辑变量名与值）、登录提示与说明可选。可先点击「测试 ACP 握手」验证，再保存并立即投影为 `acp-<id>` 路由；已启用行带「自定义 ACP」标签，点击「管理账号」可编辑 ACP 配置、添加隔离账号、设为当前、重命名、测试连接、切换负载均衡或移除账号/提供商。隔离账号默认采用 `home-full` 标准目录隔离。
+- 自定义 Agent（ACP）：在「＋ 添加提供商」切换至「自定义 Agent（ACP）」，仅启动命令必填，名称留空时默认取命令名；ACP 参数与静态环境变量（按行编辑变量名与值）可选。可先点击「测试 ACP 握手」验证，再保存并立即投影为 `acp-<id>` 路由；已启用行带「自定义 ACP」标签，点击「管理账号」可编辑 ACP 配置、添加隔离账号、设为当前、重命名、测试连接、切换负载均衡或移除账号/提供商。隔离账号默认采用 `home-full` 标准目录隔离。
 - 自动换号开关：错误码可勾选，显示「每个请求最多切换几次」
 - Agent 托管客户端面板：全部 12 家官方 Agent 的添加卡片、账号弹窗（含「Antigravity 账号」弹窗顶部）与 Grok 设置区提供托管客户端状态与操作按钮，包括「安装客户端（v<锁定版>）」「改用独立托管版（v<锁定版>）」「更新到锁定版」「升级到最新版」「切回系统安装」「切回托管版」「卸载托管版」「重新检查」与运行中任务的「取消」；本机已安装 CLI 且尚无托管版时，状态行显示徽标「已接管本机安装 vX.Y.Z」，下方中性信息条展示本机路径与版本并提供次级按钮「改用独立托管版（vX.Y.Z）」，不显示冲突警告；状态行还显示托管版、本机安装、自定义路径、npx 回退、未安装等来源标签、锁定版本与完整性标签（npm 锁定版、SHA-512 校验、SHA-256 校验、官方 HTTPS 下载）。详见下文「Agent 托管客户端（12 家）」
 - 自动压缩阈值：全局百分比滑块与统一的“提供商阈值”列表。DSH 原生模型提供商每行一个独立百分比开关，关闭继承全局。Antigravity 与 Grok Build 各有一个默认关闭的“覆盖默认阈值”主开关；主开关关闭时显示“使用外部 Agent 自身默认阈值”，不显示内部百分比控件，不写阈值环境变量，DSH 原生压缩 wrapper 也跳过该路由。只有打开主开关后，才发送已保存的提供商单独百分比，未设置时继承全局。外部 Agent 的新设置在下一次新会话启动或恢复新进程时生效，已运行进程保留原环境；代理在启动官方 CLI 前删除关闭状态的空标记变量，避免继承 Host 的同名设置。旧 ChatGPT `272000` 等数字配置会在加载时迁移移除。压缩阈值确实作用于实际压缩，但不代表 `dsh-context` 会显示它：上游 `dsh-context@0.97.0` 与 `0.100.1` 固定按 `window × 80%` 估算触发线，不读取 DSH 引擎的实际策略。本插件不再发布私有全局钩子、不修改 `dsh-context` 的安装文件；待上游适配 DSH 后续公开的压缩策略后再消费。外部覆盖开关（`agentProviderOverrideEnabled`）只列出并作用于 Antigravity（内部 provider ID `google-ai-plan`）与 Grok Build（`grok-build`）；10 家声明式外部 Agent 没有覆盖开关，保持各自厂商默认压缩策略。具体边界见 [插件开发文档](plugin/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](plugin/README.md)。
@@ -246,7 +246,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 ## 开发与测试
 
-可重复运行的本地回归套件位于 `scratch/`。`0.4.4` 的验收回归命令（在仓库根目录运行）：
+可重复运行的本地回归套件位于 `scratch/`。`0.4.5` 的验收回归命令（在仓库根目录运行）：
 
 ```sh
 node scratch/account-leases-test.mjs
@@ -257,6 +257,12 @@ node scratch/google-agent-test.mjs
 node scratch/google-accounts-test.mjs
 node scratch/agent-accounts-test.mjs
 node scratch/grok-acp-usage-test.mjs
+node scratch/grok-acp-permission-test.mjs
+node scratch/acp-usage-test.mjs
+node scratch/index-ledger-test.mjs
+node scratch/login-cleanup-test.mjs
+node scratch/agent-clients-test.mjs
+node scratch/usage-window-dom-test.mjs
 node scratch/smoke.mjs
 node scratch/check-client-dicts.cjs
 ```

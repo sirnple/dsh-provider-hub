@@ -9,7 +9,7 @@ A DeepSeek Harness bundle that adds two pages to Settings:
   plus provider-reported quota percentages, spend meters and prepaid balance where the provider
   exposes them (OpenCode Go/Zen, DeepSeek, OpenRouter).
 
-**0.4.3 release scope.** This batch adds a Custom Agent (ACP) provider type, official-login pre-flow jobs and duplicate-account detection for the 10 external Agents, persistent round-robin load balancing for new ChatGPT sessions and new ACP proxy processes, account-in-use leases and HTTP 409 `ACCOUNT_IN_USE` removal protection, and upgrades the required `@sirnple/dsh-acp-adapter` dependency to `0.3.0-rc.5.2-sirnple.7`. The sections below are updated to the current source: the external/custom Agent implementation under “非 Claude 官方外部 Agent 与自定义 ACP Agent”, module and state locations under “Where things live”, and release verification under “Verification”.
+**0.4.5 release scope (including 0.4.4 & 0.4.3).** Targets DeepSeek Harness `^0.4.0-rc.2` with required dependency `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`. Adds: (1) multi-window usage switching (`today` / `7d` / `all`), DISJOINT token accounting (`input = uncachedInput + cacheRead + cacheWrite`, `tokens = input + output`, including 14-day sparklines), and per-model usage ledger tracking (`models` on account and day buckets, capped at `MAX_MODELS_PER_ACCOUNT = 64`, top-6 hover rows + `Other models (N)` rollup); (2) `createGrokPermissionBridge` in `plugin/grok-acp-proxy.js` exposing `permission_mode` (`default` / `auto` / `bypassPermissions`) via synthetic `session/load` `_meta.yoloMode` / `_meta.autoMode` with replay suppression; (3) `editorCtx` caching across `external-agents.js` / `google-agent.js` / `grok-agent.js` and `isExternalAgentProjectedProfile()` cleanup of orphaned ACP routes when accounts or providers are removed; (4) async non-blocking CLI version probing (`probeExecutableVersionAsync`, single-flight dedup, `MAX_SYSTEM_VERSION_CACHE = 128`), bounded `PINYIN_INITIAL_CACHE_MAX = 512`, and `LOGIN_JOB_TTL_MS = 15 * 60_000` login-job timeout & dispose cleanup; (5) npm Trusted Publishing (OIDC) via `.github/workflows/publish.yml`; and (6) the 0.4.3 Custom Agent (ACP) provider type, 10 external official Agent login flows + duplicate detection, persistent round-robin load balancing, and HTTP 409 `ACCOUNT_IN_USE` two-layer removal protection.
 
 ## 提供商
 
@@ -603,7 +603,7 @@ Agent 提供商只覆盖不提供外部模型 API Key、只能订阅并配合自
 }
 ```
 
-新建自定义提供商默认 `isolation.mode = 'home-full'`（`normalizeCustomIsolation()` 对空值回退该模式），创建时自动加入一个不使用隔离变量的 `host` 账号并设为活动账号，立即投影为 `acp-<id>`。`customSpecFromEntry()` 生成统一 Spec：`custom: true`、`catalogId: id`、`executables: [command]`、`acpArgs`、`staticEnv`、`loginFlow.strategy = 'cli-interactive'`、`loginCli = []`、`authMarkers = []`、`identityKind = 'generic'`、`isolation.mode = 'home-full'` 且 `supportsIsolatedAccounts: true`。历史 `home` / `env` / `none` 仍可读取；`update-custom-provider` 会把历史 `none` 升级为 `home-full`，并保留已有账号、`enabled`、`dismissedHost`、`loadBalance`。UI 不再提供隔离模式选择器或 Agent ID 输入框：名称与 ID 只在服务端派生，表单只发送 `name`、`command`、`acpArgs`、`staticEnv`、`loginCommandText`、`summary`。
+新建自定义提供商默认 `isolation.mode = 'home-full'`（`normalizeCustomIsolation()` 对空值回退该模式），创建时自动加入一个不使用隔离变量的 `host` 账号并设为活动账号，立即投影为 `acp-<id>`。`customSpecFromEntry()` 生成统一 Spec：`custom: true`、`catalogId: id`、`executables: [command]`、`acpArgs`、`staticEnv`、`loginFlow.strategy = 'cli-interactive'`、`loginCli = []`、`authMarkers = []`、`identityKind = 'generic'`、`isolation.mode = 'home-full'` 且 `supportsIsolatedAccounts: true`。历史 `home` / `env` / `none` 仍可读取；`update-custom-provider` 会把历史 `none` 升级为 `home-full`，并保留已有账号、`enabled`、`dismissedHost`、`loadBalance`。UI 不再提供隔离模式选择器、Agent ID 输入框、登录命令提示或简短说明输入框：名称与 ID 在服务端派生，表单只发送 `name`、`command`、`acpArgs`、`staticEnv`（服务端与存储结构继续兼容历史上已保存的 `loginCommandText` / `summary` 字段）。
 
 `accountIsolationEnv()` 对 `home-full` 的隔离账号返回 `HOME=home`、`USERPROFILE=home`、`XDG_CONFIG_HOME=<home>/.config`、`XDG_DATA_HOME=<home>/.local/share`、`XDG_CACHE_HOME=<home>/.cache`，Windows 另返回 `APPDATA=<home>/AppData/Roaming` 与 `LOCALAPPDATA=<home>/AppData/Local`。`ensureExternalAccountHome()` 同时创建这些子目录（Windows 还创建 `AppData/Roaming` 与 `AppData/Local`）。`host` / synced 账号返回 `{}`，保留宿主环境。`inspectExternalAccountAuth()` 对自定义提供商在 synced 账号或隔离目录存在时返回 `authPresent: true`，使其可参与就绪列表、多账号切换与负载均衡。
 
@@ -669,12 +669,12 @@ Agent 提供商只覆盖不提供外部模型 API Key、只能订阅并配合自
 
 ### ACP 投影与 `managedRouteKeys`
 
-`projectExternalAgentsAcp(ctx, store, env)` 在 `configEditor.entries()` 中找到 `options.id === 'dsh-acp-adapter'`（或 `include:dsh-acp-adapter`）的条目，经 `editor.edit(entry, ...)` 写回 `buildExternalAgentsUpstreamConfig()` 的结果，并把返回的 `managedRouteKeys` 保存到状态文件。`registerExternalAgents(ctx)` 注入 `configEditor` 后延迟 800 ms 调度首次投影（重试间隔 1000 ms）；没有已启用提供商且 `managedRouteKeys` 为空时不执行投影。
+`projectExternalAgentsAcp(ctx, store, env)` 在 `configEditor.entries()` 中找到 `options.id === 'dsh-acp-adapter'`（或 `include:dsh-acp-adapter`）的条目，经 `editor.edit(entry, ...)` 写回 `buildExternalAgentsUpstreamConfig()` 的结果，并把返回的 `managedRouteKeys` 保存到状态文件。`registerExternalAgents(ctx)` 在 `ctx.inject(['configEditor'])` 内缓存可用 `editorCtx` 并在 effect 释放时清空；所有 HTTP 路由变更均通过 `editorCtx ?? ctx` 触发即时投影，启动回调同步宿主账号后始终执行一次投影（若预览结果与现存配置完全一致则跳过 `editor.edit` 事务）。
 
 `buildExternalAgentsUpstreamConfig(current, store, env, platform)` 的规则：
 
 1. 以 `{ ...(current.agents ?? {}) }` 为起点，保留现有全部 profile。
-2. 只删除 `store.managedRouteKeys` 中记录的键；跳过 `grok`、`grok-*` 与 `google-ai-plan`，因此 Grok Build、Antigravity 与用户手动配置的 ACP profile 不被该模块删除或改写。
+2. 删除 `store.managedRouteKeys` 中记录的键，同时遍历其余条目并用 `isExternalAgentProjectedProfile(profile)` 清理历史孤立的外部/自定义 ACP 投影（仅匹配 `args[0]` 指向 `external-acp-proxy.js` 且带非空 `USAGE_ENV.provider` 的 profile）；始终跳过 `grok`、`grok-*` 与 `google-ai-plan`，因此 Grok Build、Antigravity 与用户手动配置的 ACP profile 不被该模块删除或改写。
 3. 对 `listAllExternalAgentSpecs(store)`（内置 10 家后接已存自定义条目，按插入顺序）中 `enabled === true` 且至少有一个账号的提供商，**只投影当前活动账号**为一个键 `spec.id`；一个提供商只有一个 `acp-<providerId>` 路由（例如 `acp-github-copilot`、`acp-codebuddy`、`acp-my-agent`），不存在非活动账号路由。投影前会删除历史版本留下的 `routeKeyForExternalAccount()` 非活动键。`snapshotExternalAgents()` 的 `accounts[].route` 只有当前账号返回该路由，其余为空。
 4. 返回的 `managedRouteKeys` 是本轮启用的外部/自定义提供商 ID 列表（去重）；禁用或移除提供商后，下一轮投影删除旧键。总入口为 `dsh-acp-adapter` 的 `agents` 映射（适配器加 `acp-` 前缀）；这些路由不写入 `llm-pi-ai`，不出现在「模型」分组。
 
@@ -962,7 +962,7 @@ allowed to throw into the model pipeline.
 
 ## Verification
 
-以下命令均在仓库根目录 `C:\Users\Administrator\repos\dsh-provider-hub` 运行。`0.4.3` 的十套验收回归命令是：
+以下命令均在仓库根目录 `C:\Users\Administrator\repos\dsh-provider-hub` 运行。`0.4.5` 的十六套验收回归命令是：
 
 ```sh
 node scratch/account-leases-test.mjs
@@ -973,6 +973,12 @@ node scratch/google-agent-test.mjs
 node scratch/google-accounts-test.mjs
 node scratch/agent-accounts-test.mjs
 node scratch/grok-acp-usage-test.mjs
+node scratch/grok-acp-permission-test.mjs
+node scratch/acp-usage-test.mjs
+node scratch/index-ledger-test.mjs
+node scratch/login-cleanup-test.mjs
+node scratch/agent-clients-test.mjs
+node scratch/usage-window-dom-test.mjs
 node scratch/smoke.mjs
 node scratch/check-client-dicts.cjs
 ```
@@ -1018,7 +1024,7 @@ node scratch/check-client-css.cjs
 
 - `agent-clients-test.mjs` 使用临时目录与合成下载/安装器，覆盖 12 家托管客户端的 catalog 与平台解析、6 家 npm 与 6 家官方 HTTPS 二进制、SHA-512/SHA-256/`https-only`、归档路径穿越防护、原子槽位、静默接管与裸 `install` 的 409、`takeover`、`use-system`/`use-managed` 切换、升级回滚、Windows EBUSY `pendingCleanupSlots`、任务单飞锁与取消、`resolveAgy()` 热切换及 `/api/provider-agent-clients`。
 - `handoff-permissions-test.mjs` 覆盖 `handoff-permissions.js` 的权限预设与自定义 sandbox/approval 组合在会话交接和空白会话切换时的继承；`external-compaction-test.mjs` 覆盖 Antigravity/Grok 外部压缩阈值投影与关闭状态变量清理。
-- 发布前另执行包清单检查：`npm pack ./plugin --dry-run --json --registry=https://registry.npmjs.org/`，确认输出的 `version` 为 `0.4.3`、`files` 包含 `README.md`、`locale/zh.json`、`locale/en.json`、全部运行时 JS/JSON 与指南媒体，并确认 `plugin/package.json` 的唯一 `dependencies` 为 `@sirnple/dsh-acp-adapter` 且精确版本为 `0.3.0-rc.5.2-sirnple.7`。本地发布文档不进入 npm tarball。
+- 发布前另执行包清单检查：`npm pack ./plugin --dry-run --json --registry=https://registry.npmjs.org/`，确认输出的 `version` 为 `0.4.5`、`files` 包含 `README.md`、`locale/zh.json`、`locale/en.json`、全部运行时 JS/JSON 与指南媒体，并确认 `plugin/package.json` 的 `engines.dsh` 为 `^0.4.0-rc.2`、唯一 `dependencies` 为 `@sirnple/dsh-acp-adapter` 且精确版本为 `0.4.0-rc.2.1-sirnple.1`。本地发布文档不进入 npm tarball。推送 `v0.4.5` 标签后由 `.github/workflows/publish.yml` 经 npm Trusted Publishing（OIDC + Sigstore provenance）完成发布。
 
 已知限制：自定义 ACP Agent 的提示/Token 事件目前不会被 `dispatchAcpUsageEvent()` 接受（`ACP_USAGE_PROVIDERS` 固定包含 12 家内置 Agent）；相关测试覆盖代理写出事件、状态存储与启动轮询，但不会证明自定义提供商进入用量账本。
 
