@@ -1,0 +1,115 @@
+# Publish @sirnple/dsh-provider-hub via npm Trusted Publishing (OIDC). No NPM_TOKEN needed.
+name: Publish Provider Hub to npm (OIDC)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git tag or branch to publish (e.g. v0.4.4)'
+        required: false
+        default: 'v0.4.4'
+        type: string
+      dist_tag:
+        description: 'npm dist-tag (auto: prerelease -> next, stable -> latest)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - latest
+          - next
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-provider-hub
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    name: Verify and pack plugin tarball
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      dist-tag: ${{ steps.resolve.outputs.dist-tag }}
+      tarball: ${{ steps.resolve.outputs.tarball }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref != '' && inputs.ref || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Resolve package metadata and dist-tag
+        id: resolve
+        env:
+          INPUT_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref_name }}
+          INPUT_DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'auto' }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("plugin/package.json", "utf8"));
+            if (pkg.name !== "@sirnple/dsh-provider-hub") throw new Error(`Unexpected package name: ${pkg.name}`);
+            const version = String(pkg.version ?? "");
+            if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`Invalid SemVer: ${version}`);
+            const ref = String(process.env.INPUT_REF || "").replace(/^refs\/tags\//, "");
+            if (ref.startsWith("v") && ref !== `v${version}`) {
+              throw new Error(`Tag ${ref} does not match plugin/package.json version v${version}`);
+            }
+            const override = process.env.INPUT_DIST_TAG || "auto";
+            const distTag = override !== "auto" ? override : version.includes("-") ? "next" : "latest";
+            const tarball = `${pkg.name.replace(/^@/, "").replaceAll("/", "-")}-${version}.tgz`;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ndist-tag=${distTag}\ntarball=${tarball}\n`);
+            console.log(`[publish] ${pkg.name}@${version} -> dist-tag=${distTag}, tarball=${tarball}`);
+          '
+      - name: Syntax and zero-dependency regression checks
+        run: |
+          for f in plugin/*.js; do node --check "$f"; done
+          node scratch/check-client-dicts.cjs
+          node scratch/acp-usage-test.mjs
+      - name: Pack plugin tarball
+        run: |
+          mkdir -p dist/npm
+          npm pack ./plugin --pack-destination dist/npm
+          test -f "dist/npm/${{ steps.resolve.outputs.tarball }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-provider-hub-tarball
+          path: dist/npm/${{ steps.resolve.outputs.tarball }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish tarball to npm with OIDC
+    needs: pack
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-provider-hub-tarball
+          path: dist/npm
+      - name: Ensure npm >= 11.5.1 for Trusted Publishing OIDC
+        run: |
+          node -e '
+            const v = require("node:child_process").execSync("npm -v", { encoding: "utf8" }).trim();
+            const [M, m, p] = v.split(".").map(Number);
+            console.log(`[publish] npm=${v}`);
+            if (M < 11 || (M === 11 && (m < 5 || (m === 5 && p < 1)))) process.exit(1);
+          ' || npm install -g npm@latest
+      - name: Publish with OIDC
+        run: npm publish "dist/npm/${{ needs.pack.outputs.tarball }}" --access public --tag "${{ needs.pack.outputs.dist-tag }}"
