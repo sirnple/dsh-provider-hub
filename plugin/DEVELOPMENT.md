@@ -9,7 +9,7 @@ A DeepSeek Harness bundle that adds two pages to Settings:
   plus provider-reported quota percentages, spend meters and prepaid balance where the provider
   exposes them (OpenCode Go/Zen, DeepSeek, OpenRouter).
 
-**0.4.5 release scope (including 0.4.4 & 0.4.3).** Targets DeepSeek Harness `^0.4.0-rc.2` with required dependency `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`. Adds: (1) multi-window usage switching (`today` / `7d` / `all`), DISJOINT token accounting (`input = uncachedInput + cacheRead + cacheWrite`, `tokens = input + output`, including 14-day sparklines), and per-model usage ledger tracking (`models` on account and day buckets, capped at `MAX_MODELS_PER_ACCOUNT = 64`, top-6 hover rows + `Other models (N)` rollup); (2) `createGrokPermissionBridge` in `plugin/grok-acp-proxy.js` exposing `permission_mode` (`default` / `auto` / `bypassPermissions`) via synthetic `session/load` `_meta.yoloMode` / `_meta.autoMode` with replay suppression; (3) `editorCtx` caching across `external-agents.js` / `google-agent.js` / `grok-agent.js` and `isExternalAgentProjectedProfile()` cleanup of orphaned ACP routes when accounts or providers are removed; (4) async non-blocking CLI version probing (`probeExecutableVersionAsync`, single-flight dedup, `MAX_SYSTEM_VERSION_CACHE = 128`), bounded `PINYIN_INITIAL_CACHE_MAX = 512`, and `LOGIN_JOB_TTL_MS = 15 * 60_000` login-job timeout & dispose cleanup; (5) npm Trusted Publishing (OIDC) via `.github/workflows/publish.yml`; and (6) the 0.4.3 Custom Agent (ACP) provider type, 10 external official Agent login flows + duplicate detection, persistent round-robin load balancing, and HTTP 409 `ACCOUNT_IN_USE` two-layer removal protection.
+**0.4.6 release scope (including 0.4.4).** Targets DeepSeek Harness `^0.4.0-rc.2` with required dependency `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`. Adds: (1) multi-window usage switching (`today` / `7d` / `all`), DISJOINT token accounting (`input = uncachedInput + cacheRead + cacheWrite`, `tokens = input + output`, including 14-day sparklines), and per-model usage ledger tracking (`models` on account and day buckets, capped at `MAX_MODELS_PER_ACCOUNT = 64`, top-6 hover rows + `Other models (N)` rollup); (2) `createGrokPermissionBridge` in `plugin/grok-acp-proxy.js` exposing `permission_mode` (`default` / `auto` / `bypassPermissions`) via synthetic `session/load` `_meta.yoloMode` / `_meta.autoMode` with replay suppression; (3) `editorCtx` caching across `external-agents.js` / `google-agent.js` / `grok-agent.js` and `isExternalAgentProjectedProfile()` cleanup of orphaned ACP routes when accounts or providers are removed; (4) async non-blocking CLI version probing (`probeExecutableVersionAsync`, single-flight dedup, `MAX_SYSTEM_VERSION_CACHE = 128`), bounded `PINYIN_INITIAL_CACHE_MAX = 512`, and `LOGIN_JOB_TTL_MS = 15 * 60_000` login-job timeout & dispose cleanup; (5) npm Trusted Publishing (OIDC) via `.github/workflows/publish.yml`; and (6) the 0.4.3 Custom Agent (ACP) provider type, 10 external official Agent login flows + duplicate detection, persistent round-robin load balancing, and HTTP 409 `ACCOUNT_IN_USE` two-layer removal protection.
 
 ## 提供商
 
@@ -962,7 +962,7 @@ allowed to throw into the model pipeline.
 
 ## Verification
 
-以下命令均在仓库根目录 `C:\Users\Administrator\repos\dsh-provider-hub` 运行。`0.4.5` 的十六套验收回归命令是：
+以下命令均在仓库根目录 `C:\Users\Administrator\repos\dsh-provider-hub` 运行。`0.4.6` 的十六套验收回归命令是：
 
 ```sh
 node scratch/account-leases-test.mjs
@@ -1024,7 +1024,7 @@ node scratch/check-client-css.cjs
 
 - `agent-clients-test.mjs` 使用临时目录与合成下载/安装器，覆盖 12 家托管客户端的 catalog 与平台解析、6 家 npm 与 6 家官方 HTTPS 二进制、SHA-512/SHA-256/`https-only`、归档路径穿越防护、原子槽位、静默接管与裸 `install` 的 409、`takeover`、`use-system`/`use-managed` 切换、升级回滚、Windows EBUSY `pendingCleanupSlots`、任务单飞锁与取消、`resolveAgy()` 热切换及 `/api/provider-agent-clients`。
 - `handoff-permissions-test.mjs` 覆盖 `handoff-permissions.js` 的权限预设与自定义 sandbox/approval 组合在会话交接和空白会话切换时的继承；`external-compaction-test.mjs` 覆盖 Antigravity/Grok 外部压缩阈值投影与关闭状态变量清理。
-- 发布前另执行包清单检查：`npm pack ./plugin --dry-run --json --registry=https://registry.npmjs.org/`，确认输出的 `version` 为 `0.4.5`、`files` 包含 `README.md`、`locale/zh.json`、`locale/en.json`、全部运行时 JS/JSON 与指南媒体，并确认 `plugin/package.json` 的 `engines.dsh` 为 `^0.4.0-rc.2`、唯一 `dependencies` 为 `@sirnple/dsh-acp-adapter` 且精确版本为 `0.4.0-rc.2.1-sirnple.1`。本地发布文档不进入 npm tarball。推送 `v0.4.5` 标签后由 `.github/workflows/publish.yml` 经 npm Trusted Publishing（OIDC + Sigstore provenance）完成发布。
+- 发布前另执行包清单检查：`npm pack ./plugin --dry-run --json --registry=https://registry.npmjs.org/`，确认输出的 `version` 为 `0.4.6`、`files` 包含 `README.md`、`locale/zh.json`、`locale/en.json`、全部运行时 JS/JSON 与指南媒体，并确认 `plugin/package.json` 的 `engines.dsh` 为 `^0.4.0-rc.2`、唯一 `dependencies` 为 `@sirnple/dsh-acp-adapter` 且精确版本为 `0.4.0-rc.2.1-sirnple.1`。本地发布文档不进入 npm tarball。推送 `v0.4.6` 标签后由 `.github/workflows/publish.yml` 经 npm Trusted Publishing（OIDC + Sigstore provenance）完成发布。
 
 已知限制：自定义 ACP Agent 的提示/Token 事件目前不会被 `dispatchAcpUsageEvent()` 接受（`ACP_USAGE_PROVIDERS` 固定包含 12 家内置 Agent）；相关测试覆盖代理写出事件、状态存储与启动轮询，但不会证明自定义提供商进入用量账本。
 

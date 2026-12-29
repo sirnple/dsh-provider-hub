@@ -94,7 +94,7 @@ DSH 的一条 `llm-pi-ai` 模型路由通常只认一个凭据引用，换 Key �
 7. **测试连接** 执行 ACP `initialize` 握手；**移除账号** 或 **移除提供商** 在账号/提供商正被运行时进程使用时返回 HTTP 409 `ACCOUNT_IN_USE`，当前默认账号或最后一个账号还需二次确认；移除提供商会删除状态条目、插件自建隔离目录与对应 ACP 路由。
 8. 按 MITNC-1.0 的防护规则，自定义 Agent 的 ID、名称、启动命令或参数中包含 `claude` 或 `anthropic`（大小写不敏感）时，保存、更新与握手测试都会被拒绝；`grok`、`grok-*`、`google-ai-plan`、`antigravity`、`kimi`、`acp-*` 与全部内置 ID 为保留 ID。静态环境变量不得覆盖 `DSH_HOME`、`PATH`、`SystemRoot`、`ComSpec` 或用量事件变量。
 
-> 用量限制：`external-acp-proxy.js` 会为自定义 Agent 写出带其 ID 的事件，但当前 `ACP_USAGE_PROVIDERS` 只包含 12 家内置 Agent，`dispatchAcpUsageEvent()` 会拒绝自定义 ID。因此在 0.4.5 中，自定义 ACP Agent 的提示与 Token 暂不记入「用量与余额」；代理转发、账号、负载均衡与握手测试不受影响。
+> 用量限制：`external-acp-proxy.js` 会为自定义 Agent 写出带其 ID 的事件，但当前 `ACP_USAGE_PROVIDERS` 只包含 12 家内置 Agent，`dispatchAcpUsageEvent()` 会拒绝自定义 ID。因此在 0.4.6 中，自定义 ACP Agent 的提示与 Token 暂不记入「用量与余额」；代理转发、账号、负载均衡与握手测试不受影响。
 
 ## 使用前先了解这些边界
 

@@ -246,7 +246,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 ## 开发与测试
 
-可重复运行的本地回归套件位于 `scratch/`。`0.4.5` 的验收回归命令（在仓库根目录运行）：
+可重复运行的本地回归套件位于 `scratch/`。`0.4.6` 的验收回归命令（在仓库根目录运行）：
 
 ```sh
 node scratch/account-leases-test.mjs

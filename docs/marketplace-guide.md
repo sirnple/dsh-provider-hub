@@ -31,19 +31,20 @@
     - `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`（`next` dist-tag）：发布时间 `2026-12-29T18:11:29.001Z`，`gitHead`: `1c14c552d25bbeae1be9ba69a109b7bc1227398a`，`dist.integrity`: `sha512-oWpYftDSaBlv7LWysv9u0KjtxYJhlru1SmjvyVNrNmGWSIFefQs6GmBVYxWx6p+0akqf0AfG1b6TlJJou3EgfA==`（由 `sirnple/dsh-acp-adapter` `.github/workflows/publish-fork.yml` OIDC 发布）。
     - `@sirnple/dsh-provider-hub@0.4.4`（`latest` dist-tag）：发布时间 `2026-12-29T18:09:30.732Z`，`gitHead`: `602645dbac000cab6c496dca69e0d7e6be9eb54b`，`dist.integrity`: `sha512-80aupOTMr8bm8c6o+BcyIWturmF7WlXOo4D9NKkblnmROv499kPODA8UQNUEH+8srT6uxFwmwL1Xwkohpdiq8g==`（由 `sirnple/dsh-provider-hub` `.github/workflows/publish.yml` OIDC 发布）。
 
-## 0.4.5 文档同步发布批次
+## 0.4.6 文档同步发布批次
 
-由于 npm 上已发布的 `0.4.4` 不可变，本批次以补丁版本 **`0.4.5`** 同步包内文档与双语市场元数据，确保 npm 详情页与 `dsh-plugin-catalog` 读取到与实际代码一致的说明：
+`v0.4.5` 标签（`e41b11c`）的 OIDC 工作流因 `scratch/check-client-dicts.cjs` 硬编码 Windows 路径在 Linux runner 失败，未发布到 npm；按标签不可移动规则，保留 `v0.4.5` 并以 **`0.4.6`** 修复该检查脚本为跨平台相对路径，同时同步包内文档与双语市场元数据，确保 npm 详情页与 `dsh-plugin-catalog` 读取到与实际代码一致的说明：
 
-| 文件 | 0.4.5 修改 | 何时对外可见 |
+| 文件 | 0.4.6 修改 | 何时对外可见 |
 |---|---|---|
-| `plugin/package.json` | `version` `0.4.4` → `0.4.5`；保持 `engines.dsh: "^0.4.0-rc.2"` 与 `@sirnple/dsh-acp-adapter: "0.4.0-rc.2.1-sirnple.1"` | 推 `v0.4.5` 经 OIDC 发布后成为 npm 元数据 |
-| `plugin/locale/zh.json`、`plugin/locale/en.json` | `meta.description` 更新依赖为 `0.4.0-rc.2.1-sirnple.1` 与 DSH `^0.4.0-rc.2`，补齐今日 / 7 天 / 总计多窗口用量、缓存与按模型明细、Grok 权限模式选择及结构化原生审批卡片 | `0.4.5` 发布到 npm 并经目录重建后生效 |
-| `plugin/README.md` | 更新多窗口用量、缓存与按模型明细、Grok 权限模式桥接、移除自定义 ACP 已删表单项说明、补充适配器 `0.4.0-rc.2.1-sirnple.1` 结构化审批卡片说明 | `0.4.5` 发布到 npm 并经目录重建后成为市场详情页 |
+| `plugin/package.json` | `version` → `0.4.6`；保持 `engines.dsh: "^0.4.0-rc.2"` 与 `@sirnple/dsh-acp-adapter: "0.4.0-rc.2.1-sirnple.1"` | 推 `v0.4.6` 经 OIDC 发布后成为 npm 元数据 |
+| `scratch/check-client-dicts.cjs` | 改用 `path.resolve(__dirname, '../plugin/client.js')` 消除 Linux CI 路径报错 | 推送 `main` 与 `v0.4.6` 后立即生效 |
+| `plugin/locale/zh.json`、`plugin/locale/en.json` | `meta.description` 更新依赖为 `0.4.0-rc.2.1-sirnple.1` 与 DSH `^0.4.0-rc.2`，补齐今日 / 7 天 / 总计多窗口用量、缓存与按模型明细、Grok 权限模式选择及结构化原生审批卡片 | `0.4.6` 发布到 npm 并经目录重建后生效 |
+| `plugin/README.md` | 更新多窗口用量、缓存与按模型明细、Grok 权限模式桥接、移除自定义 ACP 已删表单项说明、补充适配器 `0.4.0-rc.2.1-sirnple.1` 结构化审批卡片说明 | `0.4.6` 发布到 npm 并经目录重建后成为市场详情页 |
 | `README.md` | 顶部 DSH 徽章改为 `^0.4.0-rc.2`；同步多窗口用量、按模型明细、Grok 权限选择、孤立路由清理、自定义 ACP 表单与 16 套验收命令 | 推送 `main` 后在 GitHub 仓库立即可见 |
-| `plugin/DEVELOPMENT.md` | 补充 `0.4.5`（含 `0.4.4`）发布范围、`editorCtx` 与 `isExternalAgentProjectedProfile()`、`createGrokPermissionBridge`、异步探测与缓存/登录 TTL 上限、16 套回归命令与 OIDC 发布说明 | 仓库维护文档，不进入 npm |
-| `docs/marketplace-guide.md` | 记录已核对的 `0.4.4` / `0.4.0-rc.2.1-sirnple.1` OIDC 发布结果、`0.4.5` 文档同步批次、`awesome-dsh-plugin` PR #28072 状态与 OIDC 发布流程 | 仓库维护文档，不进入 npm |
-| `.release/release-notes-v0.4.4.md`、`.release/release-notes-v0.4.5.md` | 本地 GitHub Release 中英文说明草稿（不入库、不进入 npm） | 创建 GitHub Release 时使用 |
+| `plugin/DEVELOPMENT.md` | 补充 `0.4.6`（含 `0.4.4`）发布范围、`editorCtx` 与 `isExternalAgentProjectedProfile()`、`createGrokPermissionBridge`、异步探测与缓存/登录 TTL 上限、16 套回归命令与 OIDC 发布说明 | 仓库维护文档，不进入 npm |
+| `docs/marketplace-guide.md` | 记录已核对的 `0.4.4` / `0.4.0-rc.2.1-sirnple.1` OIDC 发布结果、`0.4.6` 文档同步批次、`awesome-dsh-plugin` PR #28072 状态与 OIDC 发布流程 | 仓库维护文档，不进入 npm |
+| `.release/release-notes-v0.4.4.md`、`.release/release-notes-v0.4.6.md` | 本地 GitHub Release 中英文说明草稿（不入库、不进入 npm） | 创建 GitHub Release 时使用 |
 
 ## 发现页卡片摘要核对结论（2026-12-30）
 
@@ -87,9 +88,9 @@
 
 ## 发布前核对表
 
-- [x] `plugin/package.json` 版本为 `0.4.5`，`engines.dsh` 为 `^0.4.0-rc.2`，唯一依赖为 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`（已在 npm `next` 验证可解析）。
-- [x] `plugin/locale/zh.json`、`plugin/locale/en.json`、`plugin/README.md`、`README.md`、`plugin/DEVELOPMENT.md` 与 `docs/marketplace-guide.md` 同步完成，移除已删除的自定义 ACP 表单项并补齐 `0.4.4`/`0.4.5` 能力。
+- [x] `plugin/package.json` 版本为 `0.4.6`，`engines.dsh` 为 `^0.4.0-rc.2`，唯一依赖为 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`（已在 npm `next` 验证可解析）。
+- [x] `plugin/locale/zh.json`、`plugin/locale/en.json`、`plugin/README.md`、`README.md`、`plugin/DEVELOPMENT.md` 与 `docs/marketplace-guide.md` 同步完成，移除已删除的自定义 ACP 表单项并补齐 `0.4.4`/`0.4.6` 能力。
 - [x] `awesome-dsh-plugin` 卡片更新 PR [#28072](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/28072) 已提交（仅改 YAML `description.en` / `description.zh`，当前状态 `OPEN`）。
-- [ ] `npm pack ./plugin --dry-run --json` 验证 `0.4.5` 文件清单无误且回归套件全部通过。
-- [ ] 推送 `main` 与 annotated tag `v0.4.5`，确认 `.github/workflows/publish.yml` OIDC 发布成功且 `npm view` 返回 `latest: 0.4.5`。
-- [ ] 创建 `v0.4.4` 与 `v0.4.5`（附 `dsh-provider-hub.tgz`）GitHub Release，以及 `sirnple/dsh-acp-adapter` 的 `v0.4.0-rc.2.1-sirnple.1` GitHub Release。
+- [ ] `npm pack ./plugin --dry-run --json` 验证 `0.4.6` 文件清单无误且回归套件全部通过。
+- [ ] 推送 `main` 与 annotated tag `v0.4.6`，确认 `.github/workflows/publish.yml` OIDC 发布成功且 `npm view` 返回 `latest: 0.4.6`。
+- [ ] 创建 `v0.4.4` 与 `v0.4.6`（附 `dsh-provider-hub.tgz`）GitHub Release，以及 `sirnple/dsh-acp-adapter` 的 `v0.4.0-rc.2.1-sirnple.1` GitHub Release。

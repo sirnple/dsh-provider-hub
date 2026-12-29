@@ -1,5 +1,6 @@
 const fs = require('node:fs')
-const source = fs.readFileSync('C:/Users/Administrator/repos/dsh-provider-hub/plugin/client.js', 'utf8')
+const path = require('node:path')
+const source = fs.readFileSync(path.resolve(__dirname, '../plugin/client.js'), 'utf8')
 
 function dictKeys(name) {
   const start = source.indexOf(`const ${name} = {`)
