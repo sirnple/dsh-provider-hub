@@ -17,6 +17,7 @@ import { openSystemBrowser } from './browser-open.js'
 
 export const GOOGLE_AGENT_PROVIDER = 'google-ai-plan'
 export const GOOGLE_SYSTEM_USAGE_REF = 'GOOGLE_AI_PLAN_SYSTEM'
+export const LOGIN_JOB_TTL_MS = 15 * 60_000
 const AGY_ACP_PROXY = fileURLToPath(new URL('./agy-acp-proxy.js', import.meta.url))
 // Our ACP adapter fork uses this to add `mcp(dsh/*)` to Antigravity's own
 // permissions.allow before launch. Antigravity keeps DSH tools on that server.
@@ -27,6 +28,12 @@ function removeDirIfEmpty(dir) {
   try {
     if (readdirSync(dir).length === 0) rmdirSync(dir)
   } catch {}
+}
+function clearLoginTimeout(job) {
+  if (job && job.timeoutTimer !== undefined) {
+    clearTimeout(job.timeoutTimer)
+    job.timeoutTimer = undefined
+  }
 }
 const STATE = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'provider-google-accounts.json')
 const duplicateMessage = (display) => `账号「${display}」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。`
@@ -393,19 +400,21 @@ export class GoogleAiPlanProvider {
     const store = load(); const account = store.accounts.find(a => a.id === store.active) ?? store.accounts[0]
     const ledgerRef = account ? (account.usageRef || googleUsageRef(account.id)) : activeGoogleUsageRef()
     if (account?.id) incrementInFlight(GOOGLE_AGENT_PROVIDER, account.id)
-    usageAttempt(GOOGLE_AGENT_PROVIDER, ledgerRef)
+    usageAttempt(GOOGLE_AGENT_PROVIDER, ledgerRef, settings.model || undefined)
     const args = ['--print', prompt, '--output-format', 'json', '--dangerously-skip-permissions', ...(settings.model ? ['--model', settings.model] : [])]
     let child; let cancelled = false; let timedOut = false
     let timer
     const result = new Promise((resolve) => {
       let reported = false
-      const finish = (outcome, usage) => {
+      const finish = (outcome, usage, model = settings.model || undefined) => {
         if (reported) return
         reported = true
         if (account?.id) decrementInFlight(GOOGLE_AGENT_PROVIDER, account.id)
         const failed = outcome.stopReason === 'error'
+        const resolvedModel = model || settings.model || undefined
         usageOutcome(GOOGLE_AGENT_PROVIDER, ledgerRef, {
           usage: normalizedTokenUsage(usage),
+          ...(resolvedModel ? { model: resolvedModel } : {}),
           failure: failed && !cancelled ? { code: timedOut ? 'TIMEOUT' : /429|RESOURCE_EXHAUSTED|quota/i.test(outcome.diagnostic ?? '') ? 'QUOTA' : 'PROVIDER_ERROR', message: String(outcome.diagnostic ?? '').slice(0, 200) } : null,
           completed: outcome.stopReason === 'completed',
         })
@@ -422,7 +431,7 @@ export class GoogleAiPlanProvider {
         let parsed; try { parsed = JSON.parse(out.trim()) } catch {}
         const text = typeof parsed?.response === 'string' ? parsed.response.trim() : out.trim()
         const ok = code === 0 && parsed?.status === 'SUCCESS'
-        finish({ output: text ? [{ type: 'text', text }] : [], stopReason: timedOut ? 'error' : cancelled ? 'aborted' : ok ? 'completed' : 'error', ...(ok ? {} : { diagnostic: (timedOut ? `agy 超过 timeoutMs=${settings.timeoutMs || 120000} 未结束，已终止` : parsed?.error || err || `agy exit ${code}`).slice(0, 2000) }) }, parsed?.usage)
+        finish({ output: text ? [{ type: 'text', text }] : [], stopReason: timedOut ? 'error' : cancelled ? 'aborted' : ok ? 'completed' : 'error', ...(ok ? {} : { diagnostic: (timedOut ? `agy 超过 timeoutMs=${settings.timeoutMs || 120000} 未结束，已终止` : parsed?.error || err || `agy exit ${code}`).slice(0, 2000) }) }, parsed?.usage, parsed?.model || settings.model || undefined)
       })
     })
     return { id: `google-${randomUUID()}`, result, dispose: async () => { cancelled = true; try { child?.kill() } catch {} } }
@@ -436,9 +445,25 @@ export function registerGoogleAgent(ctx, settings = {}) {
   const provider = new GoogleAiPlanProvider(settings); let registered = false
   try { if (settings.enabled !== false && typeof ctx.subagents?.registerProvider === 'function') { ctx.subagents.registerProvider(provider); registered = true } } catch (error) { ctx.logger?.warn?.(`provider-agents: Antigravity 注册失败 ${error?.message ?? error}`) }
   if (typeof ctx.inject !== 'function') return
+  let editorCtx
+  ctx.inject(['configEditor'], (child) => {
+    if (child && (typeof child.get === 'function' || child.configEditor !== undefined)) editorCtx = child
+    child.effect?.(() => () => { if (editorCtx === child) editorCtx = undefined })
+  })
   ctx.inject(['connection'], (child) => {
     if (typeof child.connection?.fetch?.register !== 'function') return
     const reply = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
+    child.effect(() => () => {
+      for (const job of loginJobs.values()) {
+        clearLoginTimeout(job)
+        if (job.code === null) { try { job.child?.kill() } catch {} }
+        if (job.dir && !job.committed) {
+          try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
+        }
+      }
+      loginJobs.clear()
+      removeDirIfEmpty(ROOT())
+    }, 'provider-agents: Antigravity login cleanup')
     child.effect(() => child.connection.fetch.register({ path: '/api/provider-google-accounts', methods: ['GET', 'POST'], requestBody: 'buffered', fetch: async (request) => {
       const command = resolveAgy(settings.command)
       try {
@@ -446,6 +471,7 @@ export function registerGoogleAgent(ctx, settings = {}) {
         const input = await request.json(); const store = load()
         if (input.action === 'login-start') {
           for (const prev of loginJobs.values()) {
+            clearLoginTimeout(prev)
             try { prev.child?.kill() } catch {}
             if (prev.dir && !prev.committed) {
               try { rmSync(prev.dir, { recursive: true, force: true }) } catch {}
@@ -464,24 +490,37 @@ export function registerGoogleAgent(ctx, settings = {}) {
           const child = spawn(command, loginArgs, { env: isolatedEnv({ dir }), windowsHide: true, stdio: [interactiveBrowser ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
           const job = { id, dir, child, output: '', mode: browserMode ? 'browser' : 'manual', alias: String(input.alias || '').trim(), url: '', browserOpened: interactiveBrowser, code: null, committed: false, finalizing: null }
           loginJobs.set(id, job)
+          job.timeoutTimer = setTimeout(() => {
+            job.timeoutTimer = undefined
+            if (loginJobs.get(id) !== job) return
+            loginJobs.delete(id)
+            try { job.child?.kill() } catch {}
+            if (job.dir && !job.committed) {
+              try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
+              removeDirIfEmpty(ROOT())
+            }
+          }, LOGIN_JOB_TTL_MS)
+          job.timeoutTimer.unref?.()
           child.stdin?.on('error', () => {})
           const collect = b => {
-            job.output = (job.output + String(b)).replace(/\x1b\[[0-9;]*m/g, '')
+            const raw = (job.output + String(b)).replace(/\x1b\[[0-9;]*m/g, '')
             if (!job.url) {
-              const found = /https:\/\/accounts\.google\.com[^\s"'<>]+/.exec(job.output)?.[0]
+              const found = /https:\/\/accounts\.google\.com[^\s"'<>]+/.exec(raw)?.[0]
               if (found) {
                 job.url = found
                 if (job.mode === 'browser') job.browserOpened = interactiveBrowser
               }
             }
+            job.output = raw.slice(-8000)
           }
           child.stdout.on('data', collect); child.stderr.on('data', collect)
-          child.on('error', e => { job.output = `${job.output}\n${e.message}`; job.code = -1 })
+          child.on('error', e => { job.output = `${job.output}\n${e.message}`.slice(-8000); job.code = -1 })
           job.exit = new Promise(resolve => child.on('close', code => { job.code = code ?? -1; resolve(job.code) }))
           if (browserMode) {
             for (let n = 0; n < 8 && job.code === null && !job.url; n += 1) await new Promise(r => setTimeout(r, 100))
             if (job.code !== null && job.code !== 0) {
               loginJobs.delete(id)
+              clearLoginTimeout(job)
               rmSync(dir, { recursive: true, force: true })
               removeDirIfEmpty(ROOT())
               const error = `agy 登录启动失败（exit ${job.code}）${job.output.trim() ? `：${job.output.trim().slice(-400)}` : ''}`
@@ -504,6 +543,7 @@ export function registerGoogleAgent(ctx, settings = {}) {
           job.browserOpened = browserOpened
           if (!url) {
             loginJobs.delete(id)
+            clearLoginTimeout(job)
             try { job.child.kill() } catch {}
             try { rmSync(dir, { recursive: true, force: true }) } catch {}
             removeDirIfEmpty(ROOT())
@@ -529,6 +569,7 @@ export function registerGoogleAgent(ctx, settings = {}) {
           }
           if (job.code !== 0) {
             loginJobs.delete(job.id)
+            clearLoginTimeout(job)
             if (!job.committed) {
               rmSync(job.dir, { recursive: true, force: true })
               removeDirIfEmpty(ROOT())
@@ -571,13 +612,14 @@ export function registerGoogleAgent(ctx, settings = {}) {
               if (!next.active || next.active === 'system' || !hadActive) next.active = entry.id
               save(next)
               job.committed = true
-              await projectGoogleAcp(ctx, command)
+              await projectGoogleAcp(editorCtx ?? ctx, command)
               return entry
             })()
           }
           try {
             const entry = await job.finalizing
             loginJobs.delete(job.id)
+            clearLoginTimeout(job)
             return reply({
               ok: true,
               authenticated: true,
@@ -586,6 +628,7 @@ export function registerGoogleAgent(ctx, settings = {}) {
             })
           } catch (error) {
             loginJobs.delete(job.id)
+            clearLoginTimeout(job)
             const message = String(error?.message ?? error)
             if (error?.duplicate === true || error?.code === 'ACCOUNT_ALREADY_EXISTS') {
               return reply({
@@ -608,7 +651,7 @@ export function registerGoogleAgent(ctx, settings = {}) {
         if (input.action === 'login-submit') {
           const job = [...loginJobs.values()].at(-1); if (!job) return reply({ ok: false, error: '没有等待中的登录' }, 400)
           const code = String(input.code || '').trim(); if (!code || /[\r\n]/.test(code)) return reply({ ok: false, error: '请输入有效授权码' }, 400)
-          job.child.stdin.write(`${code}\n`); const codeExit = await Promise.race([job.exit, new Promise(r => setTimeout(() => r(-1), 25000))]); loginJobs.delete(job.id)
+          job.child.stdin.write(`${code}\n`); const codeExit = await Promise.race([job.exit, new Promise(r => setTimeout(() => r(-1), 25000))]); loginJobs.delete(job.id); clearLoginTimeout(job)
           if (codeExit === -1) { try { job.child.kill() } catch {} }
           if (codeExit !== 0) { rmSync(job.dir, { recursive: true, force: true }); removeDirIfEmpty(ROOT()); const error = `agy 登录退出码 ${codeExit}${job.output.trim() ? `：${job.output.trim().slice(-500)}` : ''}`; return reply({ ok: false, error, auth: { phase: 'failed', message: error } }) }
           const s = await status(command, { dir: job.dir }); if (!s.ready) { rmSync(job.dir, { recursive: true, force: true }); removeDirIfEmpty(ROOT()); return reply({ ok: false, error: '登录后状态检查未通过', auth: { phase: 'failed', message: '登录后状态检查未通过' } }) }
@@ -641,13 +684,14 @@ export function registerGoogleAgent(ctx, settings = {}) {
           next.accounts.push(entry)
           if (!next.active || next.active === 'system' || !hadActive) next.active = entry.id
           save(next)
-          await projectGoogleAcp(ctx, command)
+          await projectGoogleAcp(editorCtx ?? ctx, command)
           return reply({ ok: true, ...(await listGoogleAccounts(command)) })
         }
         if (input.action === 'login-cancel') {
           const job = [...loginJobs.values()].at(-1)
           if (job) {
             loginJobs.delete(job.id)
+            clearLoginTimeout(job)
             try { job.child.kill() } catch {}
             try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
             removeDirIfEmpty(ROOT())
@@ -664,7 +708,7 @@ export function registerGoogleAgent(ctx, settings = {}) {
           if (!target) return reply({ ok: false, error: '账号不存在' }, 404)
           store.active = target.id
           save(store)
-          await projectGoogleAcp(ctx, command)
+          await projectGoogleAcp(editorCtx ?? ctx, command)
           return reply({ ok: true, ...(await listGoogleAccounts(command)) })
         }
         if (input.action === 'rename') {
@@ -674,7 +718,7 @@ export function registerGoogleAgent(ctx, settings = {}) {
           if (!label || label.length > 80) return reply({ ok: false, error: '备注名需为 1-80 个字符' }, 400)
           target.alias = label
           save(store)
-          await projectGoogleAcp(ctx, command)
+          await projectGoogleAcp(editorCtx ?? ctx, command)
           return reply({ ok: true, ...(await listGoogleAccounts(command)) })
         }
         if (input.action === 'test') {
@@ -716,12 +760,12 @@ export function registerGoogleAgent(ctx, settings = {}) {
           store.accounts = store.accounts.filter(a => a.id !== target.id)
           if (store.active === target.id) store.active = store.accounts[0]?.id ?? ''
           save(store)
-          await projectGoogleAcp(ctx, command)
+          await projectGoogleAcp(editorCtx ?? ctx, command)
           return reply({ ok: true, ...(await listGoogleAccounts(command)) })
         }
         if (input.action === 'sync-host') {
           const sync = await syncHostGoogleAccount(command, store, { force: true })
-          if (sync.synced) await projectGoogleAcp(ctx, command)
+          if (sync.synced) await projectGoogleAcp(editorCtx ?? ctx, command)
           return reply({ ok: true, synced: Boolean(sync.synced), ...(await listGoogleAccounts(command)) })
         }
         return reply({ ok: false, error: '未知操作' }, 400)

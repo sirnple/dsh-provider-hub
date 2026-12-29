@@ -51,6 +51,7 @@ export const GROK_INSTALL_HOME_DIR = '.grok-install-home'
 const MAX_ARCHIVE_EXTRACTED_BYTES = 1024 * 1024 * 1024
 const MAX_ARCHIVE_ENTRIES = 20_000
 const SYSTEM_VERSION_CACHE_TTL_MS = 300_000
+export const MAX_SYSTEM_VERSION_CACHE = 128
 
 /**
  * Host registry of the clients this module understands. `systemCommands` are
@@ -1643,6 +1644,7 @@ export function resolveManagedClientLaunch(providerId, options = {}) {
 // ---------------------------------------------------------------------------
 
 const systemVersionCache = new Map()
+const systemVersionInflight = new Map()
 
 export function clearClientSystemVersionCache(providerId) {
   if (providerId === undefined) { systemVersionCache.clear(); return }
@@ -1673,6 +1675,73 @@ export function probeExecutableVersion(file, { timeoutMs = DEFAULT_PROBE_TIMEOUT
     return extractVersionToken(text)
   } catch {
     return ''
+  }
+}
+
+/**
+ * Asynchronous `<file> --version` probe. The child process is spawned instead
+ * of spawnSync so concurrent status probes do not block the Node event loop.
+ */
+export function probeExecutableVersionAsync(file, { timeoutMs = DEFAULT_PROBE_TIMEOUT_MS, platform = process.platform, env } = {}) {
+  return new Promise((resolvePromise) => {
+    if (typeof file !== 'string' || file.length === 0) {
+      resolvePromise('')
+      return
+    }
+    const limit = Math.max(1, Number(timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS)
+    let settled = false
+    let timer
+    let child
+    let stdout = ''
+    let stderr = ''
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) clearTimeout(timer)
+      resolvePromise(value)
+    }
+    try {
+      child = spawn(file, ['--version'], {
+        windowsHide: true,
+        shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(file),
+        env: env && typeof env === 'object' ? env : process.env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    } catch {
+      finish('')
+      return
+    }
+    child?.stdout?.on('data', (chunk) => { stdout += String(chunk) })
+    child?.stderr?.on('data', (chunk) => { stderr += String(chunk) })
+    child?.once?.('error', () => finish(''))
+    child?.once?.('close', () => finish(extractVersionToken(`${stdout}\n${stderr}`)))
+    timer = setTimeout(() => {
+      try { child?.kill?.() } catch {}
+      if (platform === 'win32' && typeof child?.pid === 'number' && child.pid > 0) {
+        try {
+          const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+          killer.on?.('error', () => {})
+          killer.unref?.()
+        } catch {}
+      } else if (platform !== 'win32') {
+        try { void terminateChildTree(child, platform) } catch {}
+      }
+      finish('')
+    }, limit)
+    timer.unref?.()
+  })
+}
+
+function rememberSystemVersion(cache, key, version, ttl, now = Date.now()) {
+  for (const [oldKey, entry] of [...cache]) {
+    if (entry === null || typeof entry !== 'object' || now - entry.at >= ttl) cache.delete(oldKey)
+  }
+  cache.delete(key)
+  cache.set(key, { version, at: now })
+  while (cache.size > MAX_SYSTEM_VERSION_CACHE) {
+    const oldestKey = cache.keys().next().value
+    if (oldestKey === undefined) break
+    cache.delete(oldestKey)
   }
 }
 
@@ -1713,16 +1782,29 @@ async function detectSystemInstall(spec, options) {
     if (!forceRefresh && cached !== undefined && Date.now() - cached.at < ttl) {
       systemVersion = cached.version
     } else {
-      try {
-        const probe = typeof options.probeSystemVersion === 'function'
-          ? options.probeSystemVersion
-          : (file, probeOptions) => probeExecutableVersion(file, { ...probeOptions, env })
-        const value = await probe(systemPath, { timeoutMs: options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS, platform, providerId: spec.id })
-        systemVersion = typeof value === 'string' ? value : ''
-      } catch {
-        systemVersion = ''
+      const probeOptions = { timeoutMs: options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS, platform, providerId: spec.id }
+      if (typeof options.probeSystemVersion === 'function') {
+        try {
+          const value = await options.probeSystemVersion(systemPath, probeOptions)
+          systemVersion = typeof value === 'string' ? value : ''
+        } catch {
+          systemVersion = ''
+        }
+      } else {
+        let inflight = systemVersionInflight.get(key)
+        if (inflight === undefined) {
+          const created = probeExecutableVersionAsync(systemPath, { timeoutMs: probeOptions.timeoutMs, platform, env })
+            .then((value) => typeof value === 'string' ? value : '')
+            .catch(() => '')
+            .finally(() => {
+              if (systemVersionInflight.get(key) === created) systemVersionInflight.delete(key)
+            })
+          inflight = created
+          systemVersionInflight.set(key, created)
+        }
+        systemVersion = await inflight
       }
-      cache.set(key, { version: systemVersion, at: Date.now() })
+      rememberSystemVersion(cache, key, systemVersion, ttl)
     }
   }
   return { systemInstalled: systemPath.length > 0, systemPath, systemVersion }
@@ -1808,8 +1890,7 @@ export async function listAgentClientsStatus(options = {}) {
   }
   cleanupStaleClientStaging({ env })
   const registry = loadAdapterRegistry({ registryAgents: options.registryAgents })
-  const providers = []
-  for (const id of CLIENT_PROVIDER_IDS) providers.push(await getAgentClientStatus(id, statusOptions))
+  const providers = await Promise.all(CLIENT_PROVIDER_IDS.map((id) => getAgentClientStatus(id, statusOptions)))
   return {
     version: 1,
     clientsRoot: clientsRoot(env),

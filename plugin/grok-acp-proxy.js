@@ -101,6 +101,365 @@ export function sanitizeAcpRequest(message) {
   }
 }
 
+export const GROK_PERMISSION_CONFIG_ID = 'permission_mode'
+export const GROK_PERMISSION_MODES = Object.freeze([
+  Object.freeze({
+    value: 'default',
+    name: 'Default (Ask)',
+    description: 'Ask for approval before running tools or making changes.',
+  }),
+  Object.freeze({
+    value: 'auto',
+    name: 'Auto-review',
+    description: 'Automatically review and allow safe actions, asking only for risky ones.',
+  }),
+  Object.freeze({
+    value: 'bypassPermissions',
+    name: 'Always-approve',
+    description: 'Skip permission prompts and always approve tool actions.',
+  }),
+])
+const GROK_PERMISSION_MODE_VALUES = new Set(GROK_PERMISSION_MODES.map(mode => mode.value))
+const REPLAY_SESSION_UPDATES = new Set([
+  'user_message_chunk',
+  'agent_message_chunk',
+  'agent_thought_chunk',
+  'tool_call',
+  'tool_call_update',
+  'plan',
+  'available_commands_update',
+])
+
+/** Translate one bridged permission mode to Grok's private session `_meta` flags. */
+export function grokPermissionMetaForMode(mode) {
+  if (mode === 'bypassPermissions') return { yoloMode: true, autoMode: false }
+  if (mode === 'auto') return { yoloMode: false, autoMode: true }
+  return { yoloMode: false, autoMode: false }
+}
+
+function normalizePermissionMode(mode, fallback = 'default') {
+  return GROK_PERMISSION_MODE_VALUES.has(mode) ? mode : fallback
+}
+
+function createPermissionOption(mode) {
+  return {
+    id: GROK_PERMISSION_CONFIG_ID,
+    name: 'Permission Mode',
+    description: 'Controls whether Grok asks for approval before running tools.',
+    category: 'mode',
+    type: 'select',
+    currentValue: normalizePermissionMode(mode),
+    options: GROK_PERMISSION_MODES,
+  }
+}
+
+function hasNativePermissionOption(configOptions) {
+  return Array.isArray(configOptions) && configOptions.some(option => option !== null
+    && typeof option === 'object'
+    && (option.id === GROK_PERMISSION_CONFIG_ID || option.category === 'mode'))
+}
+
+function withPermissionOption(configOptions, mode) {
+  const options = Array.isArray(configOptions) ? configOptions : []
+  if (hasNativePermissionOption(options)) return options
+  return [...options, createPermissionOption(mode)]
+}
+
+function clientResult(toChild = null, toClient = null) {
+  return { toChild: toChild ?? null, toClient: toClient ?? null }
+}
+
+function upstreamResult(toClient = null, { suppressed = false, synthetic = false } = {}) {
+  return {
+    toClient: toClient ?? null,
+    suppressed: suppressed === true,
+    synthetic: synthetic === true,
+  }
+}
+
+function localRpcError(id, message, reason) {
+  return {
+    jsonrpc: '2.0',
+    id: id === undefined ? null : id,
+    error: { code: -32602, message: `${message}: ${reason}` },
+  }
+}
+
+/**
+ * Pure request/response state machine bridging Grok's `_meta.yoloMode` /
+ * `_meta.autoMode` session flags to the standard ACP permission_mode option.
+ * It never touches child_process or IO, so tests can drive every transition.
+ */
+export function createGrokPermissionBridge({ initialMode } = {}) {
+  const initial = normalizePermissionMode(initialMode, 'default')
+  const sessions = new Map()
+  const pendingSessionInit = new Map()
+  const pendingSyntheticLoad = new Map()
+  const pendingConfigWrite = new Map()
+  let permissionSequence = 0
+  let nativePermission = false
+
+  const isKnownMode = (value) => GROK_PERMISSION_MODE_VALUES.has(value)
+  const extractPermissionValue = (value) => {
+    if (typeof value === 'string') return value
+    if (value !== null && typeof value === 'object' && typeof value.value === 'string') return value.value
+    return undefined
+  }
+  const modeFromMeta = (meta, fallback) => {
+    if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return fallback
+    const hasYolo = Object.hasOwn(meta, 'yoloMode') && meta.yoloMode !== undefined
+    const hasAuto = Object.hasOwn(meta, 'autoMode') && meta.autoMode !== undefined
+    if (!hasYolo && !hasAuto) return fallback
+    if (meta.yoloMode === true) return 'bypassPermissions'
+    if (meta.autoMode === true) return 'auto'
+    return 'default'
+  }
+  const nextSyntheticId = () => {
+    let id
+    do {
+      permissionSequence += 1
+      id = `__grok_proxy_perm_${permissionSequence}`
+    } while (pendingSyntheticLoad.has(id) || pendingSessionInit.has(id) || pendingConfigWrite.has(id))
+    return id
+  }
+
+  const handleInitResponse = (pending, message) => {
+    const result = message.result !== null && typeof message.result === 'object' && !Array.isArray(message.result)
+      ? message.result
+      : {}
+    const sessionId = typeof result.sessionId === 'string' && result.sessionId.length > 0
+      ? result.sessionId
+      : typeof result.session_id === 'string' && result.session_id.length > 0
+        ? result.session_id
+        : typeof pending.sessionId === 'string' && pending.sessionId.length > 0 ? pending.sessionId : undefined
+    const params = pending.params !== null && typeof pending.params === 'object' ? pending.params : {}
+    const existing = sessionId !== undefined ? sessions.get(sessionId) : undefined
+    const baseOptions = Array.isArray(result.configOptions)
+      ? result.configOptions
+      : (Array.isArray(existing?.lastConfigOptions) ? existing.lastConfigOptions : [])
+    const native = nativePermission === true || existing?.nativePermission === true || hasNativePermissionOption(baseOptions)
+    if (native) nativePermission = true
+    if (sessionId !== undefined) {
+      const session = {
+        cwd: Object.hasOwn(params, 'cwd') ? params.cwd : (existing?.cwd ?? ''),
+        mcpServers: Object.hasOwn(params, 'mcpServers') ? params.mcpServers : (existing?.mcpServers ?? []),
+        mode: normalizePermissionMode(pending.mode, existing?.mode ?? initial),
+        lastConfigOptions: baseOptions,
+        suppressReplayCount: existing?.suppressReplayCount ?? 0,
+      }
+      if (native) session.nativePermission = true
+      sessions.set(sessionId, session)
+      if (native) return upstreamResult(message)
+      const configOptions = withPermissionOption(baseOptions, session.mode)
+      return upstreamResult({ ...message, result: { ...result, configOptions } })
+    }
+    if (native) return upstreamResult(message)
+    const configOptions = withPermissionOption(baseOptions, pending.mode)
+    return upstreamResult({ ...message, result: { ...result, configOptions } })
+  }
+
+  const handleSyntheticResponse = (pending, message) => {
+    const session = sessions.get(pending.sessionId)
+    if (session && typeof session.suppressReplayCount === 'number' && session.suppressReplayCount > 0) {
+      session.suppressReplayCount -= 1
+    }
+    if (Object.hasOwn(message, 'error') && message.error !== undefined && message.error !== null) {
+      return upstreamResult({ jsonrpc: '2.0', id: pending.clientReqId, error: message.error }, { synthetic: true })
+    }
+    const result = message.result !== null && typeof message.result === 'object' && !Array.isArray(message.result)
+      ? message.result
+      : {}
+    const baseOptions = Array.isArray(result.configOptions)
+      ? result.configOptions
+      : (Array.isArray(session?.lastConfigOptions) ? session.lastConfigOptions : [])
+    if (session) {
+      session.mode = pending.targetMode
+      session.lastConfigOptions = baseOptions
+      if (hasNativePermissionOption(baseOptions)) {
+        session.nativePermission = true
+        nativePermission = true
+      }
+    }
+    const mode = session?.mode ?? pending.targetMode
+    const configOptions = withPermissionOption(baseOptions, mode)
+    return upstreamResult({
+      jsonrpc: '2.0',
+      id: pending.clientReqId,
+      result: { configOptions },
+    }, { synthetic: true })
+  }
+
+  const handleConfigWriteResponse = (sessionId, message) => {
+    if (Object.hasOwn(message, 'error') && message.error !== undefined && message.error !== null) {
+      return upstreamResult(message)
+    }
+    const session = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined
+    if (!session) return upstreamResult(message)
+    const result = message.result !== null && typeof message.result === 'object' && !Array.isArray(message.result)
+      ? message.result
+      : {}
+    const baseOptions = Array.isArray(result.configOptions)
+      ? result.configOptions
+      : (Array.isArray(session.lastConfigOptions) ? session.lastConfigOptions : [])
+    if (Array.isArray(result.configOptions)) session.lastConfigOptions = result.configOptions
+    if (hasNativePermissionOption(baseOptions)) {
+      session.nativePermission = true
+      nativePermission = true
+    }
+    if (nativePermission === true || session.nativePermission === true) return upstreamResult(message)
+    return upstreamResult({
+      ...message,
+      result: { ...result, configOptions: withPermissionOption(baseOptions, session.mode) },
+    })
+  }
+
+  const handleSessionUpdate = (message) => {
+    const params = message.params !== null && typeof message.params === 'object' && !Array.isArray(message.params)
+      ? message.params
+      : {}
+    const session = typeof params.sessionId === 'string' ? sessions.get(params.sessionId) : undefined
+    const update = params.update !== null && typeof params.update === 'object' && !Array.isArray(params.update)
+      ? params.update
+      : {}
+    const kind = update.sessionUpdate
+    if (session && (session.suppressReplayCount ?? 0) > 0 && REPLAY_SESSION_UPDATES.has(kind)) {
+      return upstreamResult(null, { suppressed: true })
+    }
+    if (kind === 'config_option_update' && Array.isArray(update.configOptions)) {
+      const baseOptions = update.configOptions
+      if (session) {
+        session.lastConfigOptions = baseOptions
+        if (hasNativePermissionOption(baseOptions)) {
+          session.nativePermission = true
+          nativePermission = true
+        }
+      }
+      if (hasNativePermissionOption(baseOptions) || nativePermission === true || session?.nativePermission === true) {
+        return upstreamResult(message)
+      }
+      const configOptions = withPermissionOption(baseOptions, session?.mode ?? initial)
+      return upstreamResult({
+        ...message,
+        params: { ...params, update: { ...update, configOptions } },
+      })
+    }
+    return upstreamResult(message)
+  }
+
+  function handleClientMessage(message) {
+    if (message === null || typeof message !== 'object' || Array.isArray(message)) return clientResult(message)
+    const method = message.method
+    const params = message.params !== null && typeof message.params === 'object' && !Array.isArray(message.params)
+      ? message.params
+      : {}
+    if (method === 'session/new' || method === 'session/load' || method === 'session/resume') {
+      const sessionId = typeof params.sessionId === 'string' && params.sessionId.length > 0 ? params.sessionId : undefined
+      const existing = sessionId !== undefined ? sessions.get(sessionId) : undefined
+      const fallback = normalizePermissionMode(existing?.mode, initial)
+      const mode = modeFromMeta(params._meta, fallback)
+      pendingSessionInit.set(message.id, {
+        method,
+        id: message.id,
+        params,
+        sessionId,
+        cwd: params.cwd,
+        mcpServers: params.mcpServers,
+        mode,
+      })
+      return clientResult(message)
+    }
+    if (method === 'session/set_config_option') {
+      if (params.configId === GROK_PERMISSION_CONFIG_ID) {
+        const targetMode = extractPermissionValue(params.value)
+        if (!isKnownMode(targetMode)) {
+          return clientResult(null, localRpcError(message.id, 'Invalid permission_mode', `unsupported value ${JSON.stringify(params.value)}`))
+        }
+        const sessionId = typeof params.sessionId === 'string' && params.sessionId.length > 0 ? params.sessionId : undefined
+        const session = sessionId !== undefined ? sessions.get(sessionId) : undefined
+        if (!session) {
+          return clientResult(null, localRpcError(message.id, 'Unknown session', `${String(params.sessionId)}`))
+        }
+        if (nativePermission === true || session.nativePermission === true) {
+          if (message.id !== undefined) pendingConfigWrite.set(message.id, sessionId)
+          return clientResult(message)
+        }
+        const syntheticId = nextSyntheticId()
+        pendingSyntheticLoad.set(syntheticId, {
+          clientReqId: message.id,
+          sessionId,
+          targetMode,
+        })
+        session.suppressReplayCount = (session.suppressReplayCount ?? 0) + 1
+        return clientResult({
+          jsonrpc: '2.0',
+          id: syntheticId,
+          method: 'session/load',
+          params: {
+            sessionId,
+            cwd: session.cwd,
+            mcpServers: session.mcpServers,
+            _meta: grokPermissionMetaForMode(targetMode),
+          },
+        })
+      }
+      if (message.id !== undefined) pendingConfigWrite.set(message.id, params.sessionId)
+      return clientResult(message)
+    }
+    if (method === 'session/close') {
+      const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined
+      if (sessionId !== undefined) {
+        sessions.delete(sessionId)
+        for (const [reqId, pendingSessionId] of pendingConfigWrite) {
+          if (pendingSessionId === sessionId) pendingConfigWrite.delete(reqId)
+        }
+      }
+      return clientResult(message)
+    }
+    return clientResult(message)
+  }
+
+  function handleUpstreamMessage(message) {
+    if (message === null || typeof message !== 'object' || Array.isArray(message)) {
+      return upstreamResult(message)
+    }
+    if (typeof message.method === 'string') {
+      if (message.method === 'session/update') return handleSessionUpdate(message)
+      return upstreamResult(message)
+    }
+    const id = message.id
+    if (pendingSyntheticLoad.has(id)) {
+      const pending = pendingSyntheticLoad.get(id)
+      pendingSyntheticLoad.delete(id)
+      return handleSyntheticResponse(pending, message)
+    }
+    if (pendingSessionInit.has(id)) {
+      const pending = pendingSessionInit.get(id)
+      pendingSessionInit.delete(id)
+      if (Object.hasOwn(message, 'error') && message.error !== undefined && message.error !== null) {
+        return upstreamResult(message)
+      }
+      return handleInitResponse(pending, message)
+    }
+    if (pendingConfigWrite.has(id)) {
+      const sessionId = pendingConfigWrite.get(id)
+      pendingConfigWrite.delete(id)
+      return handleConfigWriteResponse(sessionId, message)
+    }
+    return upstreamResult(message)
+  }
+
+  return {
+    get initialMode() { return initial },
+    get nativePermission() { return nativePermission },
+    sessions,
+    pendingSessionInit,
+    pendingSyntheticLoad,
+    pendingConfigWrite,
+    handleClientMessage,
+    handleUpstreamMessage,
+  }
+}
+
 /** Canonical, case-folded home path so GROK_HOME matches the store on Windows. */
 function comparableHome(value) {
   let home = value
@@ -160,6 +519,9 @@ export function startGrokAcpProxy(argv, io = process) {
     ref: selection.balanced ? selection.usageRef : grokUsageRef(process.env),
     write: event => writeUsageEvent(event, usageSpoolDir(process.env)),
   })
+  const permissionBridge = createGrokPermissionBridge({
+    initialMode: args.includes('--always-approve') || args.includes('--yolo') ? 'bypassPermissions' : 'default',
+  })
   const childEnv = childCompactionEnv(selection.env, GROK_COMPACTION_ENV)
   const accountId = resolveGrokAccountId(selection, process.env)
   const lease = acquireAccountLease({ providerId: GROK_AGENT_PROVIDER, accountId })
@@ -205,14 +567,33 @@ export function startGrokAcpProxy(argv, io = process) {
     let parsed
     try {
       parsed = JSON.parse(line)
-      const next = sanitizeAcpRequest(parsed)
-      if (next !== parsed) out = JSON.stringify(next)
+      const sanitized = sanitizeAcpRequest(parsed)
+      if (sanitized !== parsed) {
+        parsed = sanitized
+        out = JSON.stringify(sanitized)
+      }
     } catch {
       // ACP requires NDJSON object frames. Forward unparseable text so the
       // official process or upstream client reports the protocol error.
+      parsed = undefined
+    }
+    if (parsed === undefined) {
+      if (!child.stdin.destroyed) child.stdin.write(`${line}\n`)
+      return
+    }
+    let forward = parsed
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const handled = permissionBridge.handleClientMessage(parsed)
+      if (handled.toClient !== null && handled.toClient !== undefined) {
+        if (!io.stdout.destroyed) io.stdout.write(`${JSON.stringify(handled.toClient)}\n`)
+        return
+      }
+      forward = handled.toChild
+      if (forward === null || forward === undefined) return
+      out = forward === parsed ? out : JSON.stringify(forward)
     }
     if (!child.stdin.destroyed) {
-      usageTracker.request(parsed)
+      usageTracker.request(forward)
       child.stdin.write(`${out}\n`)
     }
   })
@@ -220,7 +601,20 @@ export function startGrokAcpProxy(argv, io = process) {
   const output = createInterface({ input: child.stdout, crlfDelay: Infinity })
   output.on('line', (line) => {
     let parsed
-    try { parsed = JSON.parse(line) } catch {}
+    try { parsed = JSON.parse(line) } catch {
+      if (!io.stdout.destroyed) io.stdout.write(`${line}\n`)
+      return
+    }
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const handled = permissionBridge.handleUpstreamMessage(parsed)
+      if (!handled.synthetic && !handled.suppressed) usageTracker.response(parsed)
+      if (handled.toClient === null || handled.toClient === undefined) return
+      if (!io.stdout.destroyed) {
+        if (handled.toClient === parsed) io.stdout.write(`${line}\n`)
+        else io.stdout.write(`${JSON.stringify(handled.toClient)}\n`)
+      }
+      return
+    }
     usageTracker.response(parsed)
     if (!io.stdout.destroyed) io.stdout.write(`${line}\n`)
   })

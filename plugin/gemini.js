@@ -744,12 +744,13 @@ export async function* geminiStream(ctx, options, ref = GEMINI_REF) {
       if (meta !== null && typeof meta === 'object') {
         const thoughts = Number(meta.thoughtsTokenCount) || 0
         const candidates = Number(meta.candidatesTokenCount) || 0
-        const input = Number(meta.promptTokenCount) || 0
+        const rawInput = Number(meta.promptTokenCount) || 0
+        const cacheRead = Number(meta.cachedContentTokenCount) || 0
         usage = {
-          inputTokens: input,
+          inputTokens: Math.max(0, rawInput - cacheRead),
           outputTokens: candidates + thoughts,
-          cacheReadTokens: Number(meta.cachedContentTokenCount) || 0,
-          totalTokens: Number(meta.totalTokenCount) || input + candidates + thoughts,
+          cacheReadTokens: cacheRead,
+          totalTokens: Number(meta.totalTokenCount) || rawInput + candidates + thoughts,
         }
       }
     }

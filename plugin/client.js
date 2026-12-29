@@ -123,6 +123,7 @@ window.__ModuleLoader__.load({
 			['n', '拿'], ['o', '哦'], ['p', '趴'], ['q', '七'], ['r', '然'], ['s', '撒'],
 			['t', '他'], ['w', '挖'], ['x', '夕'], ['y', '压'], ['z', '匝'],
 		]
+		const PINYIN_INITIAL_CACHE_MAX = 512
 		const PINYIN_INITIAL_CACHE = new Map()
 		function providerSortName(provider) {
 			const name = typeof provider?.name === 'string' ? provider.name.trim() : ''
@@ -135,6 +136,9 @@ window.__ModuleLoader__.load({
 			for (const [letter, anchor] of PINYIN_INITIAL_ANCHORS) {
 				if (PROVIDER_NAME_COLLATOR.compare(anchor, character) > 0) break
 				initial = letter
+			}
+			if (PINYIN_INITIAL_CACHE.size >= PINYIN_INITIAL_CACHE_MAX) {
+				PINYIN_INITIAL_CACHE.delete(PINYIN_INITIAL_CACHE.keys().next().value)
 			}
 			PINYIN_INITIAL_CACHE.set(character, initial)
 			return initial
@@ -410,10 +414,16 @@ select.pa-input{cursor:pointer;max-width:240px}
    rows: 13px primary labels, 12px secondary metadata, 6px row inset, 16px status glyphs. */
 .pu-panel{display:flex;flex-direction:column;min-width:0;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13)}
 .pu-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0;min-height:24px;padding:0 6px 2px}
+.pu-windowSeg{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0;max-width:100%;padding:2px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-interactive-bg-hover,#e9ebef);flex:0 1 auto}
+.pu-windowBtn{appearance:none;border:0;border-radius:var(--dsw-radius-xs);height:22px;padding:0 6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:16px;font-weight:400;white-space:nowrap;cursor:pointer;flex:none}
+.pu-windowBtn:hover:not([aria-pressed='true']){color:var(--dsw-alias-label-primary)}
+.pu-windowBtn[aria-pressed='true']{background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary);font-weight:500;box-shadow:var(--dsw-elevation-soft,0 1px 2px rgba(20,30,45,.12))}
+.pu-windowBtn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
+.pu-windowBtn:disabled{opacity:.4;cursor:default}
 .pu-meta{display:inline-flex;align-items:center;gap:4px;margin:0;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);line-height:18px}
 .pu-meta svg{display:block;flex:none;width:12px;height:12px}
-		.pu-actions{display:flex;align-items:center;gap:4px;min-width:0;margin-left:auto}
-		.pu-actions>span:last-of-type{display:flex;flex:none;min-width:0}
+.pu-actions{display:flex;align-items:center;gap:4px;min-width:0;margin-left:auto}
+.pu-actions>span:last-of-type{display:flex;flex:none;min-width:0}
 .pu-status{display:inline-flex;align-items:center;flex:none}
 .pu-refresh{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .pu-refresh:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
@@ -1157,10 +1167,6 @@ select.pa-input{cursor:pointer;max-width:240px}
 			customAgentEnvKeyRequired: 'Variable name cannot be empty',
 			customAgentEnvKeyInvalid: 'Invalid environment variable name',
 			customAgentEnvDuplicate: 'Duplicate environment variable name',
-			customAgentLoginHint: 'Login command hint',
-			customAgentLoginHintHint: 'Optional hint shown in the account dialog.',
-			customAgentSummary: 'Short description',
-			customAgentSummaryPlaceholder: 'Describe what this agent is for',
 			customAgentTest: 'Test ACP handshake',
 			customAgentTesting: 'Testing ACP handshake…',
 			customAgentTestOk: 'Handshake succeeded: {agent} · {elapsedMs} ms',
@@ -1333,6 +1339,20 @@ select.pa-input{cursor:pointer;max-width:240px}
 			usageTokensOutput: 'Output tokens today: {tokens}',
 			usageRequests: 'Requests today: {requests}',
 			usageFailures: 'Failures today: {failures}',
+			usageWindowLabel: 'Usage time window',
+			usageWindowToday: 'Today',
+			usageWindow7d: '7d',
+			usageWindowAll: 'All',
+			usageTokens7d: 'Total tokens in the last 7 days: {tokens}',
+			usageTokensInput7d: 'Input tokens in the last 7 days: {tokens}',
+			usageTokensOutput7d: 'Output tokens in the last 7 days: {tokens}',
+			usageRequests7d: 'Requests in the last 7 days: {requests}',
+			usageFailures7d: 'Failures in the last 7 days: {failures}',
+			usageTokensAll: 'All-time total tokens: {tokens}',
+			usageTokensInputAll: 'All-time input tokens: {tokens}',
+			usageTokensOutputAll: 'All-time output tokens: {tokens}',
+			usageRequestsAll: 'All-time requests: {requests}',
+			usageFailuresAll: 'All-time failures: {failures}',
 			sparkLabel: 'Daily tokens, last 14 days · {tokens}',
 			updatedAt: 'Updated {time}',
 			never: 'never',
@@ -1451,8 +1471,13 @@ select.pa-input{cursor:pointer;max-width:240px}
 			detailsTokensToday: 'Total tokens',
 			detailsInputToday: 'Input tokens',
 			detailsOutputToday: 'Output tokens',
+			detailsCacheRead: 'Cache read',
+			detailsCacheWrite: 'Cache write',
+			detailsUncachedInput: 'Uncached input',
 			detailsRequestsToday: 'Requests',
 			detailsFailuresToday: 'Failures',
+			detailsModelRow: '{tokens} · {requests} req',
+			detailsOtherModels: 'Other models ({count})',
 			accountStatusReady: 'Account configured',
 			accountStatusMissing: 'Account not configured',
 			accountCardSignedIn: 'Signed in',
@@ -1572,10 +1597,6 @@ select.pa-input{cursor:pointer;max-width:240px}
 			customAgentEnvKeyRequired: '变量名不能为空',
 			customAgentEnvKeyInvalid: '非法环境变量名',
 			customAgentEnvDuplicate: '环境变量名重复',
-			customAgentLoginHint: '登录命令提示',
-			customAgentLoginHintHint: '可选，显示在账号弹窗中的登录提示。',
-			customAgentSummary: '简短说明',
-			customAgentSummaryPlaceholder: '一句话说明这个智能体的用途',
 			customAgentTest: '测试 ACP 握手',
 			customAgentTesting: '正在测试 ACP 握手…',
 			customAgentTestOk: '握手成功：{agent} · {elapsedMs} ms',
@@ -1748,6 +1769,20 @@ select.pa-input{cursor:pointer;max-width:240px}
 			usageTokensOutput: '今日输出 tokens：{tokens}',
 			usageRequests: '今日请求：{requests}',
 			usageFailures: '今日失败：{failures}',
+			usageWindowLabel: '用量时间窗口',
+			usageWindowToday: '今日',
+			usageWindow7d: '近 7 天',
+			usageWindowAll: '累计',
+			usageTokens7d: '近 7 天 tokens 总量：{tokens}',
+			usageTokensInput7d: '近 7 天输入 tokens：{tokens}',
+			usageTokensOutput7d: '近 7 天输出 tokens：{tokens}',
+			usageRequests7d: '近 7 天请求：{requests}',
+			usageFailures7d: '近 7 天失败：{failures}',
+			usageTokensAll: '累计 tokens 总量：{tokens}',
+			usageTokensInputAll: '累计输入 tokens：{tokens}',
+			usageTokensOutputAll: '累计输出 tokens：{tokens}',
+			usageRequestsAll: '累计请求：{requests}',
+			usageFailuresAll: '累计失败：{failures}',
 			sparkLabel: '近 14 天 tokens · {tokens}',
 			updatedAt: '更新于 {time}',
 			never: '从未',
@@ -1866,8 +1901,13 @@ select.pa-input{cursor:pointer;max-width:240px}
 			detailsTokensToday: '总 Token 数',
 			detailsInputToday: '输入 Token 数',
 			detailsOutputToday: '输出 Token 数',
+			detailsCacheRead: '缓存读取',
+			detailsCacheWrite: '缓存写入',
+			detailsUncachedInput: '未缓存输入',
 			detailsRequestsToday: '请求数',
 			detailsFailuresToday: '失败次数',
+			detailsModelRow: '{tokens} · {requests} 次',
+			detailsOtherModels: '其他模型（{count}）',
 			accountStatusReady: '账号已配置',
 			accountStatusMissing: '账号未配置',
 			accountCardSignedIn: '已登录',
@@ -2807,12 +2847,39 @@ select.pa-input{cursor:pointer;max-width:240px}
 			return percent >= 70 ? 'warn' : 'ok'
 		}
 
+		const USAGE_MODELS_MAX = 64
+
+		/** Normalize per-model usage entries, keeping at most 64 non-empty model ids. */
+		function normalizeUsageModels(raw) {
+			const models = {}
+			if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return models
+			let kept = 0
+			for (const [modelId, entry] of Object.entries(raw)) {
+				if (kept >= USAGE_MODELS_MAX) break
+				if (typeof modelId !== 'string' || modelId.trim().length === 0) continue
+				if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+				const normalized = {
+					requests: countOf(entry.requests),
+					failures: countOf(entry.failures),
+					input: countOf(entry.input),
+					output: countOf(entry.output),
+					cacheRead: countOf(entry.cacheRead),
+					cacheWrite: countOf(entry.cacheWrite),
+				}
+				if (entry.reasoning !== undefined) normalized.reasoning = countOf(entry.reasoning)
+				if (entry.lastUsedAt !== undefined) normalized.lastUsedAt = countOf(entry.lastUsedAt)
+				Object.defineProperty(models, modelId, { value: normalized, enumerable: true, configurable: true, writable: true })
+				kept += 1
+			}
+			return models
+		}
+
 		/**
 		 * One account's day buckets, defaulted field by field. Keys that are not
 		 * `YYYY-MM-DD` and buckets that are not objects are dropped, so the chart
 		 * and the "today" sums never see a malformed date.
 		 * @param raw - the `days` value of one account.
-		 * @returns {Object<string, {requests:number, failures:number, input:number, output:number}>}
+		 * @returns {Object<string, {requests:number, failures:number, input:number, output:number, cacheRead:number, cacheWrite:number}>}
 		 */
 		function normalizeUsageDays(raw) {
 			const days = {}
@@ -2820,12 +2887,18 @@ select.pa-input{cursor:pointer;max-width:240px}
 			for (const [key, bucket] of Object.entries(raw)) {
 				if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue
 				if (bucket === null || typeof bucket !== 'object' || Array.isArray(bucket)) continue
-				days[key] = {
+				const normalizedBucket = {
 					requests: countOf(bucket.requests),
 					failures: countOf(bucket.failures),
 					input: countOf(bucket.input),
 					output: countOf(bucket.output),
+					cacheRead: countOf(bucket.cacheRead),
+					cacheWrite: countOf(bucket.cacheWrite),
 				}
+				if (bucket.models !== null && typeof bucket.models === 'object' && !Array.isArray(bucket.models) && Object.keys(bucket.models).length > 0) {
+					normalizedBucket.models = normalizeUsageModels(bucket.models)
+				}
+				days[key] = normalizedBucket
 			}
 			return days
 		}
@@ -2858,6 +2931,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 				lastUsedAt: lastUsedAt > 0 ? lastUsedAt : undefined,
 				lastError,
 				days: normalizeUsageDays(raw.days),
+				models: normalizeUsageModels(raw.models),
 			}
 		}
 
@@ -4594,8 +4668,6 @@ function usageSlice(data, providerId, account) {
 			const [acpCommand, setAcpCommand] = React.useState('')
 			const [acpArgsText, setAcpArgsText] = React.useState('')
 			const [acpEnvRows, setAcpEnvRows] = React.useState([])
-			const [acpLoginHint, setAcpLoginHint] = React.useState('')
-			const [acpSummary, setAcpSummary] = React.useState('')
 			const [acpTestState, setAcpTestState] = React.useState(null)
 			const [acpTesting, setAcpTesting] = React.useState(false)
 			// OAuth preset (Grok Build): the sign-in runs inside the dialog.
@@ -4867,8 +4939,6 @@ function usageSlice(data, providerId, account) {
 					command,
 					acpArgs: argsResult.args,
 					staticEnv: envResult.env,
-					loginCommandText: acpLoginHint.trim(),
-					summary: acpSummary.trim(),
 				}
 			}
 			const testCustomAgent = async () => {
@@ -4926,8 +4996,6 @@ function usageSlice(data, providerId, account) {
 							command: draft.command,
 							acpArgs: draft.acpArgs,
 							staticEnv: draft.staticEnv,
-							loginCommandText: draft.loginCommandText,
-							summary: draft.summary,
 						}),
 					})
 					let body = null
@@ -5310,27 +5378,7 @@ function usageSlice(data, providerId, account) {
 								rows: acpEnvRows,
 								onChange: setAcpEnvRows,
 								disabled: busy,
-							}), t('customAgentEnvHint'))),
-						acpField('login-hint', `${fieldId}-acp-login-hint`, t('customAgentLoginHint'), h('input', {
-							id: `${fieldId}-acp-login-hint`,
-							className: 'pa-input',
-							type: 'text',
-							value: acpLoginHint,
-							disabled: busy,
-							placeholder: 'my-agent login',
-							'data-custom-agent-login-hint': 'true',
-							onChange: (event) => setAcpLoginHint(event.target.value),
-						}), t('customAgentLoginHintHint')),
-						acpField('summary', `${fieldId}-acp-summary`, t('customAgentSummary'), h('input', {
-							id: `${fieldId}-acp-summary`,
-							className: 'pa-input',
-							type: 'text',
-							value: acpSummary,
-							disabled: busy,
-							placeholder: t('customAgentSummaryPlaceholder'),
-							'data-custom-agent-summary': 'true',
-							onChange: (event) => setAcpSummary(event.target.value),
-						})))))
+							}), t('customAgentEnvHint'))))))
 			const isAgentAdd = mode === 'catalog' && preset?.kind === 'agent'
 			return h('div', {
 				ref: panelRef,
@@ -6892,8 +6940,6 @@ function usageSlice(data, providerId, account) {
 			const [agentEditCommand, setAgentEditCommand] = React.useState('')
 			const [agentEditArgs, setAgentEditArgs] = React.useState('')
 			const [agentEditEnvRows, setAgentEditEnvRows] = React.useState([])
-			const [agentEditLoginHint, setAgentEditLoginHint] = React.useState('')
-			const [agentEditSummary, setAgentEditSummary] = React.useState('')
 			const [agentEditError, setAgentEditError] = React.useState(null)
 			const [agentAddOpen, setAgentAddOpen] = React.useState(false)
 			const [agentAddLabel, setAgentAddLabel] = React.useState('')
@@ -7306,8 +7352,6 @@ function usageSlice(data, providerId, account) {
 				setAgentEditCommand(provider.command ?? '')
 				setAgentEditArgs(formatAcpArgsInput(provider.acpArgs))
 				setAgentEditEnvRows(staticEnvToRows(provider.staticEnv))
-				setAgentEditLoginHint(typeof provider.loginCommandText === 'string' ? provider.loginCommandText : '')
-				setAgentEditSummary(typeof provider.summary === 'string' ? provider.summary : '')
 				setAgentEditError(null)
 				setAgentEditing(true)
 			}
@@ -7337,8 +7381,6 @@ function usageSlice(data, providerId, account) {
 					command,
 					acpArgs: argsResult.args,
 					staticEnv: envResult.env,
-					loginCommandText: agentEditLoginHint.trim(),
-					summary: agentEditSummary.trim(),
 				}, t('customAgentSaved'))
 				if (result !== undefined) setAgentEditing(false)
 			}
@@ -7586,28 +7628,6 @@ function usageSlice(data, providerId, account) {
 									'data-custom-agent-edit-args': 'true',
 									onChange: (event) => setAgentEditArgs(event.target.value),
 								}), t('customAgentArgsHint')),
-								editField('login-hint', `${customFieldId}-login-hint`, t('customAgentLoginHint'), h('input', {
-									id: `${customFieldId}-login-hint`,
-									className: 'pa-input',
-									type: 'text',
-									value: agentEditLoginHint,
-									disabled: busy,
-									placeholder: 'my-agent login',
-									'data-custom-agent-login-hint': 'true',
-									'data-custom-agent-edit-login-hint': 'true',
-									onChange: (event) => setAgentEditLoginHint(event.target.value),
-								}), t('customAgentLoginHintHint')),
-						editField('summary', `${customFieldId}-summary`, t('customAgentSummary'), h('input', {
-									id: `${customFieldId}-summary`,
-									className: 'pa-input',
-									type: 'text',
-									value: agentEditSummary,
-									disabled: busy,
-									placeholder: t('customAgentSummaryPlaceholder'),
-									'data-custom-agent-summary': 'true',
-									'data-custom-agent-edit-summary': 'true',
-									onChange: (event) => setAgentEditSummary(event.target.value),
-						})),
 						h('div', { key: 'env', style: { gridColumn: '1 / -1', minWidth: 0 } },
 							editField('env', `${customFieldId}-env`, t('customAgentEnv'), h(EnvVarListEditor, {
 								t,
@@ -9247,6 +9267,8 @@ function ProviderMark({ id, name }) {
 		}
 
 		const USAGE_COLLAPSE_KEY = 'dsh-provider-accounts.usage.collapsed.v1'
+		const USAGE_WINDOWS = ['today', '7d', 'all']
+		const USAGE_WINDOW_KEY = 'dsh-provider-hub:usage-window'
 
 		/** Provider ids and account keys the user folded; malformed storage reads as expanded. */
 		function readUsageCollapse() {
@@ -9268,6 +9290,161 @@ function ProviderMark({ id, name }) {
 			} catch {
 				// Storage may be unavailable; folding still works for this mount.
 			}
+		}
+
+		/** Selected usage time window; malformed or unavailable storage falls back to today. */
+		function readUsageWindow() {
+			try {
+				const raw = globalThis.localStorage?.getItem(USAGE_WINDOW_KEY)
+				if (typeof raw !== 'string' || raw.length === 0) return 'today'
+				if (USAGE_WINDOWS.includes(raw)) return raw
+				try {
+					const parsed = JSON.parse(raw)
+					if (USAGE_WINDOWS.includes(parsed)) return parsed
+				} catch {
+					// Not JSON: an unknown value falls back to today below.
+				}
+				return 'today'
+			} catch {
+				return 'today'
+			}
+		}
+
+		function saveUsageWindow(windowId) {
+			try {
+				globalThis.localStorage?.setItem(USAGE_WINDOW_KEY, USAGE_WINDOWS.includes(windowId) ? windowId : 'today')
+			} catch {
+				// Storage may be unavailable; switching still works for this mount.
+			}
+		}
+
+		function usageCounter(value) {
+			return typeof value === 'number' && Number.isFinite(value) ? value : 0
+		}
+
+		function usageTokenCount(value) {
+			return Math.max(0, Math.trunc(usageCounter(value)))
+		}
+
+		function usageDayTotals(bucket) {
+			const uncachedInput = usageTokenCount(bucket?.input)
+			const output = usageTokenCount(bucket?.output)
+			const cacheRead = usageTokenCount(bucket?.cacheRead)
+			const cacheWrite = usageTokenCount(bucket?.cacheWrite)
+			const input = uncachedInput + cacheRead + cacheWrite
+			return {
+				input,
+				uncachedInput,
+				output,
+				tokens: input + output,
+				requests: usageCounter(bucket?.requests),
+				failures: usageCounter(bucket?.failures),
+				cacheRead,
+				cacheWrite,
+			}
+		}
+
+		/**
+		 * One account's usage over a selectable window. Token totals and request
+		 * counters always come from the same buckets, so they cannot disagree.
+		 */
+		function accountUsageForWindow(account, at, windowId) {
+			const selected = windowId === '7d' || windowId === 'all' ? windowId : 'today'
+			if (selected === 'all') {
+				const uncachedInput = usageTokenCount(account?.input)
+				const output = usageTokenCount(account?.output)
+				const cacheRead = usageTokenCount(account?.cacheRead)
+				const cacheWrite = usageTokenCount(account?.cacheWrite)
+				const input = uncachedInput + cacheRead + cacheWrite
+				return {
+					input,
+					uncachedInput,
+					output,
+					tokens: input + output,
+					requests: usageCounter(account?.requests),
+					failures: usageCounter(account?.failures),
+					cacheRead,
+					cacheWrite,
+				}
+			}
+			const days = account?.days !== null && typeof account?.days === 'object' ? account.days : {}
+			if (selected === 'today') return usageDayTotals(days[dayKey(at)])
+			let uncachedInput = 0
+			let output = 0
+			let requests = 0
+			let failures = 0
+			let cacheRead = 0
+			let cacheWrite = 0
+			for (let offset = 0; offset < 7; offset += 1) {
+				const totals = usageDayTotals(days[dayKeyBefore(at, offset)])
+				uncachedInput += totals.uncachedInput
+				output += totals.output
+				requests += totals.requests
+				failures += totals.failures
+				cacheRead += totals.cacheRead
+				cacheWrite += totals.cacheWrite
+			}
+			const input = uncachedInput + cacheRead + cacheWrite
+			return { input, uncachedInput, output, tokens: input + output, requests, failures, cacheRead, cacheWrite }
+		}
+
+		/**
+		 * Per-model usage over the selected window, computed with the same
+		 * disjoint token contract as accountUsageForWindow.
+		 */
+		function accountModelsForWindow(account, at, windowId) {
+			const selected = windowId === '7d' || windowId === 'all' ? windowId : 'today'
+			const sources = []
+			if (selected === 'all') {
+				sources.push(account?.models)
+			} else {
+				const days = account?.days !== null && typeof account?.days === 'object' ? account.days : undefined
+				if (selected === 'today') {
+					sources.push(days?.[dayKey(at)]?.models)
+				} else {
+					for (let offset = 0; offset < 7; offset += 1) {
+						sources.push(days?.[dayKeyBefore(at, offset)]?.models)
+					}
+				}
+			}
+			const totalsByModel = new Map()
+			for (const models of sources) {
+				if (models === null || typeof models !== 'object' || Array.isArray(models)) continue
+				for (const [model, entry] of Object.entries(models)) {
+					if (typeof model !== 'string' || model.trim().length === 0) continue
+					if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+					let totals = totalsByModel.get(model)
+					if (totals === undefined) {
+						totals = { uncachedInput: 0, output: 0, cacheRead: 0, cacheWrite: 0, requests: 0, failures: 0 }
+						totalsByModel.set(model, totals)
+					}
+					totals.uncachedInput += usageTokenCount(entry.input)
+					totals.output += usageTokenCount(entry.output)
+					totals.cacheRead += usageTokenCount(entry.cacheRead)
+					totals.cacheWrite += usageTokenCount(entry.cacheWrite)
+					totals.requests += usageCounter(entry.requests)
+					totals.failures += usageCounter(entry.failures)
+				}
+			}
+			const rows = []
+			for (const [model, totals] of totalsByModel.entries()) {
+				const input = totals.uncachedInput + totals.cacheRead + totals.cacheWrite
+				const tokens = input + totals.output
+				if (tokens === 0 && totals.requests === 0 && totals.failures === 0) continue
+				rows.push({
+					model,
+					input,
+					uncachedInput: totals.uncachedInput,
+					output: totals.output,
+					tokens,
+					requests: totals.requests,
+					failures: totals.failures,
+					cacheRead: totals.cacheRead,
+					cacheWrite: totals.cacheWrite,
+				})
+			}
+			rows.sort((left, right) => right.tokens - left.tokens || right.requests - left.requests || (left.model < right.model ? -1 : left.model > right.model ? 1 : 0))
+			return rows
 		}
 
 		/**
@@ -9426,7 +9603,7 @@ function ProviderMark({ id, name }) {
 			let total = 0
 			for (let offset = 13; offset >= 0; offset -= 1) {
 				const bucket = account.days[dayKeyBefore(at, offset)]
-				const value = bucket === undefined ? 0 : bucket.input + bucket.output
+				const value = usageDayTotals(bucket).tokens
 				values.push(value)
 				total += value
 			}
@@ -9476,11 +9653,20 @@ function ProviderMark({ id, name }) {
 		 * second, and today's usage with the sparkline on the third. Failure details
 		 * stay out of the layout and live in the icon's tooltip.
 		 */
-		function CompactRow({ t, account, providerName, at, balance, id, collapsed, onToggle }) {
-			const today = account.days[dayKey(at)]
-			const inputToday = today === undefined ? 0 : today.input
-			const outputToday = today === undefined ? 0 : today.output
-			const tokensToday = inputToday + outputToday
+		function CompactRow({ t, account, providerName, at, balance, id, collapsed, onToggle, window = 'today' }) {
+			const activeWindow = USAGE_WINDOWS.includes(window) ? window : 'today'
+			const usage = accountUsageForWindow(account, at, activeWindow)
+			const inputValue = usage.input
+			const outputValue = usage.output
+			const tokensValue = usage.tokens
+			const requestsValue = usage.requests
+			const failuresValue = usage.failures
+			const hasCache = usage.cacheRead > 0 || usage.cacheWrite > 0
+			const modelRows = accountModelsForWindow(account, at, activeWindow)
+			const restModelRows = modelRows.length > 6 ? modelRows.slice(6) : []
+			const restModelTokens = restModelRows.reduce((sum, entry) => sum + entry.tokens, 0)
+			const restModelRequests = restModelRows.reduce((sum, entry) => sum + entry.requests, 0)
+			const windowLabel = activeWindow === '7d' ? t('usageWindow7d') : activeWindow === 'all' ? t('usageWindowAll') : t('usageWindowToday')
 			const rawMeters = balance === undefined ? [] : balance.meters
 			const meters = rawMeters.map((meter) => effectiveUsageMeter(meter, at))
 			const quota = meters.length === 0 ? undefined : quotaSummary(t, meters)
@@ -9493,11 +9679,34 @@ function ProviderMark({ id, name }) {
 			// last request error. The row-level rich card carries the details.
 			const problemTone = error !== undefined ? 'error' : problem.length > 0 ? 'warn' : 'ok'
 			const availabilityLabel = problem.length > 0 ? problem : t('accountAvailable')
-			const tokensText = formatTokens(tokensToday)
-			const inputText = formatTokens(inputToday)
-			const outputText = formatTokens(outputToday)
-			const requestsText = formatCount(account.requests)
-			const failuresText = formatCount(account.failures)
+			const tokensText = formatTokens(tokensValue)
+			const inputText = formatTokens(inputValue)
+			const outputText = formatTokens(outputValue)
+			const requestsText = formatCount(requestsValue)
+			const failuresText = formatCount(failuresValue)
+			const metricLabels = activeWindow === '7d'
+				? {
+					tokens: copy(t('usageTokens7d'), { tokens: tokensText }),
+					input: copy(t('usageTokensInput7d'), { tokens: inputText }),
+					output: copy(t('usageTokensOutput7d'), { tokens: outputText }),
+					requests: copy(t('usageRequests7d'), { requests: requestsText }),
+					failures: copy(t('usageFailures7d'), { failures: failuresText }),
+				}
+				: activeWindow === 'all'
+					? {
+						tokens: copy(t('usageTokensAll'), { tokens: tokensText }),
+						input: copy(t('usageTokensInputAll'), { tokens: inputText }),
+						output: copy(t('usageTokensOutputAll'), { tokens: outputText }),
+						requests: copy(t('usageRequestsAll'), { requests: requestsText }),
+						failures: copy(t('usageFailuresAll'), { failures: failuresText }),
+					}
+					: {
+						tokens: copy(t('usageTokens'), { tokens: tokensText }),
+						input: copy(t('usageTokensInput'), { tokens: inputText }),
+						output: copy(t('usageTokensOutput'), { tokens: outputText }),
+						requests: copy(t('usageRequests'), { requests: requestsText }),
+						failures: copy(t('usageFailures'), { failures: failuresText }),
+					}
 			const metric = (kind, value, label, zero, major) => {
 				const parts = splitMetricUnit(value)
 				return h('span', {
@@ -9517,11 +9726,31 @@ function ProviderMark({ id, name }) {
 			const detailRows = [
 				...(prepaid === undefined ? [] : [[t('balanceChip'), prepaid.value]]),
 				...meters.map((meter) => [gaugeLabel(t, meter), meterDetailSegments(t, meter)]),
-				[t('detailsTokensToday'), formatCount(tokensToday)],
-				[t('detailsInputToday'), formatCount(inputToday)],
-				[t('detailsOutputToday'), formatCount(outputToday)],
-				[t('detailsRequestsToday'), formatCount(account.requests)],
-				[t('detailsFailuresToday'), formatCount(account.failures)],
+				...(hasCache
+					? [
+						[t('detailsTokensToday'), formatCount(tokensValue)],
+						[t('detailsUncachedInput'), formatCount(usage.uncachedInput)],
+						...(usage.cacheRead > 0 ? [[t('detailsCacheRead'), formatCount(usage.cacheRead)]] : []),
+						...(usage.cacheWrite > 0 ? [[t('detailsCacheWrite'), formatCount(usage.cacheWrite)]] : []),
+						[t('detailsOutputToday'), formatCount(outputValue)],
+						[t('detailsRequestsToday'), formatCount(requestsValue)],
+						[t('detailsFailuresToday'), formatCount(failuresValue)],
+					]
+					: [
+						[t('detailsTokensToday'), formatCount(tokensValue)],
+						[t('detailsInputToday'), formatCount(inputValue)],
+						[t('detailsOutputToday'), formatCount(outputValue)],
+						[t('detailsRequestsToday'), formatCount(requestsValue)],
+						[t('detailsFailuresToday'), formatCount(failuresValue)],
+					]),
+				...modelRows.slice(0, 6).map((entry) => [
+					entry.model,
+					copy(t('detailsModelRow'), { tokens: formatTokens(entry.tokens), requests: formatCount(entry.requests) }),
+				]),
+				...(restModelRows.length === 0 ? [] : [[
+					copy(t('detailsOtherModels'), { count: restModelRows.length }),
+					copy(t('detailsModelRow'), { tokens: formatTokens(restModelTokens), requests: formatCount(restModelRequests) }),
+				]]),
 			]
 			const row = h('li', { className: 'pu-row', 'data-collapsed': collapsed ? '' : undefined },
 				h('div', { className: 'pu-rowHead' },
@@ -9553,14 +9782,14 @@ function ProviderMark({ id, name }) {
 					h('div', { className: 'pu-usage' },
 						h('div', { className: 'pu-usageLines' },
 							h('div', { className: 'pu-line' },
-								metric('tokens', tokensText, copy(t('usageTokens'), { tokens: tokensText }), tokensToday === 0, true),
+								metric('tokens', tokensText, metricLabels.tokens, tokensValue === 0, true),
 								h('span', { className: 'pu-flows' },
-									metric('input', inputText, copy(t('usageTokensInput'), { tokens: inputText }), inputToday === 0, false),
-									metric('output', outputText, copy(t('usageTokensOutput'), { tokens: outputText }), outputToday === 0, false)),
-								Object.keys(account.days).length === 0 ? null : h(CompactSpark, { t, account, at })),
+									metric('input', inputText, metricLabels.input, inputValue === 0, false),
+									metric('output', outputText, metricLabels.output, outputValue === 0, false)),
+								account.days !== null && typeof account.days === 'object' && Object.keys(account.days).length > 0 ? h(CompactSpark, { t, account, at }) : null),
 							h('div', { className: 'pu-line' },
-								metric('requests', requestsText, copy(t('usageRequests'), { requests: requestsText }), account.requests === 0, true),
-								metric('failures', failuresText, copy(t('usageFailures'), { failures: failuresText }), account.failures === 0, false))))))
+								metric('requests', requestsText, metricLabels.requests, requestsValue === 0, true),
+								metric('failures', failuresText, metricLabels.failures, failuresValue === 0, false))))))
 			return h(DshHoverCard, {
 				grouped: true,
 				side: 'start',
@@ -9570,7 +9799,7 @@ function ProviderMark({ id, name }) {
 				anchor: row,
 				content: h(HoverDetails, {
 					title: account.label,
-					caption: providerName,
+					caption: activeWindow === 'today' ? providerName : `${providerName} · ${windowLabel}`,
 					status: availabilityLabel,
 					tone: problemTone,
 					rows: detailRows,
@@ -9588,6 +9817,7 @@ function ProviderMark({ id, name }) {
 			const state = useSnapshot(controller)
 			const [balanceStatus, setBalanceStatus] = React.useState(null)
 			const [collapsed, setCollapsed] = React.useState(readUsageCollapse)
+			const [usageWindow, setUsageWindow] = React.useState(readUsageWindow)
 			const panelId = React.useId()
 			const at = Date.now()
 			const toggleCollapsed = (kind, value) => {
@@ -9719,6 +9949,7 @@ function ProviderMark({ id, name }) {
 										id: `${rowsId}-account-${index}`,
 										collapsed: accountCollapsed,
 										onToggle: () => toggleCollapsed('accounts', accountKey),
+										window: usageWindow,
 									})
 								}))))
 				}))
@@ -9727,10 +9958,31 @@ function ProviderMark({ id, name }) {
 			const updatedTime = updatedAt === 0 ? '' : relativeTime(t, updatedAt)
 			const updatedLabel = updatedAt === 0 ? '' : copy(t('updatedAt'), { time: updatedTime })
 			const refreshLabel = t(state.balancePending ? 'refreshingBalances' : 'refreshBalances')
+			const windowOptions = [
+				{ id: 'today', label: t('usageWindowToday') },
+				{ id: '7d', label: t('usageWindow7d') },
+				{ id: 'all', label: t('usageWindowAll') },
+			]
 			return h('div', { className: 'pu-panel' },
 				h('div', { className: 'pu-toolbar' },
 					updatedAt === 0 ? h('span') : h('span', { className: 'pu-meta', 'aria-label': updatedLabel },
 						h(MetricGlyph, { kind: 'clock' }), updatedTime),
+					h('div', {
+						className: 'pu-windowSeg',
+						role: 'group',
+						'aria-label': t('usageWindowLabel'),
+						'data-usage-window-picker': 'true',
+					}, windowOptions.map((option) => h('button', {
+						key: option.id,
+						type: 'button',
+						className: 'pu-windowBtn',
+						'data-usage-window': option.id,
+						'aria-pressed': usageWindow === option.id,
+						onClick: () => {
+							setUsageWindow(option.id)
+							saveUsageWindow(option.id)
+						},
+					}, option.label))),
 					h('span', { className: 'pu-actions' },
 						balanceStatus === null ? null : h('span', { className: 'pu-status', role: 'status', 'aria-live': 'polite' },
 							h(UsageTip, { tone: statusTone, label: balanceStatus.text })),

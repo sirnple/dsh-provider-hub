@@ -218,7 +218,7 @@ globalThis.fetch = async (url, init) => {
   assert.deepEqual(chunks.map((chunk) => chunk.type), ['block-start', 'text-delta', 'block-end', 'usage', 'finish'], chunks.map((chunk) => chunk.type).join(','))
   assert.equal(chunks[1].text, 'Hello')
   assert.equal(chunks[2].block.text, 'Hello')
-  assert.deepEqual(chunks[3].usage, { inputTokens: 12, outputTokens: 3, cacheReadTokens: 4, totalTokens: 15 })
+  assert.deepEqual(chunks[3].usage, { inputTokens: 8, outputTokens: 3, cacheReadTokens: 4, totalTokens: 15 })
   assert.equal(chunks[4].reason.kind, 'stop')
 
   stream = TOOL_STREAM
@@ -229,6 +229,34 @@ globalThis.fetch = async (url, init) => {
   assert.equal(ended.block.type, 'tool-call')
   assert.equal(ended.block.name, 'shell')
   assert.equal(ended.block.arguments, '{"cmd":"ls"}')
+
+  // DISJOINT TokenUsage boundaries: raw input_tokens includes cached_tokens;
+  // inputTokens excludes cached tokens while totalTokens stays rawInput + output.
+  const usageCases = [
+    { name: 'cached === 0', cached: 0, expected: { inputTokens: 12, outputTokens: 3, cacheReadTokens: 0, totalTokens: 15 } },
+    { name: '0 < cached < rawInput', cached: 4, expected: { inputTokens: 8, outputTokens: 3, cacheReadTokens: 4, totalTokens: 15 } },
+    { name: 'cached === rawInput', cached: 12, expected: { inputTokens: 0, outputTokens: 3, cacheReadTokens: 12, totalTokens: 15 } },
+    { name: 'cached > rawInput clamps inputTokens to 0', cached: 20, expected: { inputTokens: 0, outputTokens: 3, cacheReadTokens: 20, totalTokens: 15 } },
+  ]
+  for (const item of usageCases) {
+    stream = sse([{
+      event: 'response.completed',
+      data: {
+        type: 'response.completed',
+        response: { usage: { input_tokens: 12, output_tokens: 3, input_tokens_details: { cached_tokens: item.cached } } },
+      },
+    }])
+    const usageChunks = []
+    for await (const chunk of adapter.stream({ provider: 'grok-build', model: 'grok-4.7', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })) usageChunks.push(chunk)
+    const usage = usageChunks.find((chunk) => chunk.type === 'usage')?.usage
+    assert.deepEqual(usage, item.expected, `Grok usage ${item.name}`)
+    if (item.cached <= 12) {
+      assert.equal(usage.inputTokens + usage.cacheReadTokens + usage.outputTokens, usage.totalTokens, `Grok disjoint invariant ${item.name}`)
+    } else {
+      assert.equal(usage.inputTokens, 0, 'Grok inputTokens clamps to 0 when cached > rawInput')
+    }
+  }
+  console.log('ok 4b Grok DISJOINT usage boundaries: cached 0 / less / equal / greater than rawInput')
   stream = TEXT_STREAM
   host.disposers.forEach((dispose) => dispose())
   console.log('ok 4 responses stream maps to harness chunks')

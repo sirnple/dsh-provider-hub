@@ -598,7 +598,13 @@ async function mount(locale = 'en', options = {}) {
   check(info?.getAttribute('data-tone') === 'info', 'the no-quota hint uses a muted info icon', info?.getAttribute('data-tone'))
   check(page.container.querySelector('[role="progressbar"]') === null, 'no meters are invented for it')
   const xaiStats = [...page.container.querySelectorAll('.pu-metric')]
-  check(xaiStats.length === 5 && xaiStats.map((node) => node.querySelector('.pu-metricValue')?.textContent).join(',') === '0,0,0,2,0' && xaiStats[3]?.getAttribute('aria-label') === 'Requests today: 2', 'local usage still renders in the two-line icon block for it', xaiStats.map((node) => node.textContent).join(','))
+  check(xaiStats.length === 5 && xaiStats.map((node) => node.querySelector('.pu-metricValue')?.textContent).join(',') === '0,0,0,0,0' && xaiStats[3]?.getAttribute('aria-label') === 'Requests today: 0', 'today usage counts only day buckets: empty days with account.requests 2 renders today requests 0', xaiStats.map((node) => node.textContent).join(','))
+  const xaiAllButton = page.container.querySelector('[data-usage-window="all"]')
+  await act(async () => { xaiAllButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+  await flush(6)
+  const xaiAllStats = [...page.container.querySelectorAll('.pu-metric')]
+  check(xaiAllStats.length === 5 && xaiAllStats.map((node) => node.querySelector('.pu-metricValue')?.textContent).join(',') === '49,40,9,2,0' && xaiAllStats[0]?.getAttribute('aria-label') === 'All-time total tokens: 49' && xaiAllStats[3]?.getAttribute('aria-label') === 'All-time requests: 2', 'switching to all renders lifetime account totals 49/40/9/2/0', xaiAllStats.map((node) => node.textContent).join(','))
+  window.localStorage.removeItem('dsh-provider-hub:usage-window')
   await page.unmount()
 }
 

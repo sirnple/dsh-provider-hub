@@ -17,11 +17,18 @@ import { scheduleOutsideHotReload, subscribeExternalCompaction, withExternalComp
 import { cleanupStaleClientStaging, getClientSourcePreference, handleAgentClientAction, listAgentClientsStatus, resolveManagedClientLaunch } from './agent-clients.js'
 
 const GROK_ACP_PROXY_PATH = fileURLToPath(new URL('./grok-acp-proxy.js', import.meta.url))
+export const LOGIN_JOB_TTL_MS = 15 * 60_000
 
 function removeDirIfEmpty(dir) {
   try {
     if (readdirSync(dir).length === 0) rmdirSync(dir)
   } catch {}
+}
+function clearLoginTimeout(job) {
+  if (job && job.timeoutTimer !== undefined) {
+    clearTimeout(job.timeoutTimer)
+    job.timeoutTimer = undefined
+  }
 }
 
 /** Cordis 插件名（cordis.patch.yml 里条目的 name）。 */
@@ -300,6 +307,7 @@ function parseJsonFormat(stdout) {
 				stopReason: typeof value.stopReason === 'string' ? value.stopReason : undefined,
 				sessionId: typeof value.sessionId === 'string' ? value.sessionId : undefined,
 				usage: value.usage,
+				model: typeof value.model === 'string' ? value.model : undefined,
 			}
 		} catch {
 		}
@@ -318,6 +326,7 @@ function parseStreamingJson(stdout) {
 	let sessionId
 	let error
 	let usage
+	let model
 	let sawEnd = false
 	for (const line of stdout.split(/\r?\n/)) {
 		const trimmed = line.trim()
@@ -329,6 +338,7 @@ function parseStreamingJson(stdout) {
 			continue
 		}
 		if (event === null || typeof event !== 'object') continue
+		if (typeof event.model === 'string' && event.model.trim().length > 0) model = event.model
 		switch (event.type) {
 			case 'text':
 				if (typeof event.data === 'string') text += event.data
@@ -351,7 +361,7 @@ function parseStreamingJson(stdout) {
 				break
 		}
 	}
-	return { text, stopReason, sessionId, error, sawEnd, usage }
+	return { text, stopReason, sessionId, error, sawEnd, usage, ...(model === undefined ? {} : { model }) }
 }
 
 function permissionDenials(stderr) {
@@ -420,7 +430,7 @@ class GrokSubagentProvider {
 			inFlightReleased = true
 			decrementInFlight('grok-build', ledgerAccount.id)
 		}
-		usageAttempt(this.name, ledgerRef)
+		usageAttempt(this.name, ledgerRef, settings.model || undefined)
 
 		let stdout = ''
 		let stderr = ''
@@ -509,6 +519,7 @@ class GrokSubagentProvider {
 		})
 
 		let observedUsage
+		let observedModel
 		const result = exitPromise.then(({ code, sig, error }) => {
 			settled = true
 			releaseInFlight()
@@ -581,13 +592,16 @@ class GrokSubagentProvider {
 		function parseForStopReason() {
 			const parsed = settings.outputFormat === 'json' ? parseJsonFormat(stdout) : parseStreamingJson(stdout)
 			observedUsage = parsed.usage
+			if (typeof parsed.model === 'string' && parsed.model.trim().length > 0) observedModel = parsed.model
 			return parsed
 		}
 		// Record the settled call once, after the parser has seen the final spend
 		// fields. Cancellation is not treated as a provider failure.
 		result.then((outcome) => {
+			const model = observedModel || settings.model || undefined
 			usageOutcome(this.name, ledgerRef, {
 				usage: normalizedTokenUsage(observedUsage),
+				...(model ? { model } : {}),
 				failure: outcome.stopReason === 'error'
 					? { code: /429|rate.?limit|quota|resource.?exhaust/i.test(outcome.diagnostic ?? '') ? 'QUOTA' : 'PROVIDER_ERROR', message: String(outcome.diagnostic ?? '').slice(0, 200) }
 					: null,
@@ -741,6 +755,7 @@ export function apply(ctx, config) {
 			disposed = true
 			unsubscribe()
 			clearTimeout(timer)
+			if (editorCtx === child) editorCtx = undefined
 		}, 'provider-agents: project saved Grok ACP profiles')
 	})
 
@@ -751,6 +766,17 @@ export function apply(ctx, config) {
 		let testing = false
 		let accountTesting = false
 		const loginJobs = new Map()
+		child.effect(() => () => {
+			for (const job of loginJobs.values()) {
+				clearLoginTimeout(job)
+				try { job.child?.kill() } catch {}
+				if (job.home && !job.committed) {
+					try { rmSync(job.home, { recursive: true, force: true }) } catch {}
+				}
+				if (job.home) removeDirIfEmpty(dirname(job.home))
+			}
+			loginJobs.clear()
+		}, 'provider-agents: Grok login cleanup')
 		child.effect(() => child.connection.fetch.register({
 			path: '/api/provider-agents-catalog',
 			methods: ['GET'],
@@ -774,8 +800,12 @@ export function apply(ctx, config) {
 				}
 				if (input?.action === 'login-start') {
 					for (const prev of loginJobs.values()) {
+						clearLoginTimeout(prev)
 						try { prev.child?.kill() } catch {}
-						if (prev.home && !prev.committed) { try { rmSync(prev.home, { recursive: true, force: true }) } catch {} }
+						if (prev.home && !prev.committed) {
+							try { rmSync(prev.home, { recursive: true, force: true }) } catch {}
+							removeDirIfEmpty(dirname(prev.home))
+						}
 					}
 					loginJobs.clear()
 					const id = `grok-login-${Date.now().toString(36)}`
@@ -806,6 +836,17 @@ export function apply(ctx, config) {
 					child.on('error', (error) => { job.exitCode = -1; job.output = `官方登录进程启动失败：${error.message}` })
 					child.on('exit', (code) => { job.exitCode = code ?? -1 })
 					loginJobs.set(id, job)
+					job.timeoutTimer = setTimeout(() => {
+						job.timeoutTimer = undefined
+						if (loginJobs.get(id) !== job) return
+						loginJobs.delete(id)
+						try { job.child?.kill() } catch {}
+						if (job.home && !job.committed) {
+							try { rmSync(job.home, { recursive: true, force: true }) } catch {}
+							removeDirIfEmpty(dirname(job.home))
+						}
+					}, LOGIN_JOB_TTL_MS)
+					job.timeoutTimer.unref?.()
 					for (let n = 0; n < 15 && job.exitCode === null && !(job.authUrl && job.deviceCode); n += 1) {
 						await new Promise((resolve) => setTimeout(resolve, 100))
 					}
@@ -829,6 +870,7 @@ export function apply(ctx, config) {
 					const job = [...loginJobs.values()].at(-1)
 					if (job) {
 						loginJobs.delete(job.id)
+						clearLoginTimeout(job)
 						try { job.child?.kill() } catch {}
 						if (job.home && !job.committed) {
 							try { rmSync(job.home, { recursive: true, force: true }) } catch {}
@@ -859,6 +901,7 @@ export function apply(ctx, config) {
 					}
 					if (!authReady) {
 						loginJobs.delete(job.id)
+						clearLoginTimeout(job)
 						try { rmSync(job.home, { recursive: true, force: true }) } catch {}
 						removeDirIfEmpty(dirname(job.home))
 						return jsonReply({ ok: false, error: `官方登录未生成 auth.json（exit ${job.exitCode}）。${job.output.trim().slice(-900)}` })
@@ -875,6 +918,7 @@ export function apply(ctx, config) {
 							try { rmSync(job.home, { recursive: true, force: true }) } catch {}
 							removeDirIfEmpty(dirname(job.home))
 							loginJobs.delete(job.id)
+							clearLoginTimeout(job)
 							const msg = `账号「${existing.label}」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。`
 							return jsonReply({
 								ok: false,
@@ -892,8 +936,9 @@ export function apply(ctx, config) {
 					const next = { version: 1, accounts: [...current.accounts, { id: job.id, label, home: job.home, active: current.accounts.length === 0, autoLabel: true, ...(newKey ? { identityKey: newKey } : {}) }], loadBalance: current.loadBalance === true }
 					try {
 						job.committed = true
-						await projectGrokAccounts(ctx, settings, next)
+						await projectGrokAccounts(editorCtx ?? ctx, settings, next)
 						loginJobs.delete(job.id)
+						clearLoginTimeout(job)
 						return jsonReply({ ok: true, added: true, accounts: listAccounts(next), loadBalance: next.loadBalance === true, login: { id: job.id, status: 'authenticated', message: `已完成登录并添加账号「${label}」。` } })
 					} catch (error) { return jsonReply({ ok: false, error: String(error?.message ?? error).slice(0, 500) }) }
 				}
@@ -920,7 +965,7 @@ export function apply(ctx, config) {
 				}
 				try {
 					const next = mutateAccounts(current, input)
-					await applyAccountStore(ctx, settings, next)
+					await applyAccountStore(editorCtx ?? ctx, settings, next)
 					return jsonReply({ ok: true, accounts: listAccounts(next), loadBalance: next.loadBalance === true })
 				} catch (error) {
 					return jsonReply({ ok: false, error: String(error?.message ?? error).slice(0, 500) })

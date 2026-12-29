@@ -52,6 +52,7 @@ const {
   DEFAULT_DOWNLOAD_TIMEOUT_MS,
   MAX_REDIRECTS,
   DEFAULT_PROBE_TIMEOUT_MS,
+  MAX_SYSTEM_VERSION_CACHE,
   GROK_INSTALL_HOME_DIR,
   AGENT_CLIENT_SPECS,
   AgentClientError,
@@ -67,6 +68,7 @@ const {
   resolveClientCatalog,
   resolveManagedClientLaunch,
   probeExecutableVersion,
+  probeExecutableVersionAsync,
   clearClientSystemVersionCache,
   resolveNpmInvocation,
   validateDownloadUrl,
@@ -3258,6 +3260,128 @@ async function main() {
     evidence.resolveAgy = { legacy: legacySystem, managed: managedExe, system: systemPath, pathFallback: pathAgy, afterUninstall: systemPath }
   })
 
+  // =========================================================================
+  // 12. Async version probes, concurrent status single-flight and cache cap
+  // =========================================================================
+  await runSection('12. Async version probes, status single-flight and version cache cap', async () => {
+    const probeRoot = join(ROOT, 'async-version-probe')
+    mkdirSync(probeRoot, { recursive: true })
+    function executableFor(name, scriptText) {
+      const script = join(probeRoot, `${name}.mjs`)
+      writeFileSync(script, scriptText)
+      if (HOST_PLATFORM === 'win32') {
+        const wrapper = join(probeRoot, `${name}.cmd`)
+        writeFileSync(wrapper, `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`)
+        return wrapper
+      }
+      const wrapper = join(probeRoot, name)
+      writeFileSync(wrapper, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`)
+      chmodSync(wrapper, 0o755)
+      return wrapper
+    }
+
+    same(await probeExecutableVersionAsync('', { timeoutMs: 500 }), '', 'async version probe empty path resolves empty string')
+    same(await probeExecutableVersionAsync(null, { timeoutMs: 500 }), '', 'async version probe non-string resolves empty string')
+    const missingPath = join(probeRoot, HOST_PLATFORM === 'win32' ? 'missing-version.cmd' : 'missing-version')
+    same(await probeExecutableVersionAsync(missingPath, { timeoutMs: 1000, platform: HOST_PLATFORM }), '', 'async version probe missing executable resolves empty string')
+
+    const slowExe = executableFor('slow-async-version', "setTimeout(() => { console.log('v3.4.5') }, 900)\n")
+    let slowSettled = false
+    let timerFired = false
+    const slowStart = Date.now()
+    const pending = probeExecutableVersionAsync(slowExe, { timeoutMs: 5000, platform: HOST_PLATFORM })
+    pending.then(() => { slowSettled = true })
+    await new Promise((resolve) => { setTimeout(() => { timerFired = true; resolve() }, 180) })
+    ok(timerFired && slowSettled === false, 'event-loop timer fires while the async version probe is still running')
+    const slowVersion = await pending
+    same(slowVersion, '3.4.5', 'async version probe parses version after delayed child output')
+    ok(Date.now() - slowStart >= 700 && slowSettled === true, 'async version probe resolves only after child close')
+
+    const timeoutExe = executableFor('timeout-async-version', "setTimeout(() => { console.log('v9.9.9') }, 5000)\n")
+    const timeoutStart = Date.now()
+    const timedOutVersion = await probeExecutableVersionAsync(timeoutExe, { timeoutMs: 180, platform: HOST_PLATFORM })
+    const timeoutElapsed = Date.now() - timeoutStart
+    same(timedOutVersion, '', 'timed-out async version probe resolves empty version')
+    ok(timeoutElapsed >= 120 && timeoutElapsed < 3000, `async version probe timeout resolves in ${timeoutElapsed}ms without waiting for child 5000ms output`)
+    await sleep(250)
+
+    const statusRoot = join(ROOT, 'status-singleflight')
+    const statusBin = join(statusRoot, 'bin')
+    mkdirSync(statusBin, { recursive: true })
+    const statusCounter = join(statusRoot, 'invocations.log')
+    writeFileSync(statusCounter, '')
+    const statusScript = [
+      "import { appendFileSync } from 'node:fs'",
+      `appendFileSync(${JSON.stringify(statusCounter)}, 'invoked\\n')`,
+      "setTimeout(() => { console.log('auggie 7.8.9') }, 350)",
+    ].join('\n')
+    const statusScriptPath = join(statusRoot, 'slow-auggie.mjs')
+    writeFileSync(statusScriptPath, statusScript)
+    let statusExe
+    if (HOST_PLATFORM === 'win32') {
+      statusExe = join(statusBin, 'auggie.cmd')
+      writeFileSync(statusExe, `@echo off\r\n"${process.execPath}" "${statusScriptPath}" %*\r\n`)
+    } else {
+      statusExe = join(statusBin, 'auggie')
+      writeFileSync(statusExe, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(statusScriptPath)} "$@"\n`)
+      chmodSync(statusExe, 0o755)
+    }
+    const statusEnv = { ...process.env }
+    for (const key of Object.keys(statusEnv)) if (/^path$/i.test(key)) delete statusEnv[key]
+    Object.assign(statusEnv, {
+      DSH_HOME: join(statusRoot, 'dsh'),
+      PATH: statusBin,
+      HOME: join(statusRoot, 'home'),
+      USERPROFILE: join(statusRoot, 'home'),
+      LOCALAPPDATA: join(statusRoot, 'localappdata'),
+      APPDATA: join(statusRoot, 'appdata'),
+      GROK_HOME: join(statusRoot, 'grok-home'),
+    })
+    const statusOptions = { env: statusEnv, platform: HOST_PLATFORM, arch: HOST_ARCH, probeTimeoutMs: 3000 }
+    clearClientSystemVersionCache()
+    const concurrentA = listAgentClientsStatus(statusOptions)
+    const concurrentB = listAgentClientsStatus(statusOptions)
+    const [statusA, statusB] = await Promise.all([concurrentA, concurrentB])
+    for (const [label, status] of [['first', statusA], ['second', statusB]]) {
+      const row = status.providers.find((provider) => provider.id === 'auggie')
+      ok(row?.systemInstalled === true, `${label} concurrent status reports fake system auggie installed`)
+      same(row?.systemPath, statusExe, `${label} concurrent status resolves fake system auggie path`)
+      same(row?.systemVersion, '7.8.9', `${label} concurrent status receives single-flight probed version`)
+    }
+    const statusInvocations = () => readFileSync(statusCounter, 'utf8').trim().split(/\r?\n/).filter(Boolean).length
+    same(statusInvocations(), 1, 'two concurrent listAgentClientsStatus calls share one version probe')
+    const statusCached = await listAgentClientsStatus(statusOptions)
+    same(statusCached.providers.find((provider) => provider.id === 'auggie')?.systemVersion, '7.8.9', 'sequential status gets cached version')
+    same(statusInvocations(), 1, 'sequential status reads the version cache without spawning again')
+    const statusRefreshed = await listAgentClientsStatus({ ...statusOptions, refresh: true })
+    same(statusRefreshed.providers.find((provider) => provider.id === 'auggie')?.systemVersion, '7.8.9', 'refresh re-probes and returns same version')
+    same(statusInvocations(), 2, 'refresh forces a second version probe after cache clear')
+
+    same(MAX_SYSTEM_VERSION_CACHE, 128, 'MAX_SYSTEM_VERSION_CACHE is 128')
+    const capRoot = join(ROOT, 'version-cache-cap')
+    const capCache = new Map()
+    const capKeys = []
+    for (let index = 0; index < MAX_SYSTEM_VERSION_CACHE + 1; index += 1) {
+      const bin = join(capRoot, `bin-${index}`)
+      mkdirSync(bin, { recursive: true })
+      const exe = join(bin, HOST_PLATFORM === 'win32' ? 'auggie.cmd' : 'auggie')
+      writeFileSync(exe, 'fake system auggie fixture\n')
+      const env = { ...statusEnv, DSH_HOME: join(capRoot, 'dsh'), PATH: bin }
+      const row = await getAgentClientStatus('auggie', {
+        env, platform: HOST_PLATFORM, arch: HOST_ARCH,
+        versionCache: capCache, versionCacheTtlMs: 3_600_000,
+        probeSystemVersion: async () => '1.2.3',
+      })
+      same(row.systemVersion, '1.2.3', `cache-cap probe ${index} returns fixture version`)
+      capKeys.push(`auggie|${HOST_PLATFORM}|${exe}`)
+    }
+    same(capCache.size, MAX_SYSTEM_VERSION_CACHE, 'version cache retains exactly 128 entries after 129 probes')
+    notOk(capCache.has(capKeys[0]), 'version cache evicts the earliest inserted key at the 129th entry')
+    ok(capCache.has(capKeys[1]), 'version cache retains the second key after eviction')
+    ok(capCache.has(capKeys[capKeys.length - 1]), 'version cache retains the newest key')
+    same(capCache.get(capKeys[capKeys.length - 1])?.version, '1.2.3', 'retained cache entry carries probed version')
+  })
+
 }
 
 function equalRegistryUrl(actual, expected, message) {
@@ -3293,5 +3417,3 @@ if (cleanupError || remnants) {
   console.error(`FAILED — ${sections.length} sections passed, failed=${failed}, assertions=${passed}, temp remnants=0`)
 }
 process.exit(exitCode)
-
-

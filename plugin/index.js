@@ -135,6 +135,7 @@ export const CANONICAL_PROVIDER_NAMES = Object.freeze({ google: 'Gemini API', ch
 
 /** How often a dirty ledger is flushed to disk. */
 const USAGE_FLUSH_MS = 10_000
+const ACP_USAGE_POLL_MS = 3_000
 /** Day buckets older than this are dropped on load and on write. */
 const USAGE_RETENTION_DAYS = 90
 
@@ -629,6 +630,99 @@ function count(value) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
 }
 
+export const MAX_MODELS_PER_ACCOUNT = 64
+
+/** Trim a model id, drop empty values, and cap it at 120 characters. */
+export function normalizeModelId(value) {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  return trimmed.length === 0 ? '' : trimmed.slice(0, 120)
+}
+
+function emptyModelStats(withActivity) {
+  return withActivity
+    ? { requests: 0, failures: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, lastUsedAt: 0 }
+    : { requests: 0, failures: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+}
+
+function normalizeModelStats(raw, withActivity) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const stats = {
+    requests: count(raw.requests),
+    failures: count(raw.failures),
+    input: count(raw.input),
+    output: count(raw.output),
+    cacheRead: count(raw.cacheRead),
+    cacheWrite: count(raw.cacheWrite),
+  }
+  if (withActivity) {
+    stats.reasoning = count(raw.reasoning)
+    stats.lastUsedAt = typeof raw.lastUsedAt === 'number' && Number.isFinite(raw.lastUsedAt) ? raw.lastUsedAt : 0
+  }
+  return stats
+}
+
+function trimModelMap(models, withActivity) {
+  const entries = Object.entries(models)
+  if (entries.length <= MAX_MODELS_PER_ACCOUNT) return models
+  const ranked = entries.map(([id, stats], index) => ({ id, stats, index }))
+  ranked.sort((left, right) => {
+    const leftActive = withActivity ? Number(left.stats.lastUsedAt) || 0 : 0
+    const rightActive = withActivity ? Number(right.stats.lastUsedAt) || 0 : 0
+    if (rightActive !== leftActive) return rightActive - leftActive
+    const byRequests = count(right.stats.requests) - count(left.stats.requests)
+    if (byRequests !== 0) return byRequests
+    return right.index - left.index
+  })
+  return Object.fromEntries(ranked.slice(0, MAX_MODELS_PER_ACCOUNT).map(entry => [entry.id, entry.stats]))
+}
+
+function normalizeModelsMap(raw, withActivity) {
+  const models = {}
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return models
+  for (const [rawId, rawStats] of Object.entries(raw)) {
+    const id = normalizeModelId(rawId)
+    if (id.length === 0) continue
+    const stats = normalizeModelStats(rawStats, withActivity)
+    if (stats === undefined) continue
+    const existing = models[id]
+    if (existing === undefined) {
+      models[id] = stats
+      continue
+    }
+    for (const field of ['requests', 'failures', 'input', 'output', 'cacheRead', 'cacheWrite']) {
+      existing[field] += stats[field]
+    }
+    if (withActivity) {
+      existing.reasoning += stats.reasoning
+      existing.lastUsedAt = Math.max(existing.lastUsedAt, stats.lastUsedAt)
+    }
+  }
+  return trimModelMap(models, withActivity)
+}
+
+function ensureModels(container) {
+  if (container.models === null || typeof container.models !== 'object' || Array.isArray(container.models)) {
+    container.models = {}
+  }
+  return container.models
+}
+
+function ensureModelStats(models, modelId, withActivity) {
+  const stats = normalizeModelStats(models[modelId], withActivity) ?? emptyModelStats(withActivity)
+  models[modelId] = stats
+  return stats
+}
+
+function trimContainerModels(container, withActivity) {
+  if (container === null || typeof container !== 'object') return
+  const models = container.models
+  if (models !== null && typeof models === 'object' && !Array.isArray(models)
+    && Object.keys(models).length > MAX_MODELS_PER_ACCOUNT) {
+    container.models = trimModelMap(models, withActivity)
+  }
+}
+
 /** Trim the ledger to the retention window and normalize every row. */
 function pruneUsage() {
   const cutoff = Date.now() - USAGE_RETENTION_DAYS * 86_400_000
@@ -656,13 +750,19 @@ function pruneUsage() {
     for (const [day, bucket] of Object.entries(raw.days ?? {})) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || bucket === null || typeof bucket !== 'object') continue
       if (Date.parse(`${day}T00:00:00`) < cutoff) continue
-      row.days[day] = {
+      const dayBucket = {
         requests: count(bucket.requests),
         failures: count(bucket.failures),
         input: count(bucket.input),
         output: count(bucket.output),
+        cacheRead: count(bucket.cacheRead),
+        cacheWrite: count(bucket.cacheWrite),
       }
+      const dayModels = normalizeModelsMap(bucket.models, false)
+      if (Object.keys(dayModels).length > 0) dayBucket.models = dayModels
+      row.days[day] = dayBucket
     }
+    row.models = normalizeModelsMap(raw.models, true)
     accounts[key] = row
   }
   usage.accounts = accounts
@@ -723,7 +823,7 @@ function saveUsage() {
   try {
     pruneUsage()
     mkdirSync(dirname(file), { recursive: true })
-    const temporary = `${file}.tmp`
+    const temporary = `${file}.${process.pid}.tmp`
     usage.updatedAt = Date.now()
     writeFileSync(temporary, JSON.stringify({ version: 1, ...usage }), 'utf8')
     renameSync(temporary, file)
@@ -751,10 +851,16 @@ function usageRow(providerId, ref) {
       reasoning: 0,
       lastUsedAt: 0,
       days: {},
+      models: {},
     }
     usage.accounts[key] = row
   }
   if (row.days === undefined || row.days === null || typeof row.days !== 'object') row.days = {}
+  if (row.models === undefined || row.models === null || typeof row.models !== 'object' || Array.isArray(row.models)) {
+    row.models = {}
+  } else {
+    trimContainerModels(row, true)
+  }
   return row
 }
 
@@ -763,18 +869,38 @@ function usageDay(row, at = Date.now()) {
   const day = localDay(at)
   let bucket = row.days[day]
   if (bucket === undefined) {
-    bucket = { requests: 0, failures: 0, input: 0, output: 0 }
+    bucket = { requests: 0, failures: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     row.days[day] = bucket
+  }
+  if (Object.prototype.hasOwnProperty.call(bucket, 'models')) {
+    const models = bucket.models
+    if (models === null || typeof models !== 'object' || Array.isArray(models) || Object.keys(models).length === 0) {
+      delete bucket.models
+    } else {
+      trimContainerModels(bucket, false)
+    }
   }
   return bucket
 }
 
 /** Record the start of one model attempt for an account. */
-function recordAttempt(providerId, ref) {
+function recordAttempt(providerId, ref, model) {
   const row = usageRow(providerId, ref)
+  const now = Date.now()
   row.requests += 1
-  row.lastUsedAt = Date.now()
-  usageDay(row).requests += 1
+  row.lastUsedAt = now
+  const bucket = usageDay(row, now)
+  bucket.requests += 1
+  const modelId = normalizeModelId(model)
+  if (modelId.length > 0) {
+    const rowModel = ensureModelStats(ensureModels(row), modelId, true)
+    rowModel.requests += 1
+    rowModel.lastUsedAt = now
+    trimContainerModels(row, true)
+    const dayModel = ensureModelStats(ensureModels(bucket), modelId, false)
+    dayModel.requests += 1
+    trimContainerModels(bucket, false)
+  }
   usageDirty = true
 }
 
@@ -783,8 +909,14 @@ function recordAttempt(providerId, ref) {
  * A non-error finish proves the account just answered, so it clears the
  * sticky availability marker while keeping the historical failure counters.
  */
-function recordOutcome(providerId, ref, tokenUsage, failure, completed = false) {
+function recordOutcome(providerId, ref, tokenUsage, failure, completed = false, model) {
   const row = usageRow(providerId, ref)
+  const now = Date.now()
+  const modelId = normalizeModelId(model)
+  let bucket
+  let rowModel
+  let dayModel
+  let touchedModel = false
   if (tokenUsage !== null && typeof tokenUsage === 'object') {
     const input = count(tokenUsage.inputTokens)
     const output = count(tokenUsage.outputTokens)
@@ -796,20 +928,50 @@ function recordOutcome(providerId, ref, tokenUsage, failure, completed = false) 
     row.cacheRead += cacheRead
     row.cacheWrite += cacheWrite
     row.reasoning += reasoning
-    const bucket = usageDay(row)
+    bucket = usageDay(row, now)
     bucket.input += input
     bucket.output += output
+    bucket.cacheRead = count(bucket.cacheRead) + cacheRead
+    bucket.cacheWrite = count(bucket.cacheWrite) + cacheWrite
+    if (modelId.length > 0) {
+      rowModel = ensureModelStats(ensureModels(row), modelId, true)
+      rowModel.input += input
+      rowModel.output += output
+      rowModel.cacheRead += cacheRead
+      rowModel.cacheWrite += cacheWrite
+      rowModel.reasoning += reasoning
+      rowModel.lastUsedAt = now
+      dayModel = ensureModelStats(ensureModels(bucket), modelId, false)
+      dayModel.input += input
+      dayModel.output += output
+      dayModel.cacheRead += cacheRead
+      dayModel.cacheWrite += cacheWrite
+      touchedModel = true
+    }
   }
   if (failure !== null && typeof failure === 'object') {
     row.failures += 1
-    usageDay(row).failures += 1
+    bucket = bucket ?? usageDay(row, now)
+    bucket.failures += 1
     row.lastError = {
       code: typeof failure.code === 'string' ? failure.code : '',
       message: typeof failure.message === 'string' ? failure.message.slice(0, 300) : '',
-      at: Date.now(),
+      at: now,
+    }
+    if (modelId.length > 0) {
+      rowModel = rowModel ?? ensureModelStats(ensureModels(row), modelId, true)
+      rowModel.failures += 1
+      rowModel.lastUsedAt = now
+      dayModel = dayModel ?? ensureModelStats(ensureModels(bucket), modelId, false)
+      dayModel.failures += 1
+      touchedModel = true
     }
   } else if (completed === true && row.lastError !== null && row.lastError !== undefined) {
     row.lastError = null
+  }
+  if (modelId.length > 0 && touchedModel) {
+    trimContainerModels(row, true)
+    if (bucket !== undefined) trimContainerModels(bucket, false)
   }
   usageDirty = true
 }
@@ -819,12 +981,12 @@ function recordSwitch(providerId, fromRef, toRef, failure) {
   if (typeof fromRef === 'string' && fromRef.length > 0) {
     const row = usageRow(providerId, fromRef)
     row.switches += 1
-    row.failures += 1
-    usageDay(row).failures += 1
-    row.lastError = {
-      code: typeof failure?.code === 'string' ? failure.code : '',
-      message: typeof failure?.message === 'string' ? failure.message.slice(0, 300) : '',
-      at: Date.now(),
+    if (failure !== null && typeof failure === 'object') {
+      row.lastError = {
+        code: typeof failure.code === 'string' ? failure.code : '',
+        message: typeof failure.message === 'string' ? failure.message.slice(0, 300) : '',
+        at: Date.now(),
+      }
     }
   }
   if (typeof toRef === 'string' && toRef.length > 0) usageRow(providerId, toRef)
@@ -901,6 +1063,7 @@ function accountSnapshot(provider, account, entry, active, chatgptIdentities, ge
     lastUsedAt: count(row.lastUsedAt) || null,
     lastError,
     days: row.days ?? {},
+    models: row.models ?? {},
   }
 }
 
@@ -1870,14 +2033,15 @@ function failoverStream(ctx, provider, policy, options, next) {
  * @param {() => AsyncIterable<object>} next - downstream `llm/stream` chain.
  * @returns {AsyncIterable<object>} the unchanged chunk stream.
  */
-function usageStream(provider, ref, next) {
+function usageStream(provider, ref, next, model) {
   return (async function* accounting() {
+    const modelId = normalizeModelId(model)
     let tokenUsage
     let failure
     let completed = false
     incrementInFlight(provider.id, ref)
     try {
-      recordAttempt(provider.id, ref)
+      recordAttempt(provider.id, ref, modelId)
       for await (const chunk of next()) {
         if (chunk !== null && typeof chunk === 'object') {
           if (chunk.type === 'usage' && chunk.usage !== undefined) tokenUsage = chunk.usage
@@ -1891,7 +2055,7 @@ function usageStream(provider, ref, next) {
     } finally {
       // The failure wrapper breaks at the terminal chunk, which closes this
       // iterator: only a finally block can still account the attempt.
-      try { recordOutcome(provider.id, ref, tokenUsage, failure, completed) }
+      try { recordOutcome(provider.id, ref, tokenUsage, failure, completed, modelId) }
       finally { decrementInFlight(provider.id, ref) }
     }
   })()
@@ -1981,6 +2145,7 @@ export function apply(ctx, config) {
       outcome?.usage ?? null,
       outcome?.failure ?? null,
       outcome?.completed === true,
+      outcome?.model,
     ),
   })
   const providers = configuredProviders(config)
@@ -2031,7 +2196,7 @@ export function apply(ctx, config) {
   ctx.effect(() => {
     const timer = setInterval(() => {
       if (drainAcpUsageEvents() > 0) saveUsage()
-    }, 500)
+    }, ACP_USAGE_POLL_MS)
     timer.unref?.()
     return () => {
       clearInterval(timer)
@@ -2040,6 +2205,7 @@ export function apply(ctx, config) {
   }, 'provider-accounts: ACP usage inbox')
   ctx.effect(() => {
     const timer = setInterval(saveUsage, USAGE_FLUSH_MS)
+    timer.unref?.()
     return () => {
       clearInterval(timer)
       saveUsage()
@@ -2379,7 +2545,7 @@ export function apply(ctx, config) {
         ? balancedOAuthRef(config, CHATGPT_PROVIDER, CHATGPT_REF, options?.sessionId)
         : currentRef(ctx, provider)
       if (typeof ref !== 'string' || ref.length === 0) return next()
-      return usageStream(provider, ref, next)
+      return usageStream(provider, ref, next, options?.model)
     } catch (error) {
       warn(ctx, 'usage accounting failed, forwarding the request untouched', error)
       return next()

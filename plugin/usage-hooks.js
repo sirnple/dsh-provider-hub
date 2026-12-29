@@ -9,8 +9,8 @@ export function installUsageHooks(value) {
   hooks = value
 }
 
-export function usageAttempt(providerId, ref) {
-  try { hooks?.attempt?.(providerId, ref) } catch {}
+export function usageAttempt(providerId, ref, model) {
+  try { hooks?.attempt?.(providerId, ref, model) } catch {}
 }
 
 export function usageOutcome(providerId, ref, outcome) {

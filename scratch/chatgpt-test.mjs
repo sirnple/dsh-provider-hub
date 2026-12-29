@@ -176,9 +176,40 @@ try {
     assert.deepEqual(captured.body.include, ['reasoning.encrypted_content'])
     assert.deepEqual(chunks.filter((chunk) => chunk.type === 'text-delta').map((chunk) => chunk.text), ['hello', ' world'])
     assert.deepEqual(chunks.find((chunk) => chunk.type === 'block-end').block, { type: 'text', text: 'hello world' })
-    assert.deepEqual(chunks.find((chunk) => chunk.type === 'usage').usage, { inputTokens: 12, outputTokens: 3, cacheReadTokens: 4, totalTokens: 15 })
+    assert.deepEqual(chunks.find((chunk) => chunk.type === 'usage').usage, { inputTokens: 8, outputTokens: 3, cacheReadTokens: 4, totalTokens: 15 })
     assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'stop' } })
     console.log('ok 5 ChatGPT stream wire shape, text and usage')
+  }
+
+  // 5b. DISJOINT TokenUsage: cached input is removed from inputTokens while totalTokens stays rawInput + output.
+  {
+    const { ctx } = makeCtx(stored)
+    const adapter = bindChatGptAdapter(createChatGptAdapter(), ctx)
+    const cases = [
+      { name: 'cached === 0', cached: 0, expected: { inputTokens: 12, outputTokens: 3, cacheReadTokens: 0, totalTokens: 15 } },
+      { name: '0 < cached < rawInput', cached: 4, expected: { inputTokens: 8, outputTokens: 3, cacheReadTokens: 4, totalTokens: 15 } },
+      { name: 'cached === rawInput', cached: 12, expected: { inputTokens: 0, outputTokens: 3, cacheReadTokens: 12, totalTokens: 15 } },
+      { name: 'cached > rawInput clamps inputTokens to 0', cached: 20, expected: { inputTokens: 0, outputTokens: 3, cacheReadTokens: 20, totalTokens: 15 } },
+    ]
+    for (const item of cases) {
+      const events = sse([
+        ['response.completed', {
+          type: 'response.completed',
+          response: { usage: { input_tokens: 12, output_tokens: 3, input_tokens_details: { cached_tokens: item.cached } } },
+        }],
+      ])
+      globalThis.fetch = async () => new Response(events, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      const chunks = []
+      for await (const chunk of adapter.stream({ model: 'gpt-5.3-codex', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })) chunks.push(chunk)
+      const usage = chunks.find((chunk) => chunk.type === 'usage')?.usage
+      assert.deepEqual(usage, item.expected, `ChatGPT usage ${item.name}`)
+      if (item.cached <= 12) {
+        assert.equal(usage.inputTokens + usage.cacheReadTokens + usage.outputTokens, usage.totalTokens, `ChatGPT disjoint invariant ${item.name}`)
+      } else {
+        assert.equal(usage.inputTokens, 0, 'ChatGPT inputTokens clamps to 0 when cached > rawInput')
+      }
+    }
+    console.log('ok 5b ChatGPT DISJOINT usage boundaries: cached 0 / less / equal / greater than rawInput')
   }
 
   // 6. Tool call, premature EOF, upstream error and HTTP auth classification.
@@ -209,7 +240,7 @@ try {
     assert.equal(failed.at(-1).reason.kind, 'error')
     assert.equal(failed.at(-1).reason.failure.code, 'RATE_LIMIT_EXCEEDED')
     const denied = await collect(new Response('{"error":{"message":"not entitled"}}', { status: 403 }))
-    assert.equal(denied.at(-1).reason.failure.code, 'AUTH')
+    assert.equal(denied.at(-1).reason.failure.code, 'UPSTREAM_AUTHZ_UNKNOWN')
     assert.equal(denied.at(-1).reason.failure.status, 403)
     console.log('ok 6 tool calls, truncated stream and error classification')
   }

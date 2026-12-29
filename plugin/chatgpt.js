@@ -549,13 +549,16 @@ async function* chatgptStream(ctx, options, ref = CHATGPT_REF) {
     if (type === 'response.completed' || type === 'response.incomplete') {
       const payload = event.response ?? {}
       if (payload.usage !== null && typeof payload.usage === 'object') {
+        const rawInput = Number(payload.usage.input_tokens) || 0
+        const cacheRead = Number(payload.usage.input_tokens_details?.cached_tokens) || 0
+        const output = Number(payload.usage.output_tokens) || 0
         yield {
           type: 'usage',
           usage: {
-            inputTokens: Number(payload.usage.input_tokens) || 0,
-            outputTokens: Number(payload.usage.output_tokens) || 0,
-            cacheReadTokens: Number(payload.usage.input_tokens_details?.cached_tokens) || 0,
-            totalTokens: (Number(payload.usage.input_tokens) || 0) + (Number(payload.usage.output_tokens) || 0),
+            inputTokens: Math.max(0, rawInput - cacheRead),
+            outputTokens: output,
+            cacheReadTokens: cacheRead,
+            totalTokens: rawInput + output,
           },
         }
       }

@@ -3729,7 +3729,7 @@ try {
   check(customDetails !== null, '自定义 ACP 高级区 details.pah-details 存在')
   await click(customDetails?.querySelector('summary') ?? null, '展开自定义 ACP 高级区')
   check(customDetails?.open === true, '自定义 ACP 高级区点击 summary 后展开', `open=${customDetails?.open}`)
-  check(customEnvEditor() !== null && customLoginHintInput() !== null && customSummaryInput() !== null, '展开高级区后渲染结构化环境变量编辑器与 loginHint/summary')
+  check(customEnvEditor() !== null && customLoginHintInput() === null && customSummaryInput() === null, '展开高级区后仅渲染结构化环境变量编辑器，无 loginHint/summary 输入框')
   check(addPanel()?.querySelector('textarea[data-custom-agent-env]') === null, '展开高级区后仍不存在原 textarea[data-custom-agent-env]')
   check(customEnvRows().length === 0 && (customEnvEditor()?.textContent ?? '').includes('暂未添加环境变量。'), 'EnvVarListEditor 初始为空态并显示「暂未添加环境变量。」提示', customEnvEditor()?.textContent)
   check(customEnvEditor()?.querySelector('[data-env-add="true"]')?.textContent.includes('添加环境变量') === true, '[data-env-add] 新增变量按钮文案包含「添加环境变量」', customEnvEditor()?.querySelector('[data-env-add="true"]')?.textContent)
@@ -3750,8 +3750,6 @@ try {
   check(JSON.stringify(customEnvPairs()) === JSON.stringify([['TEMP_FLAG', 'temp-value']]), '删除第 2 行后第 1 行 key/value 保持不变', JSON.stringify(customEnvPairs()))
   await setCustomEnvRow(0, 'STATIC_FLAG', 'dom-static')
   await addCustomEnvRow()
-  await setInput(customLoginHintInput(), 'dom-agent login', '填写 [data-custom-agent-login-hint]')
-  await setInput(customSummaryInput(), 'DOM custom ACP summary', '填写 [data-custom-agent-summary]')
 
   const testCustomBefore = postsFor('test-custom').length
   await setCustomEnvRow(1, '', 'orphan-value')
@@ -3840,8 +3838,9 @@ try {
       && addCustomPost?.body?.name === 'DOM Custom ACP' && addCustomPost?.body?.command === customCopilotPath
       && JSON.stringify(addCustomPost?.body?.acpArgs) === JSON.stringify(['--acp', '--stdio', '--label=DOM Agent'])
       && JSON.stringify(addCustomPost?.body?.staticEnv) === JSON.stringify({ STATIC_FLAG: 'dom-static', ANOTHER_FLAG: '1' })
-      && addCustomPost?.body?.loginCommandText === 'dom-agent login' && addCustomPost?.body?.summary === 'DOM custom ACP summary',
-    'add-custom-provider 请求不含 id/isolationMode/isolationEnv，携带全部字段及结构化 staticEnv/args',
+      && !Object.prototype.hasOwnProperty.call(addCustomPost?.body ?? {}, 'loginCommandText')
+      && !Object.prototype.hasOwnProperty.call(addCustomPost?.body ?? {}, 'summary'),
+    'add-custom-provider 请求不含 id/isolationMode/isolationEnv/loginCommandText/summary，携带结构化 staticEnv/args',
     bodyDetail(addCustomPost),
   )
   check(Object.keys(serverStore.providers).length === 1 && Object.keys(serverStore.providers)[0] === customAgentId, 'Host 自动派生 provider ID dom-custom-acp', JSON.stringify(Object.keys(serverStore.providers)))
@@ -3875,7 +3874,7 @@ try {
     '命令摘要 [data-custom-agent-command-summary] 展示 command 与 acpArgs',
     dialog()?.querySelector('[data-custom-agent-command-summary]')?.textContent,
   )
-  check(dialog()?.querySelector('[data-custom-agent-provider-summary]')?.textContent.trim() === 'DOM custom ACP summary', '弹窗展示自定义 summary')
+  check(dialog()?.querySelector('[data-custom-agent-provider-summary]') === null, '未配置 summary 时弹窗不渲染自定义 summary')
   check(accountIds().length === 1 && accountIds()[0] === 'host', '自定义 ACP 弹窗初始仅展示 host 账号', JSON.stringify(accountIds()))
   check(dialog()?.querySelectorAll('[data-external-agent-action="login"]').length === 0, '自定义 ACP 不显示厂商「登录/重新登录」按钮')
 
@@ -3885,6 +3884,8 @@ try {
   const editField = (attr) => dialog()?.querySelector(`[${attr}]`) ?? null
   check(dialog()?.querySelector('[data-custom-agent-isolation-mode]') === null, '编辑区不存在 [data-custom-agent-isolation-mode]')
   check(dialog()?.querySelector('[data-custom-agent-isolation-env]') === null, '编辑区不存在 [data-custom-agent-isolation-env]')
+  check(dialog()?.querySelector('[data-custom-agent-login-hint]') === null, '编辑区不存在 [data-custom-agent-login-hint]')
+  check(dialog()?.querySelector('[data-custom-agent-summary]') === null, '编辑区不存在 [data-custom-agent-summary]')
   check(dialog()?.querySelector('textarea[data-custom-agent-env]') === null, '编辑区不存在原 textarea[data-custom-agent-env]')
   check(editEnvEditor() !== null && editEnvEditor()?.getAttribute('data-custom-agent-env-editor') === 'true' && editEnvEditor()?.getAttribute('data-custom-agent-edit-env-editor') === 'true', '编辑区渲染 [data-custom-agent-edit-env-editor="true"] 结构化编辑器')
   check(editField('data-custom-agent-edit-name')?.value === 'DOM Custom ACP', '编辑表单预填 name')
@@ -3897,8 +3898,6 @@ try {
   await setEditEnvRow(0, 'STATIC_FLAG', 'updated')
   await setEditEnvRow(1, 'UPDATED_FLAG', 'yes')
   check(JSON.stringify(editEnvPairs()) === JSON.stringify([['STATIC_FLAG', 'updated'], ['UPDATED_FLAG', 'yes']]), '编辑区结构化行修改后 key/value 更新', JSON.stringify(editEnvPairs()))
-  await setInput(editField('data-custom-agent-edit-summary'), 'Updated DOM ACP summary', '编辑 summary')
-  await setInput(editField('data-custom-agent-edit-login-hint'), 'dom-agent-v2 login', '编辑 loginHint')
   const updateBefore = postsFor('update-custom-provider', customAgentId).length
   await click(dialog()?.querySelector('[data-custom-agent-save="true"]') ?? null, '点击 [data-custom-agent-save] 保存 ACP 配置')
   check(await waitFor(() => postsFor('update-custom-provider', customAgentId).length === updateBefore + 1 && dialog()?.querySelector('[data-custom-agent-editor="true"]') === null, 3500), '保存 ACP 配置后发送 update-custom-provider 并关闭编辑区')
@@ -3910,8 +3909,9 @@ try {
       && JSON.stringify(updatePost?.body?.staticEnv) === JSON.stringify({ STATIC_FLAG: 'updated', UPDATED_FLAG: 'yes' })
       && !Object.prototype.hasOwnProperty.call(updatePost?.body ?? {}, 'isolationMode')
       && !Object.prototype.hasOwnProperty.call(updatePost?.body ?? {}, 'isolationEnv')
-      && updatePost?.body?.loginCommandText === 'dom-agent-v2 login' && updatePost?.body?.summary === 'Updated DOM ACP summary',
-    'update-custom-provider 请求不含 isolationMode/isolationEnv，携带修改后的结构化 staticEnv 与全部字段',
+      && !Object.prototype.hasOwnProperty.call(updatePost?.body ?? {}, 'loginCommandText')
+      && !Object.prototype.hasOwnProperty.call(updatePost?.body ?? {}, 'summary'),
+    'update-custom-provider 请求不含 isolationMode/isolationEnv/loginCommandText/summary，携带修改后的结构化 staticEnv',
     bodyDetail(updatePost),
   )
   check(
@@ -3925,7 +3925,6 @@ try {
   )
   check(await waitFor(() => dialogTitle() === 'DOM Custom ACP v2 账号', 2500), '更新后弹窗标题使用新名称', dialogTitle())
   check(dialog()?.querySelector('[data-custom-agent-command-summary]')?.textContent.includes(updatedCopilotPath) === true && dialog()?.querySelector('[data-custom-agent-command-summary]')?.textContent.includes('--profile second profile') === true, '更新后命令摘要刷新 command 与 args', dialog()?.querySelector('[data-custom-agent-command-summary]')?.textContent)
-  check(dialog()?.querySelector('[data-custom-agent-provider-summary]')?.textContent.trim() === 'Updated DOM ACP summary', '更新后 summary 文本刷新')
   check(dialog()?.querySelector('[data-external-agent-notice="ok"]')?.textContent.includes('ACP 配置已保存。') === true, '保存成功提示「ACP 配置已保存。」')
 
   // Inline add account for isolated custom mode (no vendor login modal).

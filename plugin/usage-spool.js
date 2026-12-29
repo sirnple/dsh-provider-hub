@@ -63,6 +63,42 @@ function promptId(id) {
   return typeof id === 'string' || typeof id === 'number' ? String(id) : undefined
 }
 
+const MAX_MODEL_ID_LENGTH = 120
+
+function normalizedModel(value) {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  return trimmed.length === 0 ? '' : trimmed.slice(0, MAX_MODEL_ID_LENGTH)
+}
+
+function modelFromConfigOptions(configOptions) {
+  if (!Array.isArray(configOptions)) return ''
+  for (const option of configOptions) {
+    if (option === null || typeof option !== 'object') continue
+    if (option.id !== 'model' && option.category !== 'model') continue
+    const model = normalizedModel(option.currentValue)
+    if (model.length > 0) return model
+  }
+  return ''
+}
+
+function modelFromResult(result) {
+  if (result === null || typeof result !== 'object' || Array.isArray(result)) return ''
+  const fromModels = normalizedModel(result.models?.currentModelId)
+  if (fromModels.length > 0) return fromModels
+  const fromConfig = modelFromConfigOptions(result.configOptions)
+  if (fromConfig.length > 0) return fromConfig
+  return normalizedModel(result._meta?.['x.ai/sessionDetail']?.currentModelId)
+}
+
+function requestedModel(value) {
+  if (typeof value === 'string') return normalizedModel(value)
+  if (value !== null && typeof value === 'object' && typeof value.value === 'string') {
+    return normalizedModel(value.value)
+  }
+  return ''
+}
+
 function failureFor(error) {
   const message = String(error?.message ?? error ?? '').slice(0, 300)
   return { code: /429|RESOURCE_EXHAUSTED|quota/i.test(message) ? 'QUOTA' : 'PROVIDER_ERROR', message }
@@ -106,8 +142,10 @@ export function acpTokenUsage(result) {
 /** Forward one drained event to the ledger callbacks; true when accepted. */
 export function dispatchAcpUsageEvent(event, sink) {
   if (!ACP_USAGE_PROVIDERS.includes(event?.providerId) || typeof event.ref !== 'string' || event.ref.length === 0) return false
+  const model = normalizedModel(event.model)
   if (event.kind === 'attempt') {
-    sink.attempt(event.providerId, event.ref)
+    if (model.length > 0) sink.attempt(event.providerId, event.ref, model)
+    else sink.attempt(event.providerId, event.ref)
     return true
   }
   if (event.kind !== 'outcome') return false
@@ -117,35 +155,47 @@ export function dispatchAcpUsageEvent(event, sink) {
       message: String(event.failure.message ?? '').slice(0, 300),
     }
     : null
-  sink.outcome(
-    event.providerId,
-    event.ref,
-    event.usage !== null && typeof event.usage === 'object' ? normalizedTokenUsage(event.usage) : null,
-    failure,
-    event.completed === true,
-  )
+  const usage = event.usage !== null && typeof event.usage === 'object' ? normalizedTokenUsage(event.usage) : null
+  if (model.length > 0) sink.outcome(event.providerId, event.ref, usage, failure, event.completed === true, model)
+  else sink.outcome(event.providerId, event.ref, usage, failure, event.completed === true)
   return true
 }
 
 export function createAcpUsageTracker({ providerId, ref, write }) {
   const pending = new Set()
+  const pendingModels = new Map()
+  let currentModel = ''
   let latestUpdateUsage
   const emit = (event) => {
     try { write({ providerId, ref, ...event, at: Date.now() }) } catch {}
   }
 
   return {
+    get currentModel() { return currentModel },
+    get pendingModels() { return pendingModels },
     request(message) {
+      if (message?.method === 'session/set_config_option' && message?.params?.configId === 'model') {
+        const model = requestedModel(message.params.value)
+        if (model.length > 0) currentModel = model
+        return
+      }
       if (message?.method !== 'session/prompt') return
       const id = promptId(message.id)
       if (id === undefined || pending.has(id)) return
       pending.add(id)
       latestUpdateUsage = undefined
-      emit({ kind: 'attempt', requestId: id })
+      const model = normalizedModel(currentModel)
+      if (model.length > 0) pendingModels.set(id, model)
+      emit({ kind: 'attempt', requestId: id, ...(model.length > 0 ? { model } : {}) })
     },
     notification(message) {
       if (message?.method !== 'session/update') return
       const update = message?.params?.update
+      if (update?.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {
+        const model = modelFromConfigOptions(update.configOptions)
+        if (model.length > 0) currentModel = model
+        return
+      }
       if (update?.sessionUpdate !== 'usage_update') return
       const parsed = normalizedTokenUsage(update.usage ?? update)
       if (parsed && (parsed.inputTokens > 0 || parsed.outputTokens > 0)) {
@@ -156,9 +206,14 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
     },
     response(message) {
       if (message?.method !== undefined) return
+      const result = message?.result
+      const resultModel = modelFromResult(result)
+      if (resultModel.length > 0) currentModel = resultModel
       const id = promptId(message.id)
       if (id === undefined || !pending.delete(id)) return
-      const result = message.result
+      const pendingModel = normalizedModel(pendingModels.get(id))
+      pendingModels.delete(id)
+      const model = pendingModel.length > 0 ? pendingModel : normalizedModel(currentModel)
       const failure = message.error === undefined ? undefined : failureFor(message.error)
       const stopReason = result?.stopReason
       const usage = acpTokenUsage(result) ?? latestUpdateUsage
@@ -167,6 +222,7 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
         kind: 'outcome',
         requestId: id,
         ...(usage === undefined ? {} : { usage }),
+        ...(model.length > 0 ? { model } : {}),
         ...(failure === undefined ? {} : { failure }),
         completed: failure === undefined && (stopReason === 'end_turn' || stopReason === 'max_tokens'),
       })
@@ -174,9 +230,18 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
     childExited(message) {
       latestUpdateUsage = undefined
       for (const id of pending) {
-        emit({ kind: 'outcome', requestId: id, failure: { code: 'PROVIDER_ERROR', message }, completed: false })
+        const pendingModel = normalizedModel(pendingModels.get(id))
+        const model = pendingModel.length > 0 ? pendingModel : normalizedModel(currentModel)
+        emit({
+          kind: 'outcome',
+          requestId: id,
+          ...(model.length > 0 ? { model } : {}),
+          failure: { code: 'PROVIDER_ERROR', message },
+          completed: false,
+        })
       }
       pending.clear()
+      pendingModels.clear()
     },
   }
 }

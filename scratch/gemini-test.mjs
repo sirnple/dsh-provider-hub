@@ -309,7 +309,7 @@ try {
       { type: 'text-delta', index: 1, text: 'lo' },
       { type: 'text-delta', index: 1, text: ' more' },
       { type: 'block-end', index: 1, block: { type: 'text', text: 'Hello more' } },
-      { type: 'usage', usage: { inputTokens: 20, outputTokens: 8, cacheReadTokens: 2, totalTokens: 28 } },
+      { type: 'usage', usage: { inputTokens: 18, outputTokens: 8, cacheReadTokens: 2, totalTokens: 28 } },
       { type: 'finish', reason: { kind: 'stop' }, replayState: { version: 1, kind: 'gemini-thought-signatures', signatures: { 0: { type: 'reasoning', signature: 'sig-think' }, 1: { type: 'text', signature: 'sig-text' } }, blocks: [{ type: 'reasoning', signature: 'sig-think' }, { type: 'text', signature: 'sig-text' }] } },
     ])
   }
@@ -378,7 +378,7 @@ try {
     assert.equal(result.reason.failure.status, 429)
     assert.match(result.reason.failure.message, /Resource exhausted/)
     result = await run(new Response('{"error":{"message":"forbidden"}}', { status: 403 }))
-    assert.equal(result.reason.failure.code, 'AUTH')
+    assert.equal(result.reason.failure.code, 'UPSTREAM_AUTHZ_UNKNOWN')
     result = await run(new Response('{"error":{"message":"backend unavailable"}}', { status: 503 }))
     assert.equal(result.reason.failure.code, 'SERVER')
     result = await run(new Response(sse([{ error: { code: 401, message: 'stream token rejected' } }]), { status: 200 }))
@@ -431,6 +431,41 @@ try {
     assert.equal(probed.status, 429)
     assert.match(probed.error, /quota depleted/)
     assert.equal(JSON.stringify(probed).includes('ya29.fixture-access'), false)
+  }
+
+  // DISJOINT TokenUsage boundaries: promptTokenCount includes cachedContentTokenCount;
+  // inputTokens subtracts cacheReadTokens while totalTokens stays the provider total.
+  {
+    const { ctx } = host(fresh())
+    const cases = [
+      { name: 'cached === 0', cached: 0, expected: { inputTokens: 20, outputTokens: 8, cacheReadTokens: 0, totalTokens: 28 } },
+      { name: '0 < cached < rawInput', cached: 2, expected: { inputTokens: 18, outputTokens: 8, cacheReadTokens: 2, totalTokens: 28 } },
+      { name: 'cached === rawInput', cached: 20, expected: { inputTokens: 0, outputTokens: 8, cacheReadTokens: 20, totalTokens: 28 } },
+      { name: 'cached > rawInput clamps inputTokens to 0', cached: 25, expected: { inputTokens: 0, outputTokens: 8, cacheReadTokens: 25, totalTokens: 28 } },
+    ]
+    for (const item of cases) {
+      globalThis.fetch = async () => new Response(sse([{
+        response: {
+          candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP' }],
+          usageMetadata: {
+            promptTokenCount: 20,
+            candidatesTokenCount: 5,
+            thoughtsTokenCount: 3,
+            cachedContentTokenCount: item.cached,
+            totalTokenCount: 28,
+          },
+        },
+      }]), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      const chunks = await collect(geminiStream(ctx, { model: 'gemini-2.5-flash', messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }] }))
+      const usage = chunks.find((chunk) => chunk.type === 'usage')?.usage
+      assert.deepEqual(usage, item.expected, `Gemini usage ${item.name}`)
+      if (item.cached <= 20) {
+        assert.equal(usage.inputTokens + usage.cacheReadTokens + usage.outputTokens, usage.totalTokens, `Gemini disjoint invariant ${item.name}`)
+      } else {
+        assert.equal(usage.inputTokens, 0, 'Gemini inputTokens clamps to 0 when cached > rawInput')
+      }
+    }
+    console.log('Gemini DISJOINT usage boundaries passed: cached 0 / less / equal / greater than rawInput')
   }
 
   console.log('Gemini protocol tests passed: PKCE login, refresh, onboarding, adapter stream, tool replay, errors, quota, probe.')
