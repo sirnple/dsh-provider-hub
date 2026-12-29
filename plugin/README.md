@@ -5,14 +5,14 @@
 本插件围绕两个核心能力设计：
 
 1. **统一用量与配额展示**：把你所有的模型提供商与 Agent 提供商账号集中到一处，在 DSH 内置会话侧栏悬停即可查看每个账号的配额进度条、余额、重置倒计时与今日 Token / 请求统计，同时支持多账号登录与重复账号检测、切换活动账号、新会话持久化轮询负载均衡、额度耗尽自动换号、账号使用中删除两层保护（HTTP 409 `ACCOUNT_IN_USE` 与默认/末账号确认），以及按提供商百分比配置自动压缩阈值。
-2. **让不支持反代的官方 Agent 接入 DSH**：不少订阅制 AI 工具只面向官方 CLI 开放，且上游禁止第三方反向代理或提取转发令牌。本插件将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.7` 声明为必需 npm 依赖并由 Provider Hub 的 bundle patch 自动加载，直接调用官方 CLI 的原生协议将它们作为 **Agent 提供商** 接入 DSH 主会话——**不用搭反代网关，也不提取明文令牌**，在 DSH 里就能直接使用。当前支持 **12 家非 Claude 官方 Agent**：独立适配的 **Antigravity**（官方 CLI `agy`，内部 provider ID `google-ai-plan`）与 **Grok Build**，以及 **GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code** 10 家声明式外部官方 Agent。归属原则：能使用 API Key 或模型直连的走模型提供商（如 OpenCode Go、ChatGPT 订阅、Qwen Token Plan）；只有不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的才走 Agent 提供商。此外可在「＋ 添加提供商 → 自定义 Agent（ACP）」中接入任意支持 stdio ACP 的 CLI：仅启动命令必填，名称与路由自动派生，使用结构化环境变量编辑器，新建隔离账号默认采用 `home-full` 标准目录隔离。全部 12 家官方 Agent（含 Antigravity 官方 `agy` CLI 1.6.4）的官方客户端均可在设置页或账号弹窗安装到独立托管目录（共 12 家托管客户端）；本机已安装的官方 CLI 默认静默接管，可随时改用独立托管版；所有模型提供商统一使用可勾选、可搜索的 `ModelListEditor` 与「编辑」窗口。按 MITNC-1.0 许可（MIT + NO CLAUDE）与项目边界，**永久不适配 Claude Code（`claude` / `claude-acp`）**，自定义 Agent 的名称、启动命令与参数也不得包含 `claude` 或 `anthropic`。
+2. **让不支持反代的官方 Agent 接入 DSH**：不少订阅制 AI 工具只面向官方 CLI 开放，且上游禁止第三方反向代理或提取转发令牌。本插件将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖并由 Provider Hub 的 bundle patch 自动加载，直接调用官方 CLI 的原生协议将它们作为 **Agent 提供商** 接入 DSH 主会话——**不用搭反代网关，也不提取明文令牌**，在 DSH 里就能直接使用。当前支持 **12 家非 Claude 官方 Agent**：独立适配的 **Antigravity**（官方 CLI `agy`，内部 provider ID `google-ai-plan`）与 **Grok Build**，以及 **GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code** 10 家声明式外部官方 Agent。归属原则：能使用 API Key 或模型直连的走模型提供商（如 OpenCode Go、ChatGPT 订阅、Qwen Token Plan）；只有不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的才走 Agent 提供商。此外可在「＋ 添加提供商 → 自定义 Agent（ACP）」中接入任意支持 stdio ACP 的 CLI：仅启动命令必填，名称与路由自动派生，使用结构化环境变量编辑器，新建隔离账号默认采用 `home-full` 标准目录隔离。全部 12 家官方 Agent（含 Antigravity 官方 `agy` CLI 1.6.4）的官方客户端均可在设置页或账号弹窗安装到独立托管目录（共 12 家托管客户端）；本机已安装的官方 CLI 默认静默接管，可随时改用独立托管版；所有模型提供商统一使用可勾选、可搜索的 `ModelListEditor` 与「编辑」窗口。按 MITNC-1.0 许可（MIT + NO CLAUDE）与项目边界，**永久不适配 Claude Code（`claude` / `claude-acp`）**，自定义 Agent 的名称、启动命令与参数也不得包含 `claude` 或 `anthropic`。
 
 ## 支持的两类提供商
 
 | 类别 | 适用服务 | 接入方式 | 典型示例 | 共同能力 |
 |---|---|---|---|---|
 | **模型提供商（Model Providers）** | 开放 API Key、兼容端点或官方订阅模型接口的服务 | `llm-pi-ai` 路由，或内置订阅 OAuth（不需额外本地网关） | OpenAI、Anthropic、DeepSeek、OpenCode Go、OpenRouter、华为云 MaaS、自建兼容端点、ChatGPT 订阅 | 多账号管理、一键切换、登录重复检测、ChatGPT 订阅新会话持久化轮询负载均衡、失败自动换号、按提供商百分比自动压缩、统一用量与配额展示 |
-| **Agent 提供商（Agent Providers）** | 不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的服务（或**上游禁止反代**的官方订阅制 Agent CLI） | 必需 npm 依赖 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.7` 经 bundle patch 自动加载 + 官方 CLI 原生 ACP 协议直连（无需反代，不读取明文令牌） | **Antigravity**（官方 CLI `agy`，内部 provider ID `google-ai-plan`）、**Grok Build**（独立适配）；**GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code**（10 家声明式外部官方 Agent）。永久不适配 Claude Code | 直接作为 DSH 主 Agent 运行、弹窗内官方登录前置流程与重复账号检测、多账号隔离目录、新会话持久化轮询负载均衡、默认/末账号删除确认与 HTTP 409 `ACCOUNT_IN_USE` 使用中拦截、统一用量展示；全部 12 家均可从官方渠道下载并安装官方客户端到独立托管目录（含 Antigravity 官方 `agy` CLI 1.6.4 与 SHA-512 校验），本机已安装 CLI 默认静默接管；Antigravity 与 Grok Build 另支持同会话切换模型、会话交接、调用 DSH 原生工具、配额窗口与按提供商百分比压缩投影；10 家外部 Agent 保持厂商默认压缩策略，配额接口不可用时只展示本地统计 |
+| **Agent 提供商（Agent Providers）** | 不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的服务（或**上游禁止反代**的官方订阅制 Agent CLI） | 必需 npm 依赖 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 经 bundle patch 自动加载 + 官方 CLI 原生 ACP 协议直连（无需反代，不读取明文令牌） | **Antigravity**（官方 CLI `agy`，内部 provider ID `google-ai-plan`）、**Grok Build**（独立适配）；**GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code**（10 家声明式外部官方 Agent）。永久不适配 Claude Code | 直接作为 DSH 主 Agent 运行、弹窗内官方登录前置流程与重复账号检测、多账号隔离目录、新会话持久化轮询负载均衡、默认/末账号删除确认与 HTTP 409 `ACCOUNT_IN_USE` 使用中拦截、统一用量展示；全部 12 家均可从官方渠道下载并安装官方客户端到独立托管目录（含 Antigravity 官方 `agy` CLI 1.6.4 与 SHA-512 校验），本机已安装 CLI 默认静默接管；Antigravity 与 Grok Build 另支持同会话切换模型、会话交接、调用 DSH 原生工具、配额窗口与按提供商百分比压缩投影；10 家外部 Agent 保持厂商默认压缩策略，配额接口不可用时只展示本地统计 |
 | **自定义 Agent（ACP）** | 任意通过 stdin/stdout 说 ACP 的 CLI | 在「添加提供商 → 自定义 Agent（ACP）」填写启动命令，经 `external-acp-proxy.js` 投影为 `acp-<id>` | 内部工具、自研 Agent 或不在内置目录中的 ACP CLI | 仅启动命令必填；显示名称与路由自动派生（同名追加 `-2`、`-3`）；结构化环境变量编辑器；默认 `home-full` 标准目录隔离；多账号、负载均衡、握手测试与 `ACCOUNT_IN_USE` 使用中保护；按 MITNC-1.0 拒绝含 `claude` / `anthropic` 的配置 |
 
 ## 你会在什么时候需要它
@@ -38,7 +38,7 @@
 
 越来越多订阅制产品不再开放通用 API Key，并且上游会封禁第三方反代或非官方 OAuth 客户端。如果只为了把它们接进 DSH 而自行搭反代、抓包转发，既不稳定也容易触发封号风险。
 
-本插件通过 **Agent 提供商** 架构解决这个问题：将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.7` 声明为必需 npm 依赖并由 bundle patch 自动加载，安装 Provider Hub 时由 npm 同时装入该包，让官方 CLI 以自身原本的登录态和原生 ACP 协议直接运行，把能力映射到 DSH 主会话。当前共支持 **12 家非 Claude 官方 Agent 提供商**：**Antigravity**（官方 CLI `agy`，内部 provider ID `google-ai-plan`）与 **Grok Build** 为独立适配；**GitHub Copilot（`github-copilot`）、CodeBuddy / WorkBuddy Code（`codebuddy`）、Kiro CLI（`kiro`）、Devin CLI（`devin`）、Qoder CLI（`qoder`）、Auggie CLI（`auggie`）、Amp（`amp`）、Factory Droid（`factory-droid`）、JetBrains Junie（`junie`）** 与 **Muse Code（`muse-code`）** 为通过 `external-agents.js` 与 `external-acp-proxy.js` 实现的声明式外部官方 Agent 适配。此外支持任意 **自定义 Agent（ACP）**：启动命令是唯一必填项，名称与路由自动派生，静态环境变量使用结构化键值编辑器，隔离账号默认采用 `home-full` 标准目录隔离。全部 12 家官方 Agent 客户端均纳入统一托管管理，可从官方渠道下载并安装到独立目录（Antigravity 使用 Google 官方 `agy` CLI 1.6.4，强制 SHA-512 校验）；本机已安装 CLI 且尚无托管版时默认静默接管。下面先以 **Antigravity（`agy`）** 与 **Grok Build** 为例说明效果，再列出 10 家外部 Agent 与自定义 ACP Agent 的能力与边界：
+本插件通过 **Agent 提供商** 架构解决这个问题：将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖并由 bundle patch 自动加载，安装 Provider Hub 时由 npm 同时装入该包，让官方 CLI 以自身原本的登录态和原生 ACP 协议直接运行，把能力映射到 DSH 主会话。当前共支持 **12 家非 Claude 官方 Agent 提供商**：**Antigravity**（官方 CLI `agy`，内部 provider ID `google-ai-plan`）与 **Grok Build** 为独立适配；**GitHub Copilot（`github-copilot`）、CodeBuddy / WorkBuddy Code（`codebuddy`）、Kiro CLI（`kiro`）、Devin CLI（`devin`）、Qoder CLI（`qoder`）、Auggie CLI（`auggie`）、Amp（`amp`）、Factory Droid（`factory-droid`）、JetBrains Junie（`junie`）** 与 **Muse Code（`muse-code`）** 为通过 `external-agents.js` 与 `external-acp-proxy.js` 实现的声明式外部官方 Agent 适配。此外支持任意 **自定义 Agent（ACP）**：启动命令是唯一必填项，名称与路由自动派生，静态环境变量使用结构化键值编辑器，隔离账号默认采用 `home-full` 标准目录隔离。全部 12 家官方 Agent 客户端均纳入统一托管管理，可从官方渠道下载并安装到独立目录（Antigravity 使用 Google 官方 `agy` CLI 1.6.4，强制 SHA-512 校验）；本机已安装 CLI 且尚无托管版时默认静默接管。下面先以 **Antigravity（`agy`）** 与 **Grok Build** 为例说明效果，再列出 10 家外部 Agent 与自定义 ACP Agent 的能力与边界：
 
 ![动图：免反代接入官方 Agent 提供商示例，在 DSH 主会话中通过模型菜单使用 Antigravity (agy) 与 Grok Build，支持同会话切换模型、会话交接与统一用量记账](assets/guide/main-agent.gif)
 
@@ -94,7 +94,7 @@ DSH 的一条 `llm-pi-ai` 模型路由通常只认一个凭据引用，换 Key �
 7. **测试连接** 执行 ACP `initialize` 握手；**移除账号** 或 **移除提供商** 在账号/提供商正被运行时进程使用时返回 HTTP 409 `ACCOUNT_IN_USE`，当前默认账号或最后一个账号还需二次确认；移除提供商会删除状态条目、插件自建隔离目录与对应 ACP 路由。
 8. 按 MITNC-1.0 的防护规则，自定义 Agent 的 ID、名称、启动命令或参数中包含 `claude` 或 `anthropic`（大小写不敏感）时，保存、更新与握手测试都会被拒绝；`grok`、`grok-*`、`google-ai-plan`、`antigravity`、`kimi`、`acp-*` 与全部内置 ID 为保留 ID。静态环境变量不得覆盖 `DSH_HOME`、`PATH`、`SystemRoot`、`ComSpec` 或用量事件变量。
 
-> 用量限制：`external-acp-proxy.js` 会为自定义 Agent 写出带其 ID 的事件，但当前 `ACP_USAGE_PROVIDERS` 只包含 12 家内置 Agent，`dispatchAcpUsageEvent()` 会拒绝自定义 ID。因此在 0.4.3 中，自定义 ACP Agent 的提示与 Token 暂不记入「用量与余额」；代理转发、账号、负载均衡与握手测试不受影响。
+> 用量限制：`external-acp-proxy.js` 会为自定义 Agent 写出带其 ID 的事件，但当前 `ACP_USAGE_PROVIDERS` 只包含 12 家内置 Agent，`dispatchAcpUsageEvent()` 会拒绝自定义 ID。因此在 0.4.4 中，自定义 ACP Agent 的提示与 Token 暂不记入「用量与余额」；代理转发、账号、负载均衡与握手测试不受影响。
 
 ## 使用前先了解这些边界
 
@@ -116,7 +116,7 @@ DSH 的一条 `llm-pi-ai` 模型路由通常只认一个凭据引用，换 Key �
 
 ### 运行要求
 
-需要 DeepSeek Harness，插件声明的兼容范围是 `engines.dsh ^0.3.0-rc.5`。
+需要 DeepSeek Harness，插件声明的兼容范围是 `engines.dsh ^0.4.0-rc.2`。
 
 ### 从插件市场安装
 
@@ -130,7 +130,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 完成安装或更新后，请**完整退出并重新打开 DSH**。Host 侧与随包加载的 ACP 适配器只在应用启动时加载，仅刷新界面不足以启用新版本后台代码。
 
-> 提示：本包已将 `@sirnple/dsh-acp-adapter@0.3.0-rc.5.2-sirnple.7` 声明为必需 npm 依赖，并在 `cordis.patch.yml` 自动加载其插件行。安装 Provider Hub 时会由 npm 自动装入适配器；如果旧 profile 中曾手动安装过独立的 `@zaimokuza/dsh-acp-adapter` 或 `@sirnple/dsh-acp-adapter` bundle，建议在插件管理中停用旧条目，避免重复。
+> 提示：本包已将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖，并在 `cordis.patch.yml` 自动加载其插件行。安装 Provider Hub 时会由 npm 自动装入适配器；如果旧 profile 中曾手动安装过独立的 `@zaimokuza/dsh-acp-adapter` 或 `@sirnple/dsh-acp-adapter` bundle，建议在插件管理中停用旧条目，避免重复。
 
 安装后可在 DSH 中使用两个设置页与一个会话侧栏分栏：
 
