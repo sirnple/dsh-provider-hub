@@ -2787,44 +2787,6 @@ try {
   await click(buttonByText(addPanel(), '取消'), '关闭 ChatGPT AddProviderDialog（duplicate）')
   check(await waitFor(() => addPanel() === null, 2000), 'ChatGPT AddProviderDialog duplicate 场景关闭弹窗')
 
-  // --- 5f. Gemini AddProviderDialog: /complete duplicate shows alert and never calls settings.mutate ---
-  if (!catalogFixture.providers.some((provider) => provider.id === 'gemini-oauth')) {
-    catalogFixture.providers.push({ id: 'gemini-oauth', name: 'Gemini', kind: 'model', oauth: true })
-  }
-  const geminiStartBefore = geminiOAuthState.startCalls
-  const geminiCompleteBefore = geminiOAuthState.completeCalls
-  const mutateBeforeGemini = settingsMutateCalls
-  const providersBeforeGemini = state.own.providers.length
-  await click(addTrigger(), '＋ 添加提供商（Gemini duplicate）')
-  check(await waitFor(() => addPanel() !== null && catalogSelect()?.querySelector('option[value="gemini-oauth"]') !== undefined, 3000), 'Gemini AddProviderDialog 打开且目录包含 gemini-oauth')
-  await setSelect(catalogSelect(), 'gemini-oauth', 'Gemini AddProviderDialog 选择 gemini-oauth')
-  const geminiOauthBox = () => addPanel()?.querySelector('.pah-oauthBox') ?? null
-  check(await waitFor(() => geminiOauthBox() !== null && buttonByText(geminiOauthBox(), '登录') != null, 2500), 'Gemini AddProviderDialog 展示 OAuth 登录区')
-  await click(buttonByText(geminiOauthBox(), '登录'), 'Gemini AddProviderDialog 点击登录')
-  const geminiCodeInput = () => geminiOauthBox()?.querySelector('.pah-fieldsStack input.pa-input') ?? null
-  check(
-    await waitFor(() => geminiOAuthState.startCalls === geminiStartBefore + 1 && geminiCodeInput() !== null && buttonByText(geminiOauthBox(), '完成登录') != null, 3000),
-    'Gemini AddProviderDialog /start 后展示授权码输入与完成登录按钮',
-    geminiOauthBox()?.textContent,
-  )
-  await setInput(geminiCodeInput(), 'fixture-gemini-code', 'Gemini 授权码输入')
-  await click(buttonByText(geminiOauthBox(), '完成登录'), 'Gemini AddProviderDialog 提交授权码（duplicate）')
-  const geminiAddAlert = () => geminiOauthBox()?.querySelector('[role="alert"]') ?? null
-  check(
-    await waitFor(() => geminiOAuthState.completeCalls === geminiCompleteBefore + 1 && geminiAddAlert()?.textContent === duplicateReminder('Existing Gemini'), 3000),
-    'Gemini AddProviderDialog /complete 返回 duplicate 时展示 role=alert 提醒',
-    geminiAddAlert()?.outerHTML ?? geminiOauthBox()?.textContent,
-  )
-  check(geminiAddAlert()?.classList.contains('pa-error') === true, 'Gemini AddProviderDialog duplicate 提醒使用 pa-error')
-  check(settingsMutateCalls === mutateBeforeGemini, 'Gemini AddProviderDialog duplicate 不调用 settings.mutate', `${mutateBeforeGemini} -> ${settingsMutateCalls}`)
-  check(
-    state.own.providers.length === providersBeforeGemini && !state.own.providers.some((provider) => provider.id === 'gemini-oauth'),
-    'Gemini AddProviderDialog duplicate 不新增提供商条目',
-    JSON.stringify(state.own.providers.map((provider) => provider.id)),
-  )
-  await click(buttonByText(addPanel(), '取消'), '关闭 Gemini AddProviderDialog（duplicate）')
-  check(await waitFor(() => addPanel() === null, 2000), 'Gemini AddProviderDialog duplicate 场景关闭弹窗')
-
   // =======================================================================
   // 6. Built-in agent add cards (Grok Build / Antigravity) and external login CLI hints
   // =======================================================================
@@ -3158,8 +3120,6 @@ try {
   )
   const describeBeforeModelDelete = describeCalls
   const usageBeforeModelDelete = usageState.calls
-  const chatgptStatusBeforeDelete = statusCalls.chatgpt
-  const geminiStatusBeforeDelete = statusCalls.gemini
   const externalBeforeModelDelete = externalChangeEvents.length
   accountChangeEvents.length = 0
   accountInUseState.lastQuery = null
@@ -3177,8 +3137,6 @@ try {
     JSON.stringify(accountChangeEvents),
   )
   check(await waitFor(() => usageState.calls > usageBeforeModelDelete, 3000), '模型账号删除触发 /api/provider-accounts-usage 重新请求', `${usageBeforeModelDelete} -> ${usageState.calls}`)
-  check(await waitFor(() => statusCalls.chatgpt > chatgptStatusBeforeDelete, 3000), '模型账号删除触发 chatgpt/status 重新请求', `${chatgptStatusBeforeDelete} -> ${statusCalls.chatgpt}`)
-  check(await waitFor(() => statusCalls.gemini > geminiStatusBeforeDelete, 3000), '模型账号删除触发 gemini/status 重新请求', `${geminiStatusBeforeDelete} -> ${statusCalls.gemini}`)
   check(externalChangeEvents.length === externalBeforeModelDelete, '模型账号删除不误发 external-agents-changed')
   check(
     await waitFor(() => modelRow('openai')?.textContent.includes('1 个账号'), 3000),

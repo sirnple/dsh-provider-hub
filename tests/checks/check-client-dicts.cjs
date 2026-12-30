@@ -1,50 +1,120 @@
+// Client dictionary audit over the TypeScript sources in src/client/.
+//
+// - Both locale files must define the same keys and no key twice.
+// - Every key passed to `t('...')` (single or double quotes) anywhere in
+//   src/client/**/*.{ts,tsx} must exist in both dictionaries.
+// - Every dictionary key must be reachable from source: either as a `t('key')`
+//   argument or as a quoted string literal (a lookup-table value, for example
+//   GAUGE_LABEL_KEYS) in a non-locale source file. Otherwise it is dead copy.
+// - The built plugin/client.js must exist and carry every current key, so the
+//   check never validates a stale bundle.
 const fs = require('node:fs')
 const path = require('node:path')
-const source = fs.readFileSync(path.resolve(__dirname, '../../plugin/client.js'), 'utf8')
+const ts = require('typescript')
 
-function dictKeys(name) {
-  const start = source.indexOf(`const ${name} = {`)
-  if (start < 0) throw new Error(`no dict ${name}`)
-  const end = source.indexOf('\n\t\t}', start)
-  const block = source.slice(start, end)
-  return [...block.matchAll(/\n\t\t\t([A-Za-z0-9_]+):/g)].map((match) => match[1])
+const REPO_ROOT = path.resolve(__dirname, '../..')
+const CLIENT_ROOT = path.join(REPO_ROOT, 'src', 'client')
+const LOCALES = ['en.ts', 'zh.ts'].map((name) => path.join(CLIENT_ROOT, 'locales', name))
+const BUILT_CLIENT = path.join(REPO_ROOT, 'plugin', 'client.js')
+
+function collectSourceFiles(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (entry.name === 'locales') continue
+      collectSourceFiles(full, out)
+    } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+      out.push(full)
+    }
+  }
+  return out
 }
 
-const en = dictKeys('en')
-const zh = dictKeys('zh')
-const used = [...source.matchAll(/\bt\('([A-Za-z0-9_]+)'/g)].map((match) => match[1])
-const usedInCopy = [...source.matchAll(/copy\(t\('([A-Za-z0-9_]+)'/g)].map((match) => match[1])
-const usedKeys = new Set([...used, ...usedInCopy])
+function dictKeys(file) {
+  const text = fs.readFileSync(file, 'utf8')
+  return [...text.matchAll(/^\t([A-Za-z0-9_]+):/gm)].map((match) => match[1])
+}
+
+const en = dictKeys(LOCALES[0])
+const zh = dictKeys(LOCALES[1])
 const enSet = new Set(en)
 const zhSet = new Set(zh)
 
-const missingInEn = [...usedKeys].filter((key) => !enSet.has(key)).sort()
-const missingInZh = [...usedKeys].filter((key) => !zhSet.has(key)).sort()
-const unused = en.filter((key) => !usedKeys.has(key)).sort()
-const enOnly = en.filter((key) => !zhSet.has(key))
-const zhOnly = zh.filter((key) => !enSet.has(key))
-const dupEn = en.filter((key, index) => en.indexOf(key) !== index)
-const duplicateEn = [...new Set(dupEn)].sort()
-const dupZh = zh.filter((key, index) => zh.indexOf(key) !== index)
-const duplicateZh = [...new Set(dupZh)].sort()
+const files = collectSourceFiles(CLIENT_ROOT).sort()
+const tCallKeys = new Set()
+const stringLiterals = new Set()
 
-console.log('en keys:', en.length, 'zh keys:', zh.length)
-console.log('used keys:', usedKeys.size)
+/** Collect fixed string branches of a `t(...)` argument (literals, ternaries). */
+function collectKeyBranches(node) {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    tCallKeys.add(node.text)
+  } else if (ts.isConditionalExpression(node)) {
+    collectKeyBranches(node.whenTrue)
+    collectKeyBranches(node.whenFalse)
+  } else if (ts.isParenthesizedExpression(node)) {
+    collectKeyBranches(node.expression)
+  }
+}
+
+for (const file of files) {
+  const text = fs.readFileSync(file, 'utf8')
+  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind)
+  const visit = (node) => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      stringLiterals.add(node.text)
+    } else if (
+      ts.isCallExpression(node)
+      && ts.isIdentifier(node.expression)
+      && node.expression.text === 't'
+      && node.arguments.length > 0
+    ) {
+      collectKeyBranches(node.arguments[0])
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+}
+
+const missingInEn = [...tCallKeys].filter((key) => !enSet.has(key)).sort()
+const missingInZh = [...tCallKeys].filter((key) => !zhSet.has(key)).sort()
+const unusedEn = en.filter((key) => !tCallKeys.has(key) && !stringLiterals.has(key)).sort()
+const unusedZh = zh.filter((key) => !tCallKeys.has(key) && !stringLiterals.has(key)).sort()
+const unused = [...new Set([...unusedEn, ...unusedZh])].sort()
+const enOnly = en.filter((key) => !zhSet.has(key)).sort()
+const zhOnly = zh.filter((key) => !enSet.has(key)).sort()
+const duplicateEn = [...new Set(en.filter((key, index) => en.indexOf(key) !== index))].sort()
+const duplicateZh = [...new Set(zh.filter((key, index) => zh.indexOf(key) !== index))].sort()
+
+const builtExists = fs.existsSync(BUILT_CLIENT)
+const built = builtExists ? fs.readFileSync(BUILT_CLIENT, 'utf8') : ''
+const stale = builtExists
+  ? [...new Set([...en, ...zh])].filter((key) => !built.includes(`${key}:`) && !built.includes(`'${key}'`) && !built.includes(`"${key}"`)).sort()
+  : []
+
+console.log('source files scanned:', files.length)
+console.log('en keys:', en.length, 'zh keys:', zh.length, 't() keys:', tCallKeys.size, 'string literals:', stringLiterals.size)
+console.log('built bundle:', builtExists ? `${BUILT_CLIENT} (${built.length} chars)` : 'MISSING')
 console.log('missing in en:', missingInEn)
 console.log('missing in zh:', missingInZh)
-console.log('unused en keys:', unused)
+console.log('unused en keys:', unusedEn)
+console.log('unused zh keys:', unusedZh)
 console.log('en-only:', enOnly)
 console.log('zh-only:', zhOnly)
 console.log('duplicate en:', duplicateEn)
 console.log('duplicate zh:', duplicateZh)
+console.log('keys missing from built bundle:', stale)
 
 if (
-  missingInEn.length > 0
+  !builtExists
+  || missingInEn.length > 0
   || missingInZh.length > 0
+  || unused.length > 0
   || enOnly.length > 0
   || zhOnly.length > 0
   || duplicateEn.length > 0
   || duplicateZh.length > 0
+  || stale.length > 0
 ) {
   console.error('client dictionary check failed')
   process.exitCode = 1

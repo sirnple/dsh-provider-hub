@@ -5,6 +5,13 @@ import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
 import { mockDshPrimitives } from '../helpers/dsh-primitives-mock.mjs'
+import {
+  PINYIN_INITIAL_CACHE,
+  PINYIN_INITIAL_CACHE_MAX,
+  pinyinCacheSize,
+  pinyinInitial,
+  resetPinyinCache,
+} from '../../src/client/lib/pinyin.ts'
 
 const CLIENT = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
 const WINDOW_KEY = 'dsh-provider-hub:usage-window'
@@ -721,39 +728,35 @@ await runCacheDetails('en')
 
 // --------------------------- 6. PINYIN_INITIAL_CACHE_MAX and oldest eviction
 {
-  const SOURCE_TEXT = require('node:fs').readFileSync(CLIENT, 'utf8')
-  check(/const PINYIN_INITIAL_CACHE_MAX = 512\b/.test(SOURCE_TEXT), 'client.js defines PINYIN_INITIAL_CACHE_MAX = 512')
+  resetPinyinCache()
+  check(PINYIN_INITIAL_CACHE_MAX === 512, 'PINYIN_INITIAL_CACHE_MAX is 512', String(PINYIN_INITIAL_CACHE_MAX))
+  check(PINYIN_INITIAL_CACHE.size === 0 && pinyinCacheSize() === 0, 'pinyin cache starts empty after resetPinyinCache()')
+  const firstKey = String.fromCodePoint(0x4e00)
+  const secondKey = String.fromCodePoint(0x4e01)
+  pinyinInitial(firstKey)
+  pinyinInitial(secondKey)
   check(
-    SOURCE_TEXT.includes('if (PINYIN_INITIAL_CACHE.size >= PINYIN_INITIAL_CACHE_MAX) {')
-      && SOURCE_TEXT.includes('PINYIN_INITIAL_CACHE.delete(PINYIN_INITIAL_CACHE.keys().next().value)'),
-    'pinyinInitial evicts the Map insertion-order earliest key at capacity',
+    PINYIN_INITIAL_CACHE.size === 2 && [...PINYIN_INITIAL_CACHE.keys()][0] === firstKey && [...PINYIN_INITIAL_CACHE.keys()][1] === secondKey,
+    'pinyin initial cache records keys in insertion order',
+    [...PINYIN_INITIAL_CACHE.keys()].map((key) => key.codePointAt(0).toString(16)).join(','),
   )
-  const anchors = SOURCE_TEXT.match(/const PINYIN_INITIAL_ANCHORS = \[([\s\S]*?)\r?\n\s*\]\r?\n/)?.[1]
-  const maxText = SOURCE_TEXT.match(/const PINYIN_INITIAL_CACHE_MAX = (\d+)/)?.[1]
-  const fnBody = SOURCE_TEXT.match(/function pinyinInitial\(character\) \{([\s\S]*?)\r?\n\s*\}\r?\n\s*function providerSortKey/)?.[1]
-  check(anchors !== undefined && maxText !== undefined && fnBody !== undefined, 'pinyinInitial implementation is extractable from client source')
-  if (anchors !== undefined && maxText !== undefined && fnBody !== undefined) {
-    const buildProbe = new Function('PROVIDER_NAME_COLLATOR', [
-      `const PINYIN_INITIAL_ANCHORS = [${anchors}]`,
-      `const PINYIN_INITIAL_CACHE_MAX = ${maxText}`,
-      'const PINYIN_INITIAL_CACHE = new Map()',
-      `function pinyinInitial(character) {${fnBody}}`,
-      'return { cache: PINYIN_INITIAL_CACHE, max: PINYIN_INITIAL_CACHE_MAX, pinyinInitial }',
-    ].join('\n'))
-    const probe = buildProbe(new Intl.Collator('zh-CN', { sensitivity: 'base', numeric: true }))
-    check(probe.max === 512 && probe.cache.size === 0, 'extracted pinyin cache starts empty with max 512')
-    for (let index = 0; index < 512; index += 1) probe.pinyinInitial(String.fromCodePoint(0x4e00 + index))
-    check(probe.cache.size === 512, 'pinyin cache holds exactly 512 entries after 512 distinct Han characters')
-    const keys = [...probe.cache.keys()]
-    const firstKey = keys[0]
-    const secondKey = keys[1]
-    const overflowKey = String.fromCodePoint(0x4e00 + 512)
-    probe.pinyinInitial(overflowKey)
-    check(probe.cache.size === 512, 'pinyin cache stays at 512 entries after inserting the 513th distinct character')
-    check(!probe.cache.has(firstKey) && probe.cache.has(secondKey) && probe.cache.has(overflowKey), 'pinyin cache evicts the earliest inserted key and retains the second and newest keys')
-    const overflowInitial = probe.cache.get(overflowKey)
-    check(typeof overflowInitial === 'string' && probe.pinyinInitial(overflowKey) === overflowInitial && probe.cache.size === 512, 'evicted-then-added key is cached and later lookups keep cache size 512')
-  }
+  resetPinyinCache()
+  for (let index = 0; index < 512; index += 1) pinyinInitial(String.fromCodePoint(0x4e00 + index))
+  check(pinyinCacheSize() === 512, 'pinyin cache holds exactly 512 entries after 512 distinct Han characters', String(pinyinCacheSize()))
+  check(PINYIN_INITIAL_CACHE.keys().next().value === firstKey, 'the earliest inserted key is still the first Map key before overflow')
+  const overflowKey = String.fromCodePoint(0x4e00 + 512)
+  const overflowInitial = pinyinInitial(overflowKey)
+  check(pinyinCacheSize() === 512, 'pinyin cache stays at 512 entries after inserting the 513th distinct character', String(pinyinCacheSize()))
+  check(
+    !PINYIN_INITIAL_CACHE.has(firstKey) && PINYIN_INITIAL_CACHE.has(secondKey) && PINYIN_INITIAL_CACHE.has(overflowKey),
+    'pinyin cache evicts the earliest inserted key and retains the second and newest keys',
+  )
+  check(
+    typeof overflowInitial === 'string' && pinyinInitial(overflowKey) === overflowInitial && pinyinCacheSize() === 512,
+    'evicted-then-added key is cached and later lookups keep cache size 512',
+  )
+  resetPinyinCache()
+  check(pinyinCacheSize() === 0, 'resetPinyinCache clears the cache', String(pinyinCacheSize()))
 }
 
 globalThis.setInterval = realSetInterval

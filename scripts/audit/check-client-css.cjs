@@ -1,32 +1,41 @@
-// Audit-only report (non-gating): prints CSS class usage for plugin/client.js
-// and always exits 0. Run manually with `node scripts/audit/check-client-css.cjs`.
+// Audit-only report (non-gating): prints `pa-*` CSS class usage for the
+// TypeScript client sources (src/client/styles/index.ts + everything else) and
+// always exits 0. Run manually with `node scripts/audit/check-client-css.cjs`.
 // It is intentionally outside tests/checks so the test runner does not count it
 // as a passing gate while historical undefined/unused classes remain in Phase 5.
 const fs = require('node:fs')
 const path = require('node:path')
-const source = fs.readFileSync(path.resolve(__dirname, '../../plugin/client.js'), 'utf8')
 
-const cssStart = source.indexOf('const CSS = `')
-const cssEnd = source.indexOf('`\n\t\tconst CSS_TAG_ID', cssStart)
-const css = source.slice(cssStart, cssEnd)
-const defined = new Set([...css.matchAll(/\.pa-[a-zA-Z0-9]+/g)].map((match) => match[0].slice(1)))
+const CLIENT_ROOT = path.resolve(__dirname, '../../src/client')
+const STYLES_DIR = path.join(CLIENT_ROOT, 'styles')
+
+function collect(dir) {
+  const out = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...collect(full))
+    else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(full)
+  }
+  return out
+}
+
+const css = fs.readFileSync(path.join(STYLES_DIR, 'index.ts'), 'utf8')
+const defined = new Set([...css.matchAll(/\.(pa-[a-zA-Z0-9_-]+)/g)].map((match) => match[1]))
 
 const used = new Set()
-for (const match of source.matchAll(/className: (?:cx\()?'((?:pa-[^']*)|\{?)/g)) {
-  // handled below instead
-}
-for (const match of source.matchAll(/className: (?:cx\()?([^,\n]+)/g)) {
-  const expression = match[1]
-  for (const literal of expression.matchAll(/'((?:pa-)[^']*)'/g)) {
-    for (const token of literal[1].split(/\s+/)) if (token.length > 0) used.add(token)
+const sources = []
+for (const file of collect(CLIENT_ROOT)) {
+  if (file.startsWith(STYLES_DIR)) continue
+  const text = fs.readFileSync(file, 'utf8')
+  sources.push(text)
+  for (const literal of text.matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)) {
+    const content = literal[1] ?? literal[2] ?? ''
+    for (const token of content.split(/\s+/)) {
+      if (/^pa-[A-Za-z0-9_-]+$/.test(token)) used.add(token)
+    }
   }
 }
-// classes referenced through cx() second/third arguments as bare literals
-for (const match of source.matchAll(/cx\(([^\n]+)\)/g)) {
-  for (const literal of match[1].matchAll(/'((?:pa-)[^']*)'/g)) {
-    for (const token of literal[1].split(/\s+/)) if (token.length > 0) used.add(token)
-  }
-}
+const allSource = sources.join('\n')
 
 const undefinedUsed = [...used].filter((name) => !defined.has(name)).sort()
 const unusedDefined = [...defined].filter((name) => !used.has(name)).sort()
@@ -34,9 +43,9 @@ console.log('defined:', defined.size, 'used:', used.size)
 console.log('used but not defined:', undefinedUsed)
 console.log('defined but never used:', unusedDefined)
 
-// untranslated prose check: JSX-ish text children after className etc.
+// untranslated prose check: JSX-ish text children after h(...) props.
 const suspects = []
-for (const match of source.matchAll(/h\('(?:p|span|h2|button|label|option)'\s*,\s*\{[^}]*\}\s*,\s*'([^']{2,})'/g)) {
+for (const match of allSource.matchAll(/h\('(?:p|span|h2|button|label|option)'\s*,\s*\{[^}]*\}\s*,\s*'([^']{2,})'/g)) {
   suspects.push(match[1])
 }
 console.log('literal text children:', suspects)

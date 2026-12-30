@@ -238,7 +238,7 @@ async function mount(locale = 'en', options = {}) {
   const en = dicts['provider-accounts']?.en ?? {}
   const zh = dicts['provider-accounts']?.zh ?? {}
   check(Object.keys(en).length === Object.keys(zh).length && Object.keys(en).every((key) => key in zh), 'dictionaries stay at key parity', `${Object.keys(en).length} en / ${Object.keys(zh).length} zh`)
-  check(typeof en.usageLine === 'string' && typeof zh.usageLine === 'string', 'the compact usage line is localized', en.usageLine)
+  check(typeof en.usageWindowLabel === 'string' && typeof zh.usageWindowLabel === 'string', 'the compact usage window label is localized', en.usageWindowLabel)
   check(typeof en.sparkLabel === 'string' && typeof zh.sparkLabel === 'string', 'the sparkline label is localized', en.sparkLabel)
 }
 

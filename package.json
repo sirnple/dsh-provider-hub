@@ -6,6 +6,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
+    "build:client": "node scripts/build.mjs --client",
+    "build:host": "node scripts/build.mjs --host",
     "check:syntax": "node scripts/check-syntax.mjs",
     "check:dicts": "node tests/checks/check-client-dicts.cjs",
     "check:pack": "node scripts/check-pack.mjs",

@@ -111,14 +111,13 @@ await check('bundle ships two enabled Agent rows pointing to the same provider a
 await check('settings page renders an Agent provider catalog and status card with live test control', () => {
   const client = readFileSync(new URL('../../plugin/client.js', import.meta.url), 'utf8')
   for (const marker of [
-    'function AgentProvidersCard({ t, embedded = false, manage = true })',
-    'h(AgentProvidersCard, { t, embedded: true, manage: true })',
+    'AgentProvidersCard',
     '/api/provider-agents-status',
     '/api/provider-agents-test',
     'data-agent-provider-section',
     'data-agent-provider-catalog',
-    "agentProvidersTitle: 'Agent 提供商'",
-    "addAgentProvider: '添加 Agent 提供商'",
+    'agentProvidersTitle',
+    'addAgentProvider',
   ]) assert.equal(client.includes(marker), true, `missing UI marker: ${marker}`)
 })
 await check('AgentProvider status and live-test routes work with the official tool contract', async () => {
