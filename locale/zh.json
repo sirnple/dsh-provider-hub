@@ -2,6 +2,6 @@
   "meta": {
     "title": "提供商",
     "detail": "PLUGIN_GUIDE.md",
-    "description": "面向 DeepSeek Harness（^0.4.0-rc.2）的模型提供商与 Agent 提供商统一管理中心：按账号查看配额、余额与今日 / 7 天 / 总计多窗口用量（含缓存与按模型明细），支持多账号登录与重复账号检测、自动换号、DSH 原生按提供商百分比压缩，以及 Antigravity 与 Grok Build 各自可选的外部阈值覆盖（默认关闭并遵循厂商默认值；开启后提供商单独百分比优先，未设置时沿用全局百分比）。内置 12 家非 Claude 官方 Agent 提供商（Antigravity、Grok Build 与 10 家外部官方 CLI，支持托管客户端安装/接管与 Grok 权限模式选择），并可添加自定义 Agent（ACP）：仅启动命令必填、自动派生名称与路由、结构化环境变量编辑器与默认 home-full 标准目录隔离。支持新会话持久化轮询负载均衡与故障切换、账号使用中删除两层保护（HTTP 409 ACCOUNT_IN_USE 与默认/末账号确认）。必需依赖 @sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1 自动加载，实现官方 Agent 免反代接入与原生审批卡片结构化展示。"
+    "description": "在 DSH 中统一管理模型与 Agent 提供商。查看配额与今日、近 7 天、累计用量，支持负载均衡、自动换号与百分比压缩；内置 12 家可一键托管、免反代直连的官方 Agent，也支持自定义 ACP Agent。"
   }
 }
