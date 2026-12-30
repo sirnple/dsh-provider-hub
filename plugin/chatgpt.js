@@ -8,6 +8,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { classifyHttpFailure } from './failure-classification.js'
+import { parseSseFrames } from './lib/llm/sse.js'
 
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann'
 const ISSUER = 'https://auth.openai.com'
@@ -205,11 +206,14 @@ const refreshInFlight = new Map()
 
 /** Refresh the access token close to expiry, sharing one rotating refresh with concurrent calls. */
 export async function ensureChatGptTokens(ctx, ref = CHATGPT_REF) {
+  const pending = refreshInFlight.get(ref)
+  if (pending !== undefined) return await pending
   const tokens = await readChatGptTokens(ctx, ref)
   if (tokens === undefined) return undefined
   if (typeof tokens.expiresAt === 'number' && tokens.expiresAt - Date.now() > 60_000) return tokens
   if (typeof tokens.refreshToken !== 'string' || tokens.refreshToken.length === 0) return tokens
-  if (refreshInFlight.has(ref)) return await refreshInFlight.get(ref)
+  const raced = refreshInFlight.get(ref)
+  if (raced !== undefined) return await raced
   const job = (async () => {
     const answer = await postForm(TOKEN_URL, {
       grant_type: 'refresh_token',
@@ -400,34 +404,6 @@ function toResponsesRequest(messages, system) {
   return { input, instructions: instructions.join('\n\n') || 'You are a helpful assistant.' }
 }
 
-async function* sseFrames(body) {
-  const decoder = new TextDecoder()
-  let buffer = ''
-  const reader = body.getReader()
-  try {
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      let boundary = buffer.indexOf('\n\n')
-      while (boundary >= 0) {
-        const frame = buffer.slice(0, boundary)
-        buffer = buffer.slice(boundary + 2)
-        let event = ''
-        const data = []
-        for (const line of frame.split('\n')) {
-          if (line.startsWith('event:')) event = line.slice(6).trim()
-          else if (line.startsWith('data:')) data.push(line.slice(5).trim())
-        }
-        if (data.length > 0) yield { event, data: data.join('\n') }
-        boundary = buffer.indexOf('\n\n')
-      }
-    }
-  } finally {
-    reader.releaseLock?.()
-  }
-}
-
 /** One ChatGPT Codex call translated to the Harness chunk protocol. */
 async function* chatgptStream(ctx, options, ref = CHATGPT_REF) {
   let tokens
@@ -494,7 +470,7 @@ async function* chatgptStream(ctx, options, ref = CHATGPT_REF) {
     indexByItem.set(item, index)
     return index
   }
-  for await (const frame of sseFrames(response.body)) {
+  for await (const frame of parseSseFrames(response.body)) {
     if (frame.data === '[DONE]') continue
     let event
     try { event = JSON.parse(frame.data) } catch { continue }
@@ -637,7 +613,10 @@ export function createChatGptAdapter(resolveRef = () => CHATGPT_REF) {
     async prepareCall(provider, model) {
       return { model: await resolveModel(provider, model), stream: (options) => this.stream(options) }
     },
-    async *stream(options) { yield* chatgptStream(this.ctx, options, this.accountRef(options?.sessionId)) },
+    async *stream(options) {
+      // `options` lets the Host pass a per-retry account override after failover.
+      yield* chatgptStream(this.ctx, options, this.accountRef(options?.sessionId, options))
+    },
     accountRef: resolveRef,
   }
 }

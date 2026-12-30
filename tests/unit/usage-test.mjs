@@ -83,7 +83,7 @@ async function makeHost(where, options = {}) {
   }))
   const streamListeners = listeners.filter((row) => row.event === 'llm/stream')
   assert.equal(streamListeners.length, 2, 'two llm/stream listeners')
-  assert.equal(routes.size, 15, 'usage, in-use, balance, test, model-limits and both native OAuth route groups are registered')
+  assert.equal(routes.size, 10, 'usage, in-use, balance, test, model-limits and the ChatGPT OAuth route group are registered')
   return { listeners, streamListeners, routes, disposers }
 }
 

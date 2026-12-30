@@ -36,7 +36,6 @@
     "agent-accounts.js",
     "provider-catalog.json",
     "chatgpt.js",
-    "gemini.js",
     "agent-entry.js",
     "client.js",
     "cordis.patch.yml",

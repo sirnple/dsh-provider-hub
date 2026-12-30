@@ -94,7 +94,7 @@ apply(ctx, Config({
   }],
   failover: { enabled: false },
 }))
-  assert.equal(routes.size, 15, 'usage, in-use, balance, test and both native OAuth route groups are registered')
+  assert.equal(routes.size, 10, 'usage, in-use, balance, test, model-limits and the ChatGPT OAuth route group are registered')
 
 // ---- one streamed attempt, so the ledger holds a real row ------------------
 const CHUNKS = [
