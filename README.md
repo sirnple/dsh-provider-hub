@@ -44,8 +44,8 @@ DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`）�
 | 免反代 Agent 提供商接入 | 将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖（适配 DSH `^0.4.0-rc.2`，内置原生审批卡片结构化详情展示与中文记住范围本地化），由 Provider Hub 的 bundle patch 自动加载，不搭建反代网关、不读取官方明文令牌，通过官方 CLI 原生 ACP 协议接入 DSH 主会话。当前支持 12 家非 Claude 官方 Agent：**Antigravity（`agy`）**（`agy-acp-proxy.js`，多隔离目录账号、同会话切换 `gemini-4-neon ↔ gemini-4-carbon`、每连接精确放行 `mcp(dshteam_<nonce>/*)`）与 **Grok Build**（`grok-acp-proxy.js`，多 `GROK_HOME` 账号、同会话切换 `grok-4.7-build-fast ↔ grok-4.7`、原生权限选择框桥接 `default` / `auto` / `bypassPermissions`、`GROK_SUBAGENTS=0` 接入 DSH 成员树、会话交接与审批超时直连恢复 Goal）为独立适配；**GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code** 10 家经 `external-agents.js` + `external-acp-proxy.js` 声明式适配，按需在「添加提供商」中启用（移除全部账号或提供商时同步清理历史孤立 ACP 投影路由）；同时支持添加任意支持 stdio ACP 的**自定义 Agent（ACP）**。Grok Build 同时保留一次性子代理工具后备；永久不适配 Claude Code（`claude` / `claude-acp`） |
 | 模型提供商接入 | 支持 pi-ai 内置目录提供商（API Key）、自定义兼容端点（`openai-completions` / `anthropic-messages` / `openai-responses`）、ChatGPT 订阅设备码 OAuth，以及一键导入已有 `llm-pi-ai` 路由；所有模型提供商行统一提供「编辑」入口，探测与编辑模型使用可勾选、搜索、批量添加与移除的 `ModelListEditor` |
 | 多账号与一键切换 | 同一模型提供商保存任意多个凭据引用（`<ROUTE>_API_KEY_0`、`_1`…），切换仅改写 `llm-pi-ai.providers.<route>.apiKeyEnv`，下一次请求即时生效，无需重启；Agent 提供商通过独立隔离目录切换活动账号。10 家声明式外部 Agent 的隔离变量为 `COPILOT_HOME`、`CODEBUDDY_CONFIG_DIR`、`KIRO_HOME`、`XDG_DATA_HOME`（仅 Devin 在 Windows 同时设置 `APPDATA`）与 `HOME` + `USERPROFILE` |
-| 多账号登录与重复检测 | 10 家外部官方 Agent 在添加或重新登录弹窗内提供登录前置流程：GitHub Copilot、Factory Droid、Muse Code 为 CLI 设备码轮询；Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp 为 CLI 浏览器登录；CodeBuddy / WorkBuddy Code 使用 ACP `authenticate`（微信中国站、Google/GitHub 国际站、iOA 与企业域名四种方式）；JetBrains Junie 显示带隔离环境的终端命令并等待凭据出现。新账号仅在官方登录成功后写入状态；对同一提供商检测到相同公开身份 `identityKey` 时返回 `duplicate: true` / `ACCOUNT_ALREADY_EXISTS` 并清理临时隔离目录。ChatGPT / 组织版 Gemini 订阅登录也按账号 ID 或规范化邮箱拒绝重复账号。 |
-| 新会话负载均衡与故障切换 | `loadBalance` 开启且至少 2 个就绪账号时，ChatGPT 订阅由 Host `selectBalancedAccount()` 在新会话按持久化轮询游标选择凭据，同一 DSH 会话在内存中保持首个账号绑定（LRU 上限 4096 个会话）；12 家 Agent 每次新建 ACP 代理进程时由 `account-balancer.js` 读取 `$DSH_HOME/provider-load-balance.json` 并选择下一个就绪账号，同一进程内保持该账号，并将用量归账指向选中的 `usageRef`。`selectBalancedAccount()` 支持 `excludeIds` 供失败重试跳过账号；模型请求在未输出内容前命中换号规则时仍由 `failoverStream()` 与 `switchAccount()` 执行自动换号。`llm-pi-ai` API Key 路由不读取 `loadBalance` 开关，仍使用当前账号并在失败后顺次重试。 |
+| 多账号登录与重复检测 | 10 家外部官方 Agent 在添加或重新登录弹窗内提供登录前置流程：GitHub Copilot、Factory Droid、Muse Code 为 CLI 设备码轮询；Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp 为 CLI 浏览器登录；CodeBuddy / WorkBuddy Code 使用 ACP `authenticate`（微信中国站、Google/GitHub 国际站、iOA 与企业域名四种方式）；JetBrains Junie 显示带隔离环境的终端命令并等待凭据出现。新账号仅在官方登录成功后写入状态；对同一提供商检测到相同公开身份 `identityKey` 时返回 `duplicate: true` / `ACCOUNT_ALREADY_EXISTS` 并清理临时隔离目录。ChatGPT 订阅登录也按账号 ID 或规范化邮箱拒绝重复账号。 |
+| 新会话负载均衡与故障切换 | `loadBalance` 开启且至少 2 个就绪账号时，ChatGPT 订阅由 Host `selectBalancedAccount()` 在新会话按持久化轮询游标选择凭据，同一 DSH 会话在内存中保持首个账号绑定（LRU 上限 4096 个会话）；12 家 Agent 每次新建 ACP 代理进程时由 `account-balancer.js` 读取 `$DSH_HOME/provider-load-balance.json` 并选择下一个就绪账号，同一进程内保持该账号，并将用量归账指向选中的 `usageRef`。`selectBalancedAccount()` 支持 `excludeIds` 供失败重试跳过账号；模型请求在未输出内容前命中换号规则时由 `failoverStream()` 执行自动换号：`llm-pi-ai` API Key 路由由 `switchPiAiAccount()` 改写 `apiKeyEnv`，ChatGPT 通过内部重试选项 `FAILOVER_ACCOUNT_REF` 传递下一账号且不修改 `llm-pi-ai`，开启 `loadBalance` 且带 `sessionId` 时由 `setSessionBinding()` 同步更新会话亲和绑定。`llm-pi-ai` API Key 路由不读取 `loadBalance` 开关，仍使用当前账号并在失败后顺次重试。 |
 | 账号使用中保护 | 存在运行中的 Agent 代理进程（`$DSH_HOME/provider-active-leases/` PID 租约）或 Host 在途请求（内存计数）时，Agent 的 `remove-account`、`remove-provider` / `disable` 接口返回 HTTP 409 `ACCOUNT_IN_USE`，保留账号、提供商与隔离目录；模型提供商删除账号前调用 `/api/provider-accounts-in-use`，命中时在删除弹窗内拦截。删除当前默认账号或最后一个账号前，界面展示切换目标或停用影响并要求二次确认；失效 PID 与损坏租约在扫描时清理。 |
 | 自定义 Agent（ACP） | 在「＋ 添加提供商 → 自定义 Agent（ACP）」中接入任意 stdio ACP CLI：仅启动命令必填，显示名称留空时取命令 basename 并去除常见可执行后缀，路由 ID 由名称或命令派生且避开保留名（同名追加 `-2`、`-3`）；ACP 启动参数与静态环境变量可选。环境变量由结构化行编辑器维护（变量名、值、添加/删除与重复/非法名校验），提交前可测真实 ACP 握手；隔离账号默认采用 `home-full`（`HOME`、`USERPROFILE`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`，Windows 另设 `APPDATA`、`LOCALAPPDATA`）。 |
 | Agent 托管客户端 | **全部 12 家官方 Agent 提供商（含 Antigravity / `google-ai-plan`）**统一纳入客户端管理，可从官方渠道下载并安装到 `~/.dsh/provider-agent-clients/<providerId>/`：6 家 npm 包 + 6 家官方 HTTPS 二进制（含 Google 官方 `agy` CLI 1.6.4，Windows 单文件 `.exe`、macOS / Linux `tar.gz` 内 `./antigravity`，强制 SHA-512 校验）；支持锁定版安装、npm 升级到 `latest`、本机已安装 CLI 默认静默接管（徽标「已接管本机安装 vX.Y.Z」）、按需「改用独立托管版（vX.Y.Z）」、切回系统 / 托管、卸载与取消；Claude 永久排除 |
@@ -93,10 +93,10 @@ DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`）�
 
 ## 多账号登录、负载均衡与使用中保护
 
-- **登录前置与重复检测**：10 家外部官方 Agent 的账号弹窗都提供官方登录入口，新账号的隔离目录在认证完成前只作为临时目录，成功后写入 `provider-external-agents.json`；取消、失败或发现重复时清理该目录，不留下占位账号。重复判定使用公开身份 `identityKey`（`uid`、小写邮箱或小写用户名），先比对新登录结果，再比对已存账号的公开元数据；命中时返回 `duplicate: true` 与 `code: 'ACCOUNT_ALREADY_EXISTS'`，提示已添加账号名称。ChatGPT OAuth、组织版 Gemini OAuth 与 Grok Build 登录同样拒绝相同账号：`/api/provider-accounts-chatgpt/poll` 返回 `status: 'duplicate'` / `duplicate: true`，`/api/provider-accounts-gemini/complete` 返回 `duplicate: true` / `code: 'ACCOUNT_ALREADY_EXISTS'`，Grok Build 登录状态返回 `duplicate: true` / `code: 'ACCOUNT_ALREADY_EXISTS'`。
+- **登录前置与重复检测**：10 家外部官方 Agent 的账号弹窗都提供官方登录入口，新账号的隔离目录在认证完成前只作为临时目录，成功后写入 `provider-external-agents.json`；取消、失败或发现重复时清理该目录，不留下占位账号。重复判定使用公开身份 `identityKey`（`uid`、小写邮箱或小写用户名），先比对新登录结果，再比对已存账号的公开元数据；命中时返回 `duplicate: true` 与 `code: 'ACCOUNT_ALREADY_EXISTS'`，提示已添加账号名称。ChatGPT 订阅与 Grok Build 登录同样拒绝相同账号：`/api/provider-accounts-chatgpt/poll` 返回 `status: 'duplicate'` / `duplicate: true` / `code: 'ACCOUNT_ALREADY_EXISTS'`，Grok Build 登录状态返回 `duplicate: true` / `code: 'ACCOUNT_ALREADY_EXISTS'`。旧 `plugin/gemini.js`、`/api/provider-accounts-gemini/*` 与 `gemini-oauth` 模型路由已彻底退役下线；历史配置中的 `gemini-oauth` 由 `retireModelProviderEntries` 自动清理。Google 用户改用 **Gemini API (`google`)** API Key 或 **Antigravity (`agy`)** Agent 提供商。
 - **新会话持久化轮询**：模型侧 `ChatGPT` 订阅与 12 家 Agent 提供商支持 `loadBalance` 开关（至少 2 个就绪账号时生效）。ChatGPT 由 Host 的 `balancedOAuthRef()` 调用 `selectBalancedAccount()`：同一 DSH 会话绑定首个账号（内存 LRU 上限 4096），新会话推进 `$DSH_HOME/provider-load-balance.json` 中的每提供商游标；失败重试可传入 `excludeIds` 跳过账号。`llm-pi-ai` API Key 路由不读取 `loadBalance`，始终按当前 `apiKeyEnv` 调用。缓存文件写入使用跨进程锁与原子重命名；多个代理同时启动时按就绪账号列表推进游标。
 - **Agent 新会话选号**：Antigravity、Grok Build、10 家外部官方 Agent 及自定义 ACP Agent 每次启动新的 ACP 代理进程时，分别由 `applyGoogleLoadBalance()`、`applyGrokLoadBalance()`、`applyExternalLoadBalance()` 读取同一轮询文件并选择下一个就绪账号。代理进程内始终使用所选账号的隔离环境与 `usageRef`；下一个 ACP 会话再推进游标。因为每个 ACP 代理进程就是一次新会话，当前实现不跨进程保留 Host 内存中的会话粘性绑定。开关关闭或可用账号少于 2 个时保持原有活动账号行为。自定义 ACP Agent 的 `usageRef` 虽写入代理环境，但其用量事件目前因 `ACP_USAGE_PROVIDERS` 固定名单而不进入本地账本。
-- **故障切换与换号**：模型请求在尚未输出内容前失败于 `QUOTA`、`AUTH`、`INVALID_CREDENTIAL` 或 `MISSING_CREDENTIAL` 时，`failoverStream()` 调用 `switchAccount()` 切换当前账号并重发，单请求最多 2 跳，可在界面关闭或调整错误码；输出内容后不重试。`selectBalancedAccount()` 的 `excludeIds` 用于跳过失败账号，避免粘性绑定再次选中同一账号。锁定的 ACP 进程账号由官方 CLI 与适配器的恢复/重试逻辑处理，不会在进程内切换到另一个账号。
+- **故障切换与换号**：模型请求在尚未输出内容前失败于 `QUOTA`、`AUTH`、`INVALID_CREDENTIAL` 或 `MISSING_CREDENTIAL` 时，`failoverStream()` 执行自动换号并重发，单请求最多 2 跳，可在界面关闭或调整错误码；输出内容后不重试。`llm-pi-ai` API Key 路由由 `switchPiAiAccount()` 改写 `apiKeyEnv`；ChatGPT 不修改 `llm-pi-ai`，由内部重试选项 `FAILOVER_ACCOUNT_REF` 传递切换后的账号引用：`selectNextChatGptAccount()` 分三步选号——① 当 `loadBalance === true` 且存在有效 `sessionId`（非空字符串或数值）时，先调用 `selectBalancedAccount()`（传入由 `tried` 中已试账号的 `id` 组成的 `excludeIds`，以及 `providerId`、`accounts`、`activeId`、`loadBalance: true`、`sessionId`、`env`）尝试选出未在 `tried` 中的候选账号；② 若未开启 `loadBalance`、无有效 `sessionId`，或均衡选号未返回可用候选（`selectBalancedAccount()` 抛错、返回空值或返回已在 `tried` 中的账号），则从当前 `ref` 之后环绕账号列表扫描并跳过 `tried` 中的已试账号（不经 `excludeIds`）；③ 最终选出候选后，只要 `loadBalance === true` 且存在有效 `sessionId`，无论该候选来自均衡选号还是列表回退扫描，都会调用 `setSessionBinding()` 更新该会话绑定。锁定的 ACP 进程账号由官方 CLI 与适配器的恢复/重试逻辑处理，不会在进程内切换到另一个账号。
 - **使用中两层保护**：`account-leases.js` 为运行中的三类 ACP 代理创建 `$DSH_HOME/provider-active-leases/*.json` PID 租约（仅保存 `providerId`、`accountId`、`pid` 与 `startedAt`），Host 对模型与一次性子代理的流式请求维护内存 `inFlight` 计数。`checkAccountInUse()` 汇总两者：`remove-account`、`remove-provider` / `disable` 命中时返回 HTTP 409 `{ ok: false, code: 'ACCOUNT_IN_USE', inUse: true, count }`，不删除账号、提供商或隔离目录；模型账号删除由前端先请求 `GET /api/provider-accounts-in-use?provider=<id>&ref=<ref>`，命中时返回 `inUse: true` 并在删除弹窗内提示。第二层为界面确认：当前默认账号或最后一个账号在移除前显示变更后的目标账号或停用影响，并要求再次确认；失效 PID 与无效租约文件在扫描时清理。
 
 ## Agent 托管客户端（12 家）
@@ -123,9 +123,9 @@ DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`）�
 
 插件不发明新的登录方式，也不做任何反代转发，按提供商类别明确凭据归属：
 
-- **Agent 提供商（官方 CLI 原生登录，免反代）** —— 适用于不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的官方 Agent CLI，当前覆盖 12 家非 Claude 官方 Agent；另可添加自定义 Agent（ACP）。登录态与令牌完全由官方 CLI 自行保存与刷新（`agy` 隔离目录、`GROK_HOME/auth.json`，以及新增 10 家各自的官方 CLI 目录或隔离目录）。本插件不读取或保存其明文令牌，只维护多账号目录索引、ACP 启动投影与本地用量归账；对新增 10 家只做标记文件存在性检查，其中仅 GitHub Copilot 另外从 `config.json` 读取公开用户名（`last_logged_in_user.login`，缺失时取 `logged_in_users[0].login`）用于展示，不读取或保存令牌。10 家外部 Agent 的账号弹窗均提供官方登录前置流程（CLI 设备码/浏览器登录、ACP `authenticate` 或 Junie 终端交互式），对新账号先使用临时隔离目录，认证成功后写入状态，并对相同公开身份 `identityKey` 拒绝重复账号；具体流程见下文「多账号登录、负载均衡与使用中保护」。旧 `GROK_BUILD_OAUTH` 与 `plugin/grok.js` 已退役。
+- **Agent 提供商（官方 CLI 原生登录，免反代）** —— 适用于不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的官方 Agent CLI，当前覆盖 12 家非 Claude 官方 Agent；另可添加自定义 Agent（ACP）。登录态与令牌完全由官方 CLI 自行保存与刷新（`agy` 隔离目录、`GROK_HOME/auth.json`，以及新增 10 家各自的官方 CLI 目录或隔离目录）。本插件不读取或保存其明文令牌，只维护多账号目录索引、ACP 启动投影与本地用量归账；对新增 10 家只做标记文件存在性检查，其中仅 GitHub Copilot 另外从 `config.json` 读取公开用户名（`last_logged_in_user.login`，缺失时取 `logged_in_users[0].login`）用于展示，不读取或保存令牌。10 家外部 Agent 的账号弹窗均提供官方登录前置流程（CLI 设备码/浏览器登录、ACP `authenticate` 或 Junie 终端交互式），对新账号先使用临时隔离目录，认证成功后写入状态，并对相同公开身份 `identityKey` 拒绝重复账号；具体流程见下文「多账号登录、负载均衡与使用中保护」。旧 `GROK_BUILD_OAUTH` 与 `plugin/grok.js` 已退役；旧 `plugin/gemini.js`、`/api/provider-accounts-gemini/*` 与 `gemini-oauth` 模型路由也已彻底退役下线，历史配置中的 `gemini-oauth` 由 `retireModelProviderEntries` 清理，Google 用户使用 **Gemini API (`google`)** API Key 或 **Antigravity (`agy`)** Agent 提供商。
 - **模型提供商 · API Key（默认）** —— 目录提供商与自定义兼容端点共用。凭据保存在 DSH 的 credential store，插件配置只写引用名（如 `OPENCODE_GO_API_KEY_1`），不落明文。
-- **模型提供商 · 订阅 OAuth（ChatGPT 订阅；组织版 Gemini OAuth 保留；WorkBuddy 走本地网关）** —— ChatGPT Plus / Pro / Business / Enterprise 订阅通过设备码流程登录，令牌保存在 DSH credential store 并自动刷新，由 `plugin/chatgpt.js` 转换 Codex Responses 流式事件。组织版 Gemini OAuth 需由 Host 环境提供 `DSH_PROVIDER_HUB_GEMINI_CLIENT_ID` 与 `DSH_PROVIDER_HUB_GEMINI_CLIENT_SECRET`，仓库不保存 OAuth 客户端凭据。个人 Google 账号请使用 **Google** API Key 或 **Antigravity (`agy`)** Agent 提供商。详见 [ChatGPT 订阅](plugin/DEVELOPMENT.md#chatgpt-subscription-native-oauth)。
+- **模型提供商 · 订阅 OAuth（ChatGPT 订阅；WorkBuddy 走本地网关）** —— ChatGPT Plus / Pro / Business / Enterprise 订阅通过设备码流程登录，令牌保存在 DSH credential store 并自动刷新，由 `plugin/chatgpt.js` 转换 Codex Responses 流式事件。WorkBuddy 走本地网关。本插件不再提供 Gemini OAuth 模型路由：`plugin/gemini.js` 与 `gemini-oauth` 已彻底退役下线，Google 用户请使用 **Gemini API (`google`)** API Key 或 **Antigravity (`agy`)** Agent 提供商。详见 [ChatGPT 订阅](plugin/DEVELOPMENT.md#chatgpt-subscription-native-oauth)。
 
 ## 华为云（MaaS）
 
@@ -216,14 +216,14 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 1. 会话模型选中某个路由（如 `opencode-go`）。
 2. 插件把该路由的 `apiKeyEnv` 指向当前活跃账号的凭据引用。
 3. pi-ai 用这条引用向提供商发请求。
-4. 若在产出内容前失败且错误码命中换号规则，`failoverStream()` 调用 `switchAccount()` 改写 `apiKeyEnv` 到下一条账号并重发（最多 2 跳）。
+4. 若在产出内容前失败且错误码命中换号规则，`failoverStream()` 调用 `switchPiAiAccount()` 通过 `configEditor` 改写 `apiKeyEnv` 到下一条账号并重发（最多 2 跳）。
 5. 无论成败，结果都记进对应账号的账本。
 
 `llm-pi-ai` API Key 路由不读取 `loadBalance` 开关，始终使用当前账号；同一时刻一个路由只有一个活跃账号。
 
 **模型提供商 · ChatGPT 订阅**
 
-`loadBalance` 关闭、未提供 `sessionId` 或可用账号少于 2 个时，`balancedOAuthRef()` 使用当前账号。开关打开且至少 2 个就绪账号时，`selectBalancedAccount()` 为新 DSH 会话推进持久化轮询游标并将该会话绑定到选中的账号；同一会话的后续请求复用该绑定（Host 内存 LRU 上限 4096）。失败重试可通过 `excludeIds` 跳过账号；自动换号仍由 `failoverStream()` 按错误码与跳数限制执行。
+`loadBalance` 关闭、未提供 `sessionId` 或可用账号少于 2 个时，`balancedOAuthRef()` 使用当前账号。开关打开且至少 2 个就绪账号时，`selectBalancedAccount()` 为新 DSH 会话推进持久化轮询游标并将该会话绑定到选中的账号；同一会话的后续请求复用该绑定（Host 内存 LRU 上限 4096）。失败重试时，`selectNextChatGptAccount()` 分三步选号：① 当 `loadBalance === true` 且存在有效 `sessionId`（非空字符串或数值）时，先调用 `selectBalancedAccount()`（传入由 `tried` 中已试账号的 `id` 组成的 `excludeIds`，以及 `providerId`、`accounts`、`activeId`、`loadBalance: true`、`sessionId`、`env`）尝试选出未在 `tried` 中的候选账号；② 若未开启 `loadBalance`、无有效 `sessionId`，或均衡选号未返回可用候选（`selectBalancedAccount()` 抛错、返回空值或返回已在 `tried` 中的账号），则从当前 `ref` 之后环绕账号列表扫描并跳过 `tried` 中的已试账号（不经 `excludeIds`）；③ 最终选出候选后，只要 `loadBalance === true` 且存在有效 `sessionId`，无论该候选来自均衡选号还是列表回退扫描，都会调用 `setSessionBinding()` 更新该会话绑定。ChatGPT 的 `failoverStream()` 不修改 `llm-pi-ai`，而是把选中的账号引用写入内部重试选项 `FAILOVER_ACCOUNT_REF`，由 ChatGPT 适配器与账本监听器读取；单请求最多 2 跳，已输出内容后不重试。
 
 **Agent 提供商（Antigravity、Grok Build、10 家外部官方 Agent 与自定义 ACP Agent）**
 
@@ -246,68 +246,37 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 ## 开发与测试
 
-可重复运行的本地回归套件位于 `scratch/`。`0.4.6` 的验收回归命令（在仓库根目录运行）：
+自动化回归套件位于 `tests/`，取代旧的 `scratch/` 手工命令清单；`scratch/` 仅保留为本地 `.gitignore` 草稿区（一次性补丁脚本与日志，不承载自动化测试）。在仓库根目录使用标准入口：
 
 ```sh
-node scratch/account-leases-test.mjs
-node scratch/external-agents-test.mjs
-node scratch/external-agents-dom-test.mjs
-node scratch/account-balancer-test.mjs
-node scratch/google-agent-test.mjs
-node scratch/google-accounts-test.mjs
-node scratch/agent-accounts-test.mjs
-node scratch/grok-acp-usage-test.mjs
-node scratch/grok-acp-permission-test.mjs
-node scratch/acp-usage-test.mjs
-node scratch/index-ledger-test.mjs
-node scratch/login-cleanup-test.mjs
-node scratch/agent-clients-test.mjs
-node scratch/usage-window-dom-test.mjs
-node scratch/smoke.mjs
-node scratch/check-client-dicts.cjs
+# 构建：src/host/lib 的 29 个 TS 模块 → plugin/lib/（1:1 保留目录结构）
+#       src/client 的 42 个 TS/TSX 模块 → 单文件 plugin/client.js
+npm run build             # build:host + build:client，成功后自动运行 check:syntax
+npm run build:host        # 仅 host 侧
+npm run build:client      # 仅浏览器侧
+
+npm run typecheck         # tsc --noEmit
+npm run check:syntax      # 对 plugin/ 下全部 JS/MJS/CJS 执行 node --check
+npm run check:dicts       # 中英字典键、src/client/ 引用与已构建 client.js 对齐检查
+npm run check:pack        # 临时目录 npm pack ./plugin 并校验打包内容、语法、相对引用与离线导入
+
+# 回归测试：共 45 个套件 = 2 checks + 34 unit + 9 dom
+npm test                  # node scripts/run-tests.mjs all
+npm run test:unit         # 仅 34 个 unit 套件
+npm run test:dom          # 仅 9 个 dom 套件
+node scripts/run-tests.mjs checks   # 仅 2 个 checks 套件（package.json 未单独定义 test:checks）
 ```
 
-更多专项套件：
+- `tests/checks/`（2 个）：`check-client-dicts.cjs`（中英字典键对齐、`t()` 引用与已构建 `client.js` 校验）、`check-pu-classes.mjs`（用量页 `pu-*` 样式类定义/使用一致）。
+- `tests/unit/`（34 个）：Node 回归套件，覆盖 Host 路由/账本/契约、轮询负载均衡与 PID 租约、故障切换（`failover-test.mjs`）、ChatGPT / Antigravity / Grok / 外部 Agent / 自定义 ACP、托管客户端与归档下载、路由自愈、配置迁移与 `gemini-oauth` 等已退役模型提供商清理（`phase2-host-test.mjs`）。
+- `tests/dom/`（9 个）：jsdom 与 React 渲染交互套件（`smoke.mjs`、`smoke-dom.mjs`、`smoke-refs.mjs`、`client-flows.mjs`、`compaction-dom-test.mjs`、`external-agents-dom-test.mjs`、`usage-dom.mjs`、`usage-window-dom-test.mjs`、`huawei-maas-ui-test.mjs`）。
+- `tests/helpers/`：`dsh-primitives-mock.mjs` 与 `fixtures/`（`fake-agy.mjs`、`fake-agy.cs`、`fake-grok.mjs`）。
+- `tests/manual/`（2 个）：`agent-live-test.mjs`、`google-identity-test.mjs`，需真实环境手动运行，不在 `npm test` 内。
+- `scripts/run-tests.mjs` 为每个套件启动独立 Node 进程并默认注入 `DSH_PROVIDER_HUB_NO_BROWSER=1`（禁止 OAuth 流程打开系统浏览器），逐文件输出 `[run-tests] PASS/FAIL <path> (exit <code>, <sec>s)`；任一失败则整体 exit 1。
+- 非门禁样式审计（可选）：`node scripts/audit/check-client-css.cjs`、`node scripts/audit/check-client-css2.cjs`。
+- `tests/dom/huawei-maas-ui-test.mjs` 支持场景参数，例如 `node tests/dom/huawei-maas-ui-test.mjs discover-list`、`node tests/dom/huawei-maas-ui-test.mjs edit-provider`。
 
-```sh
-cd scratch
-
-# host 侧
-node smoke.mjs                  # 模块装载、路由注册、命名空间
-node compaction-policy-test.mjs # 百分比压缩策略与旧数字配置迁移
-node external-compaction-test.mjs # 外部 Agent 压缩环境变量投影
-node usage-test.mjs             # 账本、配额适配、账单形状版本
-node quota-recovery-test.mjs    # 额度窗口重置与错误状态清除
-node chatgpt-test.mjs           # ChatGPT 设备码、PKCE 换 token、刷新、Codex 流式映射、订阅用量窗口
-node google-agent-test.mjs      # Antigravity / agy 账号与投影
-node google-accounts-test.mjs   # Antigravity 多账号、租约拦截与 ACP 投影
-node agent-accounts-test.mjs   # Grok Build 多账号、负载均衡状态与 ACP 投影
-node grok-acp-usage-test.mjs    # Grok ACP 提示归账与缓存分列
-node acp-usage-test.mjs         # ACP 提示级用量归账
-node account-balancer-test.mjs  # 持久化轮询游标、跨进程锁、4096 会话 LRU、excludeIds、Google/Grok/外部与自定义 ACP 启动选号
-node account-leases-test.mjs    # PID 租约、死进程/损坏文件清理、inFlight 计数、三类 ACP 代理生命周期与 409 ACCOUNT_IN_USE
-node external-agents-test.mjs   # 16 节：10 家声明式外部 Agent、自定义 ACP Agent（CRUD、MITNC 守卫、握手、home-full 隔离、租约）、10 家登录流程与重复检测、投影、代理与用量 spool
-node agent-clients-test.mjs     # 12 家 Agent 托管客户端（含 Antigravity 官方 agy 1.6.4 / SHA-512）：catalog/平台解析、下载与哈希、归档穿越防护、npm 与二进制安装、默认静默接管与裸 install 409、resolveAgy 热切换、升级/回滚/EBUSY 清理、任务单飞锁与取消、/api/provider-agent-clients
-node xai-test.mjs               # xAI key 探测、失败记录
-node reconcile-test.mjs         # 路由自愈与回填
-node failover-test.mjs          # 换号决策
-node usage-contract.mjs         # 线上快照契约
-
-# 浏览器侧（jsdom）
-node smoke-dom.mjs              # 设置页交互：提供商卡片、订阅登录、用量行
-node smoke-refs.mjs             # 凭据引用与命名
-node client-flows.mjs           # 添加/编辑/删除流程
-node compaction-dom-test.mjs    # 自动压缩阈值设置：校验、保存冲突、恢复默认
-node usage-dom.mjs              # 会话面板用量分栏
-node external-agents-dom-test.mjs # 外部 Agent 与自定义 ACP 设置页 jsdom 交互：智能体分组、添加/编辑、结构化环境变量编辑器、登录前置流程与重复账号提示、隔离账号管理、负载均衡、移除保护、跨视图刷新
-node huawei-maas-ui-test.mjs discover-list # 模型列表编辑器 ModelListEditor：探测合并、勾选、搜索过滤、全选/取消全选、批量添加、移除与清空
-node huawei-maas-ui-test.mjs edit-provider # 模型提供商统一「编辑」窗口：显示名称、baseURL 覆盖与恢复默认、协议/模型探测与覆盖、恢复内置目录、移除提供商
-
-# 一致性检查
-node check-client-dicts.cjs     # 中英字典对齐
-node check-client-css.cjs       # 样式类定义/使用一致
-node check-pu-classes.mjs
-```
+CI 门禁（`.github/workflows/ci.yml`，Node 24）依次执行 `npm ci`、`npm install --prefix plugin --omit=dev ...`、`npm run build`（并校验 `plugin/` 构建输出已提交且无未跟踪文件）、`npm run typecheck`、`npm run check:syntax`、`npm run check:dicts`、`npm run check:pack` 与 `npm test`。
 
 ### 版本与发布
 
@@ -318,37 +287,98 @@ node check-pu-classes.mjs
 ## 目录
 
 ```
-plugin/                    bundle 源码
-  index.js                   Host 半边：命名空间、换号、记账、余额探测、Fetch 路由
-  client.js                  浏览器半边：设置页两屏（含 ModelListEditor 与托管客户端面板）+ 会话面板用量分栏
-  google-agent.js            Antigravity (agy) 多账号管理、配额查询、ACP 投影与 resolveAgy() 本机 / 托管可执行文件热切换
-  grok-agent.js              Grok Build Agent 入口、托管客户端启动与控制路由 /api/provider-agent-clients、一次性子代理后备
-  agent-accounts.js          Grok Build 多账号 GROK_HOME 索引与 ACP 投影
-  agent-clients.js           12 家 Agent 托管客户端（含 Antigravity 官方 agy CLI 1.6.4）：registry 锁定版本、官方 HTTPS 下载、SHA-512 / SHA-256 / https-only 校验、归档安全校验、原子槽位、默认静默接管本机 CLI、任务单飞锁与取消、GET/POST /api/provider-agent-clients
-  account-balancer.js        新会话持久化轮询游标（provider-load-balance.json）、跨进程文件锁、4096 会话 LRU 与 excludeIds，以及 Google / Grok / 外部与自定义 ACP 代理的就绪账号选号
-  account-leases.js          provider-active-leases/ PID 租约、Host inFlight 计数与 checkAccountInUse()
-  browser-open.js            官方登录 URL 的系统浏览器打开（仅 http/https，可按环境变量禁用）
-  agy-acp-proxy.js           Antigravity ACP stdio 兼容代理
-  grok-acp-proxy.js          Grok Build ACP stdio 兼容代理
-  external-agents.js         10 家非 Claude 官方外部 Agent 的声明式注册表，以及自定义 Agent（ACP）的校验、自动名称/路由派生、CRUD、CLI 发现、home-full 多账号隔离、登录前置流程、重复检测、握手探测与 /api/provider-external-agents
-  external-acp-proxy.js      外部与自定义 Agent 共用的 ACP stdio 透明代理、启动选号与用量 spool
-  compaction.js              DSH 原生按提供商百分比压缩策略
-  external-compaction.js     外部 Agent 压缩阈值投影
-  chatgpt.js                 ChatGPT 订阅适配器：Codex 设备码 OAuth 与流式事件映射
-  failure-classification.js  模型失败码归类（QUOTA / AUTH / INVALID_CREDENTIAL / MISSING_CREDENTIAL）
-  usage-hooks.js             请求与提示事件的账本钩子
-  usage-spool.js             ACP 提示事件 spool 与 Host 侧 drain
-  handoff-title.js           会话交接标题投影
-  handoff-permissions.js     交接与空白会话切换的权限预设继承
-  cordis.patch.yml           加载内置 @sirnple/dsh-acp-adapter 与本包组件
-  locale/                    中英文案
-  assets/guide/              脱敏演示动图与静态封面（main-agent / usage-hover）
-  README.md                  面向普通用户的逐场景使用说明
-  DEVELOPMENT.md             协议细节、内部结构与开发者参考
-research/                  pi-ai / loader / remote 的调查笔记与生成脚本
-scratch/                   测试 harness 与夹具（一次性补丁脚本不入库）
-scripts/                   图标与指南动图渲染脚本
-assets/                    市场图标（位图）
+根目录
+  AGENTS.md                    仓库协作与发布规则
+  DESIGN.md                    设计说明
+  README.md                    仓库总览（本文件）
+  LICENSE                      许可证（MITNC-1.0）
+  package.json                 根工具链脚本与开发依赖（private workspace，type: module）
+  package-lock.json
+  tsconfig.json                tsc --noEmit 配置
+  .gitattributes
+  .gitignore                   忽略 node_modules/、scratch/、asar/、*.tgz、.release/ 等
+  .github/workflows/
+    ci.yml                     构建输出、类型检查、语法/字典/pack 与 45 套件门禁
+    publish.yml                标签 v* 或 workflow_dispatch 触发的 npm Trusted Publishing
+  asar.mjs                     本地 asar 解包调查脚本
+  scratch/                     本地 gitignore 草稿区（一次性补丁/日志，不是自动化测试）
+src/                           TypeScript 源码（Phase 0–5 迁入的模块化 host 与 client 实现）
+  types/dsh-env.d.ts
+  host/lib/                    29 个 TS 模块 + clients/locked-registry.json
+    core/                      fs-atomic、http-route、paths、process
+    proxy/                     agy-mcp-proxy、external-store-lite、grok-permission-bridge、runtime
+    llm/                       sse
+    usage/                     balance-probes、ledger、providers、snapshot
+    routing/                   config、failover、http、reconcile、schema
+    agents/                    acp-projection、external-store、external-acp、login-runner、specs
+    clients/                   archive、catalog、detector、download、jobs、npm-installer、locked-registry.json
+  client/                      42 个 TS/TSX 模块
+    index.ts、types.ts、constants.ts
+    styles/                    样式定义
+    locales/                   en.ts、zh.ts 中英字典
+    assets/                    glyphs.tsx、logos.ts
+    lib/                       api、compaction、format、pinyin、providers、react-env、schema、storage、usage 等
+    stores/                    账号、Agent、用量与聚合状态
+    operations/                客户端操作层
+    components/                共享组件
+    features/
+      providers/              提供商卡片、添加/编辑/账号弹窗、模型列表/压缩/换号
+      agents/                 Agent 提供商卡片、外部 Agent、托管客户端面板
+      usage/                  用量与余额分屏、HoverCard、趋势条
+plugin/                       发布到 npm 的纯净运行时包（零新增运行时依赖）
+  index.js                    薄 Host 组装入口 + 对 lib/ 的 re-export
+  agent-entry.js              可选 provider-agents 组件的 Host 入口
+  client.js                   esbuild 单文件产物（由 src/client/ 生成，勿手改）
+  external-agents.js          10 家外部 Agent 与自定义 ACP 的薄 Facade/HTTP 入口
+  agent-clients.js            托管官方 Agent CLI 安装器的薄 Facade
+  grok-agent.js               Grok Build 的 Host 实现
+  google-agent.js             Antigravity（agy）账号、配额、登录、ACP 投影与 resolveAgy
+  agent-accounts.js           Grok Build 多账号目录存储
+  account-balancer.js         游标、跨进程锁、会话 LRU 与启动选号
+  account-leases.js           PID 租约、Host inFlight 计数与占用检查
+  chatgpt.js                  ChatGPT 订阅适配器与 Codex Responses 流式映射
+  compaction.js               DSH 原生百分比自动压缩策略
+  external-compaction.js      外部 Agent 压缩阈值投影
+  failure-classification.js   模型失败码归类
+  usage-hooks.js              usage 归一化与账本钩子
+  usage-spool.js              ACP 用量事件 spool 与 drain
+  browser-open.js             官方登录 URL 的系统浏览器打开（仅允许 http/https，可用 DSH_PROVIDER_HUB_NO_BROWSER=1 禁用）
+  handoff-title.js            会话交接标题投影
+  handoff-permissions.js      会话交接与空白会话切换的权限预设继承
+  provider-catalog.json       模型/Agent 提供商目录
+  agy-acp-proxy.js            Antigravity ACP stdio 代理
+  grok-acp-proxy.js           Grok Build ACP stdio 代理
+  external-acp-proxy.js       外部/自定义 Agent 共用的 ACP stdio 代理
+  lib/                        npm run build 从 src/host/lib 生成
+    core/ proxy/ llm/ usage/ routing/ agents/ clients/   （29 个 JS + clients/locked-registry.json）
+  cordis.patch.yml            加载内置 @sirnple/dsh-acp-adapter 与本包组件
+  locale/                     en.json、zh.json（市场摘要与界面文案）
+  assets/guide/               脱敏演示动图/封面（main-agent、usage-hover）
+  assets/icon-180.png         市场封面位图
+  icon.svg、screenshots.json、LICENSE
+  package.json                包清单与发布元数据
+  README.md                   面向最终用户的场景式使用说明（随 npm 发布）
+  DEVELOPMENT.md              开发者协议、结构与验证说明
+scripts/
+  build.mjs                   esbuild 构建 host 1:1 + client 单文件并收尾语法检查
+  check-syntax.mjs            递归 node --check plugin/（跳过 node_modules）
+  check-pack.mjs              临时目录 npm pack ./plugin 并校验打包闭包
+  run-tests.mjs               tests/{checks,unit,dom} 统一运行器
+  audit/                      check-client-css.cjs、check-client-css2.cjs（非门禁样式审计）
+  render-icon.py              图标渲染脚本
+  render-guide-media.py       指南动图渲染脚本
+  render-main-agent-media.py  Agent 演示动图渲染脚本
+  add-workbuddy-template.mjs、add-vendor-template.mjs、catalog-templates.mjs、
+  presets-not-templates.mjs、presets-step1.mjs、scope-package.mjs  模板/包名维护历史脚本
+tests/
+  checks/                     2 个静态检查
+  unit/                       34 个 Node 单元/集成回归套件
+  dom/                        9 个 jsdom 回归套件
+  helpers/                    测试替身 dsh-primitives-mock.mjs 与 fixtures/
+  manual/                     2 个真实环境手动脚本
+docs/                         设计/迁移/市场与人工验证文档
+research/                     pi-ai/loader/remote 调查笔记与生成脚本
+assets/                       市场图标位图（icon-180.png、icon-512.png）
 ```
 
 ## 边界

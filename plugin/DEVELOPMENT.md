@@ -69,7 +69,7 @@ A DeepSeek Harness bundle that adds two pages to Settings:
 - **原生模型提供商**（`isNativeProvider(provider.id)`）：仅显示名称输入 `[data-edit-provider-name]`，没有 `baseURL`、协议与模型区；提交只写 `provider-accounts` 的 `providers[providerIndex].name`，登录态与路由不变。
 - **目录提供商**（`provider.catalog === true` 且非原生）：显示名称、`baseURL` 输入 `[data-edit-provider-baseurl]`（占位提示「留空使用默认端点」）与模型区。`baseURL` 留空且原路由存在 `baseURL` 时通过 `unset providers.<id>.baseURL` 恢复内置默认端点；非空值必须是合法 HTTP(S) URL，并写入 `llm-pi-ai` 路由与该提供商配置。模型区显示 `[data-edit-provider-discover]`「探测模型」与 `ModelListEditor`；未覆盖时显示「使用内置目录」徽标与空列表提示，探测或手工添加后 `modelsOverridden` 为真，出现 `[data-model-reset-catalog]`「恢复内置目录」，点击清空列表与草稿并回到内置目录。提交时 `modelsOverridden: isCatalog ? willOverride : true`：覆盖保存把所选模型写入路由的 `models`（并写回 `provider-accounts` 条目）；未覆盖则 `unset` 路由旧的 `models` 覆盖，回到 DSH 内置目录。
 - **自定义兼容端点**：显示名称、`baseURL`、协议选择 `[data-edit-provider-api]`（`PROTOCOLS` 选项）与模型区。`updateProviderRecord()` 校验名称非空、`api` 属于可用协议、`baseURL` 为非空 HTTP(S) URL；模型非空时写 `llm-pi-ai.providers.<route>`（保留现有凭据引用），模型为空时 `unset` 整条 `llm-pi-ai` 路由并把 `provider-accounts` 中的模型写为空列表，卡片回到「待填模型 / 密钥已保存，未启用路由」。
-- **移除与入口**：窗口 footer 的 `[data-edit-provider-remove]`「移除提供商」先进入 `provider-delete` 确认对话框，确认时可勾选是否同时删除已保存密钥。设置页模型提供商列表每一行都渲染 `[data-edit-provider="<providerId>"]`「编辑」按钮并打开 `provider-edit`；自定义待填模型卡片上的旧「编辑模型」按钮仍打开同一个 `EditProviderDialog`。相关行为由 `scratch/huawei-maas-ui-test.mjs` 的 `discover-list`、`edit-provider` 场景与 `scratch/client-flows.mjs` 等浏览器 harness 校验。
+- **移除与入口**：窗口 footer 的 `[data-edit-provider-remove]`「移除提供商」先进入 `provider-delete` 确认对话框，确认时可勾选是否同时删除已保存密钥。设置页模型提供商列表每一行都渲染 `[data-edit-provider="<providerId>"]`「编辑」按钮并打开 `provider-edit`；自定义待填模型卡片上的旧「编辑模型」按钮仍打开同一个 `EditProviderDialog`。相关行为由 `tests/dom/huawei-maas-ui-test.mjs` 的 `discover-list`、`edit-provider` 场景与 `tests/dom/client-flows.mjs` 等浏览器套件校验。
 
 ### 账号与模型选择器的关系
 
@@ -372,132 +372,24 @@ entitlement list returned for the active account.
 
 ## Antigravity subscription through official ACP (main-model adapter)
 
-`plugin/antigravity.js` registers provider id `antigravity-acp` with a native
-`LlmAdapter` from the pinned MIT dependency `dsh-agy-native@0.2.0`. The hub does
-not implement Google OAuth, read `agy` tokens, or send requests to undocumented
-Gemini endpoints. Its only upstream path is the official local
-`agy acp --stdio` process. DSH remains the main Agent owner: the adapter splits
-the turn into ACP `session/prompt`, streams reasoning/text/tool-call chunks to
-DSH, and exposes DSH tools to the model through a loopback Streamable-HTTP MCP
-bridge with per-session random bearer tokens. Tool execution, approval, and
-subagents remain on the DSH side.
+Antigravity is an Agent Provider (`google-ai-plan`, route `acp-google-ai-plan`) handled by `plugin/google-agent.js` and `plugin/agy-acp-proxy.js`. The hub does not implement Google OAuth, read `agy` tokens, or send requests to undocumented Gemini endpoints. Its only upstream path is the official `agy acp` process bridged over ACP stdio; the hub projects the profile into the built-in `@sirnple/dsh-acp-adapter` entry (`catalogId: 'antigravity-acp'`, `runtime: 'antigravity'`).
 
-- **Discovery**: `discoverAgyBinary` checks explicit `antigravity.agyPath`,
-  `AGY_BIN`, `%LOCALAPPDATA%\agy\bin\agy.exe` (current official Windows
-  installer), common `.local/bin` and desktop install directories, then PATH.
-  The pinned upstream release predates that Windows directory, so the hub
-  supplies the resolved absolute path to it.
-- **Registration**: `createAntigravityRuntime` publishes no route when the
-  binary is absent. When present, `ctx.llm.registerAdapter` owns it for the
-  plugin lifetime; cleanup disposes the worker pool and MCP bridge. The worker
-  environment removes ambient `GEMINI_API_KEY`, `GOOGLE_API_KEY`,
-  `AGY_ADC_AUTH`, and `DSH_AGY_LOCAL_KEY`.
-- **Configuration**: volatile `provider-accounts.antigravity` fields control
-  explicit path, working directory, idle worker expiry, MCP micro-batch window,
-  startup timeout, tool-output cap, session resume, and developer-context
-  updates. Cache and adapter state live under the plugin's own DSH storage.
-- **Status**: authenticated exact route
-  `GET /api/provider-accounts-antigravity/status` calls the dependency's
-  `runAgyDoctor`: official `agy --version`, ACP initialization, `session/new`,
-  then public subscription tier and model families only. It consumes zero model
-  tokens and never returns credentials. The settings card displays installed,
-  signed-out, signed-in, or diagnostic state.
-- **Live evidence (2026-12-21)**: official installer downloaded `agy.exe`
-  1.6.1 to `%LOCALAPPDATA%\agy\bin`; the hub's probe reported `installed: true`,
-  `version: 1.6.1`, `signedIn: false`, and the real ACP response
-  `ACP RPC error (-32000): Authentication required`. The installed GUI showed
-  this state on the new card. Authenticated model listing and a real tool round
-  trip still require the account owner to complete `agy acp --login`; mocked
-  transport tests do not establish that live inference works for the account.
+- **Executable resolution**: `resolveAgy()` chooses an explicit configured command, the managed client slot under `$DSH_HOME/provider-agent-clients/google-ai-plan/` according to the source preference, or the system install (`%LOCALAPPDATA%\agy\bin\agy.exe` / `~/.local/bin/agy`), then `agy` on `PATH`. Login (`agy login --no-browser`), status (`agy login --status`), quota (`agy usage --json`), and ACP (`agy acp`) all use the same executable resolved per request, so switching between managed and system installs takes effect without restarting DSH.
+- **Accounts and isolation**: `plugin/google-agent.js` stores labels, isolation directories, the active account, `loadBalance`, and the projection in `$DSH_HOME/provider-google-accounts.json` (no plaintext tokens). Isolated accounts set `HOME`, `USERPROFILE`, `ANTIGRAVITY_GEMINI_DIR`, `ANTIGRAVITY_APP_DATA_DIR`, and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, and run `agy` with `--gemini-dir` / `--app-data-dir`; credentials stay in the official CLI's own files. `/api/provider-google-accounts` exposes login, status, account CRUD, and active-account actions; the active-account lease blocks removal while a proxy is running.
+- **ACP projection and proxy**: `projectGoogleAcp()` writes one `acp-google-ai-plan` profile for the active account with `command: process.execPath`, args pointing at `agy-acp-proxy.js`, the resolved `agy` path, and `acp`; its env includes `AGY_CLI_DISABLE_AUTO_UPDATE`, usage spool/ref, the compaction value, and `DSH_ACP_ANTIGRAVITY_ALLOW_DSH_TOOLS=1`. `agy-acp-proxy.js` forwards ACP stdio frames, applies launch load balancing (`applyGoogleLoadBalance()`), holds the account lease, and writes attempt/outcome usage events to the spool. Quota/usage comes from `agy usage --json` and ACP-reported token usage; unsupported states are surfaced as unavailable rather than estimated.
+- **Managed client**: Antigravity is one of the 12 managed clients in `agent-clients.js`; see the managed-client section below for the official `agy` CLI 1.6.4 registry/lock, SHA-512 check, silent system adoption, takeover/switch/uninstall, and platform coverage.
+- **Historical note**: the earlier `plugin/antigravity.js` + pinned `dsh-agy-native` adapter and the `antigravity-acp` model provider id are retired. `RETIRED_MODEL_PROVIDERS` in `src/host/lib/routing/config.ts` includes `antigravity-acp`, and `retireModelProviderEntries()` removes historical settings while keeping stored credentials and usage rows.
 
-## Google Gemini account (native OAuth)
+## Google Gemini account (native OAuth) — retired
 
-> **Runtime status (2026-12-21): retired for individual accounts.** A live
-> personal Google sign-in completed OAuth and stored the verified email, but the
-> first `loadCodeAssist` request failed with: `This client is no longer supported
-> for Gemini Code Assist for individuals. To continue using Gemini, please
-> migrate to the Antigravity suite of products: https://antigravity.google`.
-> The account therefore showed `余额不可用`, zero requests and a probe failure at
-> stage `project`. The official Gemini CLI documentation still described
-> individual Google login when checked, but the live upstream response controls.
-> Keep **Google** + `GEMINI_API_KEY` as the supported personal path. The adapter
-> below remains experimental for organization Code Assist licenses; that tier
-> was not verified by this personal-account test. Do not substitute another
-> product's OAuth client or extracted credentials to evade the upstream refusal.
+The former `plugin/gemini.js` adapter and `gemini-oauth` model route are fully retired and no longer exist in this repository. The package has no `gemini-oauth` preset, no `/api/provider-accounts-gemini/*` routes, and no `GEMINI_OAUTH` token bundles are read or refreshed by the Host. `RETIRED_MODEL_PROVIDERS` in `src/host/lib/routing/config.ts` still names `gemini-oauth`, so `retireModelProviderEntries()` removes historical `gemini-oauth` entries from the Provider Hub settings and the subagent model-selection settings on startup while intentionally keeping stored credentials and historical usage rows. `tests/unit/phase2-host-test.mjs` covers this cleanup.
 
-The existing **Google** catalog preset still uses `GEMINI_API_KEY`. The separate
-**Gemini (Google OAuth)** preset and `gemini-oauth` route use `plugin/gemini.js`; it
-does not override pi-ai's Google provider or send an OAuth token to
-`generativelanguage.googleapis.com`.
+Google users have two supported paths:
 
-- **Authorization**: the Host supplies the OAuth client through
-  `DSH_PROVIDER_HUB_GEMINI_CLIENT_ID` and
-  `DSH_PROVIDER_HUB_GEMINI_CLIENT_SECRET`; no client secret is stored in the
-  package. The three scopes follow the official `google-gemini/gemini-cli`
-  implementation: `cloud-platform`, `userinfo.email`, `userinfo.profile`.
-  `POST /api/provider-accounts-gemini/start` fails with a configuration error
-  when either variable is absent. It
-  creates an opaque state, a random code verifier and its S256 challenge; only the
-  state and challenge enter the Google authorization URL. The verifier remains in
-  the Host's pending map for ten minutes. Google redirects to
-  `https://codeassist.google.com/authcode`. That Google page may say to enter its
-  displayed verification code “in Gemini Code Assist or the Gemini CLI”; Google
-  addresses the configured client generically; this plugin implements the PKCE
-  exchange and Code Assist backend with the operator-supplied client. The user pastes the
-  displayed code into this plugin's DSH dialog, not into a separate CLI install.
-  `POST .../complete` exchanges that code at
-  `https://oauth2.googleapis.com/token` with the verifier and `redirect_uri`, then
-  reads the email from `https://www.googleapis.com/oauth2/v2/userinfo`. The route
-  returns only email, user id and expiry. `prompt=select_account consent` lets a
-  second Google identity be chosen.
-- **Storage and refresh**: each account has its own `GEMINI_OAUTH[_N]` bundle with
-  access token, refresh token, expiry, email, subject, optional Code Assist project
-  id and plan. A refresh replaces the stored refresh token when Google rotates it
-  and keeps the old one when the response omits it. Every bundle stays in the DSH
-  credential store; tokens never enter the usage ledger or route payloads. Sign-out
-  removes only the selected local bundle rather than revoking the shared Google
-  grant.
-- **Code Assist backend**: `https://cloudcode-pa.googleapis.com/v1internal` with
-  `loadCodeAssist`, `onboardUser`, `retrieveUserQuota` and
-  `streamGenerateContent?alt=sse`. The implementation handles free-tier
-  onboarding by omitting any project from the `onboardUser` request and storing a
-  managed project, although the live service now rejects individual accounts
-  before that step. Eligible organization tiers may take `GOOGLE_CLOUD_PROJECT` (or
-  `GOOGLE_CLOUD_PROJECT_ID`) from the Host environment. An asynchronous onboarding
-  operation is polled at Google's documented five-second interval. Project setup
-  runs on the first call, not during the token exchange.
-- **Stream translation**: the request envelope carries `model`, `project`,
-  `user_prompt_id` and the Gemini `request` (`contents`, `systemInstruction`,
-  `tools`, `toolConfig`, `generationConfig`, optional `session_id`). Text,
-  reasoning summaries and parallel/individual function calls map to DSH blocks.
-  Tool names are converted to Gemini's identifier alphabet and mapped back for DSH;
-  tool results use the original sanitized function name. `thoughtSignature` values
-  are retained in `replayState.blocks` per emitted block, which DSH's
-  `BlockAssembler` can prune together with discarded `MAX_TOKENS` tool calls.
-  `usageMetadata` maps prompt tokens, candidate + thought tokens, cached tokens and
-  total tokens to DSH usage. HTTP 401/403 becomes `AUTH`, 429 `RATE_LIMIT`, other
-  HTTP failures `SERVER`, and a rejected fetch `TRANSPORT`. There is no automatic
-  request replay after a streamed chunk.
-- **Models**: the initial catalog contains the current official CLI choices from
-  Gemini 2.5 through Gemini 3.8, with a 1,048,576-token context and 65,536-token
-  default output allowance. These are static candidates, not a promise that every
-  account tier can invoke every preview. The adapter declares text input only.
-- **Quota**: `retrieveUserQuota` returns buckets keyed by `modelId` with
-  `remainingFraction` and optional `resetTime`. The plugin converts remaining to
-  consumed (`100 × (1 - fraction)`), keeps the most consumed duplicate, and emits
-  meters such as `gemini:gemini-2.5-pro` with label `gemini-2.5-pro`. Snapshot
-  normalization retains that label; the existing compact gauges and detail rows
-  render these model-specific meters without relabeling them as a 5-hour, weekly
-  or monthly window. A query failure produces the existing redacted unavailable
-  balance; an empty bucket list does not invent a healthy quota figure.
-- **Probe and routes**: `POST .../probe` runs project setup and one tiny
-  `gemini-2.5-flash` streamed completion, returning stage, model, sample and finish
-  kind. `GET .../status?ref=...` returns public identity and plan. `POST .../logout`
-  with `{ ref }` clears only that bundle. The native card, catalog form, account
-  dialog and probe are tested with local fetch fixtures; a real Google account's
-  entitlement, organization project setup and quota response remain unverified
-  for supported tiers. The personal-account live probe on 2026-12-21 failed as
-  recorded above; mocked transport coverage does not imply upstream availability.
+- **Gemini API (`google`)** model provider with a `GEMINI_API_KEY` API key — the existing catalog preset.
+- **Antigravity (`google-ai-plan`)** Agent provider through the official `agy` CLI (ACP proxy and managed-client install described in the earlier sections).
+
+The earlier experimental organization Code Assist OAuth path is no longer offered; Host environment variables `DSH_PROVIDER_HUB_GEMINI_CLIENT_ID` / `DSH_PROVIDER_HUB_GEMINI_CLIENT_SECRET` and `GOOGLE_CLOUD_PROJECT` do not enable any current login entry. The personal-account live probe on 2026-12-21 (OAuth stored a verified email, then the first `loadCodeAssist` request failed with `This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products: https://antigravity.google`) is retained as historical context only; mocked transport tests of the old adapter no longer describe shipped behavior.
 
 ## 自动压缩阈值（百分比策略）
 
@@ -913,17 +805,16 @@ requires an updated app catalog or a custom route.
 
 ## How a request picks an account
 
-1. **`llm-pi-ai` API-key routes.** The page writes `providers.<route>.apiKeyEnv = <account ref>` in the `llm-pi-ai` namespace. pi-ai resolves that reference through the credential seam once per stream operation, so no key enters configuration. These routes do not read `loadBalance`; they always use the current active account. On a fatal account failure before any content chunk, the Host rewrites the same field to the next account and retries (bounded by `failover.maxHops`, default 2). The inner accounting listener records each attempt against the reference that attempt resolved.
-2. **ChatGPT subscription.** `balancedOAuthRef(config, CHATGPT_PROVIDER, CHATGPT_REF, sessionId)` in `index.js` returns the active account unless `loadBalance === true`, a session id is present, and at least two accounts exist. Otherwise it calls `selectBalancedAccount()` imported from `account-balancer.js`, which keeps a per-DSH-session binding in an in-memory LRU capped at 4096 sessions and advances the persistent per-provider round-robin cursor for a new session. The cursor file is shared through a cross-process lock. `selectBalancedAccount()` accepts `excludeIds` to skip failed accounts; `index.js` currently calls it without `excludeIds`. Automatic failover remains `failoverStream()` → `switchAccount()` under `failover.codes` / `failover.maxHops`.
-3. **Agent Providers.** Each new ACP session is a new proxy process. Before spawning the official CLI or custom ACP command, `agy-acp-proxy.js`, `grok-acp-proxy.js` and `external-acp-proxy.js` call `applyGoogleLoadBalance()`, `applyGrokLoadBalance()` or `applyExternalLoadBalance()` with the profile `args` and `env`. When `loadBalance === true` and at least two accounts pass the provider's readiness check, the helper reads the provider store, advances the same `provider-load-balance.json` cursor, returns a copied environment containing the selected account's isolation variables and `usageRef`, and leaves `args` unchanged. The proxy process stays on that account for its lifetime; there is no cross-process in-memory session binding for ACP Agents. With the switch off or fewer than two ready accounts, the original `env` and `args` references are returned unchanged.
-4. **Accounting.** Model attempts are attributed to the reference resolved for that attempt. Agent events carry the selected `DSH_PROVIDER_HUB_USAGE_REF`; the proxy writes `attempt`/`outcome` events to the account-specific spool and the Host drains them into the usage ledger.
+1. **`llm-pi-ai` API-key routes.** The page writes `providers.<route>.apiKeyEnv = <account ref>` in the `llm-pi-ai` namespace. pi-ai resolves that reference through the credential seam once per stream operation, so no key enters configuration. These routes do not read `loadBalance`; they always use the current active account. On a fatal account failure before any content chunk, `failoverStream()` calls `switchPiAiAccount()` (`src/host/lib/routing/failover.ts`), which rewrites the same field to the next untried account through `configEditor` and retries (bounded by `failover.maxHops`, default 2). The inner accounting listener records each attempt against the reference that attempt resolved.
+2. **ChatGPT subscription.** `balancedOAuthRef(config, CHATGPT_PROVIDER, CHATGPT_REF, sessionId, { selectBalancedAccount })` in `src/host/lib/routing/config.ts` returns the active account unless `loadBalance === true`, a session id is present, and at least two accounts exist. Otherwise `selectBalancedAccount()` from `account-balancer.js` keeps a per-DSH-session binding in an in-memory LRU capped at 4096 sessions and advances the persistent per-provider round-robin cursor for a new session; the cursor file is shared through a cross-process lock. Automatic failover is handled by `failoverStream()` in `src/host/lib/routing/failover.ts`: it never edits `llm-pi-ai`. `selectNextChatGptAccount()` picks the next untried account — with `loadBalance` on and a session id it calls `selectBalancedAccount()` with `excludeIds` covering already-tried accounts and refreshes the session binding through `setSessionBinding()`, otherwise it walks the list after the current ref — then passes the chosen ref to the retry through the internal options symbol `FAILOVER_ACCOUNT_REF`. The ChatGPT adapter and the usage listener read that override; `ctx.llm.stream()` re-enters the waterfall with `FAILOVER_STATE` so the outer loop owns the hop budget (`failover.codes` / `failover.maxHops`).
+3. **Agent Providers.** Each new ACP session is a new proxy process. Before spawning the official CLI or custom ACP command, `agy-acp-proxy.js`, `grok-acp-proxy.js` and `external-acp-proxy.js` call `applyGoogleLoadBalance()`, `applyGrokLoadBalance()` or `applyExternalLoadBalance()` with the profile `args` and `env`. When `loadBalance === true` and at least two accounts pass the provider's readiness check, the helper reads the provider store, advances the same `provider-load-balance.json` cursor, returns a copied environment containing the selected account's isolation variables and `usageRef`, and leaves `args` unchanged. The proxy process stays on that account for its lifetime; there is no cross-process in-memory session binding for ACP Agents. With the switch off or fewer than two accounts ready, the original `env` and `args` references are returned unchanged.
+4. **Accounting.** Model attempts are attributed to the reference resolved for that attempt; for ChatGPT that includes the `FAILOVER_ACCOUNT_REF` override. Agent events carry the selected `DSH_PROVIDER_HUB_USAGE_REF`; the proxy writes `attempt`/`outcome` events to the account-specific spool and the Host drains them into the usage ledger.
 
-Every listener is a pass-through for routes this bundle does not manage, and nothing internal is
-allowed to throw into the model pipeline.
+Every listener is a pass-through for routes this bundle does not manage, and nothing internal is allowed to throw into the model pipeline.
 
 ## Limits (by design)
 
-- **Load balancing is scoped, not per-request.** `llm-pi-ai` API-key routes use one active credential reference at a time because pi-ai resolves `apiKeyEnv` without session context. ChatGPT subscriptions bind each DSH session to one account chosen from a persistent cursor, and Agent Providers choose one account per new ACP proxy process from the same kind of cursor. Neither switches accounts on every request. Agent processes do not switch accounts mid-process; only model-request failover triggers `switchAccount()` before any content is emitted. The session binding for ChatGPT is process memory only (LRU 4096) and is not shared with ACP proxies.
+- **Load balancing is scoped, not per-request.** `llm-pi-ai` API-key routes use one active credential reference at a time because pi-ai resolves `apiKeyEnv` without session context. ChatGPT subscriptions bind each DSH session to one account chosen from a persistent cursor, and Agent Providers choose one account per new ACP proxy process from the same kind of cursor. Neither switches accounts on every request. Agent processes do not switch accounts mid-process; only model-request failover switches accounts before any content is emitted (`switchPiAiAccount()` for `llm-pi-ai` API-key routes; `FAILOVER_ACCOUNT_REF` for ChatGPT without editing `llm-pi-ai`). The session binding for ChatGPT is process memory only (LRU 4096) and is not shared with ACP proxies.
 - **Account-in-use protection is two layers.** A running Agent proxy holds a PID lease under `$DSH_HOME/provider-active-leases/`; the Host keeps in-memory in-flight counters for model and one-shot subagent streams. `checkAccountInUse()` sums both. `remove-account`, `remove-provider` and `disable` on `/api/provider-external-agents`, `remove` on `/api/provider-google-accounts` and `/api/provider-agent-accounts`, and the provider manager endpoints return HTTP 409 with `code: 'ACCOUNT_IN_USE'` when active. Model account removal calls `GET /api/provider-accounts-in-use?provider=<id>&ref=<ref>` from the client before mutating configuration and shows the in-use message instead of deleting. The second layer is UI confirmation for removing the current default account or the last account, including the resulting switch target or provider deactivation. Dead PIDs and corrupt lease files are removed when scanned; Host in-flight counts are lost on restart by design.
 - **Official login pre-flow commits only after success.** The 10 external Agents expose `login-flow-start` / `login-flow-status` / `login-flow-cancel` (and legacy `acp-login-*` aliases). A new account gets a temporary directory under `$DSH_HOME/provider-agent-auth/<providerId>/<accountId>`; only an authenticated result commits it to `provider-external-agents.json`. Cancel, failure or duplicate detection removes the temporary directory. Duplicate detection compares a non-empty `identityKey` (`uid:` → `email:` → `user:` → CodeBuddy `nick:`); it never compares secrets. Legacy `login-start` / `login-status` remain but are not used by the 0.4.3 UI and do not implement duplicate detection.
 - **Custom Agent (ACP) boundaries.** Only `command` is required; name and ID are derived on the server (`deriveCustomAgentName`, `deriveCustomAgentId`). Default isolation is `home-full` (five HOME/XDG variables plus APPDATA/LOCALAPPDATA on Windows); historical `home`, `env` and `none` remain readable, and updating a legacy `none` entry migrates it to `home-full`. Static env names must match `/^[A-Za-z_][A-Za-z0-9_]*$/`, must be unique in the UI, and cannot use reserved keys. Handshake testing proves only that the command answers ACP `initialize` within 15000 ms; the plugin does not sandbox the user-supplied CLI. MITNC-1.0 guards reject any `claude`/`anthropic` content in the ID, name, command or `acpArgs`, and the same guard rejects reserved IDs. **Known gap:** `ACP_USAGE_PROVIDERS` is still a fixed list of the 12 built-in Agent IDs, so custom Agent spooled events are discarded at drain time and custom Agents have no registered balance adapter; see the custom usage limitation above.
@@ -962,111 +853,85 @@ allowed to throw into the model pipeline.
 
 ## Verification
 
-以下命令均在仓库根目录 `C:\Users\Administrator\repos\dsh-provider-hub` 运行。`0.4.6` 的十六套验收回归命令是：
+All commands below run from the repository root `C:\Users\Administrator\repos\dsh-provider-hub`. The old `scratch/` command list is gone; automated suites live under `tests/{checks,unit,dom}/` and are driven by the standard npm entry points:
 
 ```sh
-node scratch/account-leases-test.mjs
-node scratch/external-agents-test.mjs
-node scratch/external-agents-dom-test.mjs
-node scratch/account-balancer-test.mjs
-node scratch/google-agent-test.mjs
-node scratch/google-accounts-test.mjs
-node scratch/agent-accounts-test.mjs
-node scratch/grok-acp-usage-test.mjs
-node scratch/grok-acp-permission-test.mjs
-node scratch/acp-usage-test.mjs
-node scratch/index-ledger-test.mjs
-node scratch/login-cleanup-test.mjs
-node scratch/agent-clients-test.mjs
-node scratch/usage-window-dom-test.mjs
-node scratch/smoke.mjs
-node scratch/check-client-dicts.cjs
+npm run build            # host + client; build.mjs ends with check-syntax
+npm run build:host       # src/host/lib/ -> plugin/lib/
+npm run build:client     # src/client/index.ts -> plugin/client.js
+npm run typecheck        # tsc --noEmit
+npm run check:syntax     # node --check over every JS/MJS/CJS in plugin/ (skips node_modules)
+npm run check:dicts      # tests/checks/check-client-dicts.cjs
+npm run check:pack       # isolated temp-dir npm pack ./plugin and tarball closure checks
+npm run test             # scripts/run-tests.mjs all: 45 suites (2 checks + 34 unit + 9 dom)
+npm run test:unit        # 34 unit suites
+npm run test:dom         # 9 dom suites
+node scripts/run-tests.mjs checks   # 2 checks suites (package.json does not define test:checks)
 ```
 
-各套职责：
+- `scripts/run-tests.mjs` runs each suite in its own Node process with `DSH_PROVIDER_HUB_NO_BROWSER=1` as the default, so automated OAuth suites never launch the system browser. It prints `[run-tests] PASS|FAIL <relative path> (exit <status>, <seconds>s)` per file plus per-group and total counts, and exits 1 if any file exits non-zero.
+- `tests/checks/` (2 files): `check-client-dicts.cjs` checks the `src/client/locales/en.ts` and `zh.ts` key sets, every `t('...')` key across `src/client/**/*.{ts,tsx}`, and that the built `plugin/client.js` carries every current key. `check-pu-classes.mjs` checks that every `pu-*` class defined in `src/client/styles/index.ts` is used and every used `pu-*` class is defined.
+- `tests/unit/` (34 files): `account-leases-test.mjs` (PID leases, dead-PID/corrupt cleanup, Host `inFlight`, the three ACP proxy lifecycles, 409 `ACCOUNT_IN_USE`), `account-balancer-test.mjs` (cursor store, cross-process lock, 4096-session LRU, `excludeIds`, launch helpers), `external-agents-test.mjs` (external registry, login flows, duplicate detection, custom ACP CRUD/handshake, ACP proxy and usage spool), `agent-clients-test.mjs` (12 managed clients, catalog/platforms, SHA integrity, archive safety, install/upgrade/rollback, job lock/cancel, `/api/provider-agent-clients`), `google-agent-test.mjs` / `google-accounts-test.mjs` / `agent-accounts-test.mjs` (Antigravity and Grok accounts, projection, `resolveAgy`, leases), `grok-acp-usage-test.mjs` / `grok-acp-permission-test.mjs` / `grok-acp-proxy-test.mjs` / `acp-usage-test.mjs` (ACP usage and the Grok permission bridge), `chatgpt-test.mjs` (device OAuth, token refresh, Codex streaming, quota windows), `failover-test.mjs` (auto-switch decisions), `compaction-policy-test.mjs` / `external-compaction-test.mjs` (percentage policy and external projection), `usage-test.mjs` / `usage-contract.mjs` / `quota-recovery-test.mjs` / `index-ledger-test.mjs`, `reconcile-test.mjs` (route self-healing), `xai-test.mjs` (xAI key probe and failure records), `handoff-title-test.mjs` / `handoff-permissions-test.mjs`, and the Phase regression suites `core-and-spool-test.mjs`, `phase2-host-test.mjs` (SSE tail/CRLF, ChatGPT multi-account failover, `retireModelProviderEntries` Gemini cleanup, refresh single-flight), `phase3-agents-test.mjs`, `phase4-clients-test.mjs`, `phase5-client-test.mjs`, plus `proxy-entry-test.mjs`, `acp-route-cleanup-test.mjs`, `agent-provider-test.mjs`, `login-cleanup-test.mjs`, `model-limits-test.mjs` and `r61-contract-test.mjs`.
+- `tests/dom/` (9 files): `smoke.mjs` (module-loader apply plus server render), `smoke-dom.mjs` (settings-page interactions), `smoke-refs.mjs` (credential references are never reused), `client-flows.mjs` (add/edit/delete flows), `compaction-dom-test.mjs` (threshold validation and conflict handling), `external-agents-dom-test.mjs` (external Agent and custom ACP dialogs), `usage-dom.mjs` (session-panel usage columns), `usage-window-dom-test.mjs` (today / 7d / all windows), `huawei-maas-ui-test.mjs` (ModelListEditor and EditProviderDialog scenarios such as `node tests/dom/huawei-maas-ui-test.mjs discover-list` and `node tests/dom/huawei-maas-ui-test.mjs edit-provider`).
+- `tests/helpers/` holds `dsh-primitives-mock.mjs` and `fixtures/` (`fake-agy.mjs`, `fake-agy.cs`, `fake-grok.mjs`). `tests/manual/` holds `agent-live-test.mjs` and `google-identity-test.mjs`; both require a real environment and are not part of `npm test`.
+- Audit-only, non-gating style reports live in `scripts/audit/`: `node scripts/audit/check-client-css.cjs` and `node scripts/audit/check-client-css2.cjs` always exit 0 and are intentionally outside `tests/checks/`, so the test runner does not count them as gates.
 
-- `account-leases-test.mjs`：覆盖 PID 租约文件获取与退出释放、失效 PID/损坏文件清理、Host `inFlight` 计数、Antigravity/Grok/外部 ACP 代理的生命周期（含负载均衡与 SIGTERM 分支）、三类 Agent 移除接口的 HTTP 409 `ACCOUNT_IN_USE`，以及模型账号使用的 `/api/provider-accounts-in-use` 路径。
-- `external-agents-test.mjs`：16 节。覆盖 12 家内置 Agent 目录与 10 家外部注册表对齐、反 Claude/未纳入 ID 拒绝、CLI 发现与 `npx` 回退、隔离环境与登录提示、公开身份读取、状态 CRUD 与目录清理、单活动账号投影、真实 `external-acp-proxy.js` 子进程与 usage spool、真实 `initialize` 探测、用量行与图标键；并覆盖 `startExternalAcpLoginJob`、`startExternalLoginFlowJob` 的设备码/浏览器/ACP 认证/终端交互式登录、重复账号检测、自定义 ACP Agent 的创建/更新/删除、ID 与名称自动派生、MITNC-1.0 守卫、`home-full` 隔离、握手与租约保护。
-- `external-agents-dom-test.mjs`：jsdom 交互。覆盖 10 家外部 Agent 与自定义 ACP 的添加/编辑、结构化环境变量编辑器、ACP 握手结果、登录弹窗（CodeBuddy 四种方式、设备码轮询、浏览器链接、Junie 终端命令）、重复账号提示、账号切换/重命名/移除确认、负载均衡开关、Google/Grok/自定义 ACP 与外部 Agent 的 409 拦截展示、跨视图刷新，以及 12 家托管客户端面板原有行为。
-- `account-balancer-test.mjs`：覆盖 `provider-load-balance.json` 持久化轮询游标、8 个并发 Node 子进程的文件锁、4096 条会话 LRU、`excludeIds`、Google/Grok/10 家外部与自定义 ACP 的启动选号，以及三类真实 ACP 代理子进程的轮转（含 `USAGE_ENV.ref` 与环境变量重写）。
-- `google-agent-test.mjs`、`google-accounts-test.mjs`：Antigravity 账号、登录、投影与 `resolveAgy()` 行为；账号隔离、租约保护、ACP/用量投影与 `/api/provider-google-accounts` 动作。
-- `agent-accounts-test.mjs`：Grok Build 的 `GROK_HOME` 多账号存储、活动账号、`loadBalance` 状态、ACP 投影与账号移除/租约行为。
-- `grok-acp-usage-test.mjs`：Grok ACP 提示轮次、`_meta.usage` 的缓存扣除与 reasoning 归账。
-- `smoke.mjs`：模块加载、Host 路由与命名空间注册的冒烟测试。
-- `check-client-dicts.cjs`：`client.js` 中英文界面字典键对称性检查。
+`npm run check:pack` (`scripts/check-pack.mjs`) packs `./plugin` into an isolated temp directory, extracts the tarball with Node's zlib, and verifies exports (`"."`, `"./agent"`, `"./client"`), the required entry files (`index.js`, `agent-entry.js`, `client.js`, the three ACP proxy entry files), `lib/clients/locked-registry.json`, that no `node_modules` or lockfiles are bundled, `node --check` for every packed JS/MJS/CJS file, that every relative import / `new URL(..., import.meta.url)` reference resolves inside the tarball, and that dependency-free modules load through real `import()` from the extracted directory.
 
-其他相关回归与语法检查：
+For the release manifest, run `npm pack ./plugin --dry-run --json --registry=https://registry.npmjs.org/` and confirm the reported `version` is `0.4.6`, `files` includes `README.md`, `locale/zh.json`, `locale/en.json`, the runtime JS/JSON and the guide media, `plugin/package.json` keeps `engines.dsh` at `^0.4.0-rc.2`, and the sole `dependencies` entry is `@sirnple/dsh-acp-adapter` at `0.4.0-rc.2.1-sirnple.1`. Local release documentation does not enter the npm tarball. Pushing the `v0.4.6` tag lets `.github/workflows/publish.yml` publish through npm Trusted Publishing (OIDC + Sigstore provenance).
 
-```sh
-node --check plugin/external-agents.js
-node --check plugin/external-acp-proxy.js
-node --check plugin/account-balancer.js
-node --check plugin/account-leases.js
-node --check plugin/agent-clients.js
-node --check plugin/agent-accounts.js
-node --check plugin/google-agent.js
-node --check plugin/grok-agent.js
-node --check plugin/index.js
-node --check plugin/client.js
-node scratch/agent-clients-test.mjs
-node scratch/handoff-permissions-test.mjs
-node scratch/external-compaction-test.mjs
-node scratch/compaction-dom-test.mjs
-node scratch/huawei-maas-ui-test.mjs discover-list
-node scratch/huawei-maas-ui-test.mjs edit-provider
-node scratch/usage-test.mjs
-node scratch/failover-test.mjs
-node scratch/reconcile-test.mjs
-node scratch/chatgpt-test.mjs
-node scratch/grok-test.mjs
-node scratch/check-client-css.cjs
-```
+CI gate (`.github/workflows/ci.yml`, Node 24 on `ubuntu-24.04`, triggered by pushes to `main` / `refactor/**` and by pull requests): `npm ci`; `npm install --prefix plugin --omit=dev --ignore-scripts --no-package-lock --registry=https://registry.npmjs.org/`; `npm run build`; verify the build output is committed (`git diff --exit-code plugin/` and no untracked files under `plugin/`); `npm run typecheck`; `npm run check:syntax`; `npm run check:dicts`; `npm run check:pack`; `npm test`.
 
-- `agent-clients-test.mjs` 使用临时目录与合成下载/安装器，覆盖 12 家托管客户端的 catalog 与平台解析、6 家 npm 与 6 家官方 HTTPS 二进制、SHA-512/SHA-256/`https-only`、归档路径穿越防护、原子槽位、静默接管与裸 `install` 的 409、`takeover`、`use-system`/`use-managed` 切换、升级回滚、Windows EBUSY `pendingCleanupSlots`、任务单飞锁与取消、`resolveAgy()` 热切换及 `/api/provider-agent-clients`。
-- `handoff-permissions-test.mjs` 覆盖 `handoff-permissions.js` 的权限预设与自定义 sandbox/approval 组合在会话交接和空白会话切换时的继承；`external-compaction-test.mjs` 覆盖 Antigravity/Grok 外部压缩阈值投影与关闭状态变量清理。
-- 发布前另执行包清单检查：`npm pack ./plugin --dry-run --json --registry=https://registry.npmjs.org/`，确认输出的 `version` 为 `0.4.6`、`files` 包含 `README.md`、`locale/zh.json`、`locale/en.json`、全部运行时 JS/JSON 与指南媒体，并确认 `plugin/package.json` 的 `engines.dsh` 为 `^0.4.0-rc.2`、唯一 `dependencies` 为 `@sirnple/dsh-acp-adapter` 且精确版本为 `0.4.0-rc.2.1-sirnple.1`。本地发布文档不进入 npm tarball。推送 `v0.4.6` 标签后由 `.github/workflows/publish.yml` 经 npm Trusted Publishing（OIDC + Sigstore provenance）完成发布。
-
-已知限制：自定义 ACP Agent 的提示/Token 事件目前不会被 `dispatchAcpUsageEvent()` 接受（`ACP_USAGE_PROVIDERS` 固定包含 12 家内置 Agent）；相关测试覆盖代理写出事件、状态存储与启动轮询，但不会证明自定义提供商进入用量账本。
+Known limitation: custom ACP Agent prompt/token events are still not accepted by `dispatchAcpUsageEvent()` because `ACP_USAGE_PROVIDERS` is fixed to the 12 built-in Agent IDs. The suites cover proxy event writing, store persistence and launch round-robin, but do not prove that custom providers enter the usage ledger.
 
 ## Layout
 
+`lib/**` and `client.js` are generated from the repository root by `npm run build`: `src/host/lib/**/*.ts` compiles 1:1 into `plugin/lib/`, JSON resources such as `src/host/lib/clients/locked-registry.json` are copied alongside, and `src/client/index.ts` is bundled into one `plugin/client.js`. Edit TypeScript under `src/` and rebuild; never edit `plugin/lib/` or `plugin/client.js` by hand. The remaining `plugin/*.js` files are thin hand-written Host entries and facades.
+
 ```
-package.json         bundle manifest (dsh.bundle.patch + dsh.client)
-cordis.patch.yml     inserts the single Host row
-index.js             Host half: Config schema, page policy opt-out, failover, usage ledger,
-                     balance adapters, ChatGPT balanced OAuth ref, /api/provider-accounts-* routes
-compaction.js        live compaction policy adapter: percentage thresholds + provider overrides
-account-balancer.js  persistent provider-load-balance.json cursors, cross-process lock, 4096-entry
-                     session LRU, excludeIds support; Google / Grok / external & custom ACP launch helpers
-account-leases.js    provider-active-leases/ PID leases, Host inFlight counters, checkAccountInUse(),
-                     listActiveAccountLeases(); dead-PID and corrupt-file cleanup
-browser-open.js      system browser launcher for official https? login URLs; DSH_PROVIDER_HUB_NO_BROWSER=1
-                     suppresses launching (https? only; rundll32 / open / xdg-open by platform)
-handoff-permissions.js  carries source session permission preset / sandbox+approval events into ACP handoffs
+package.json         bundle manifest (dsh.bundle.patch + dsh.client); files[] covers generated lib/ and client.js
+cordis.patch.yml     inserts the Provider Hub rows and loads the bundled @sirnple/dsh-acp-adapter
+index.js             thin Host assembly entry: Config, apply, re-exports from ./lib/, failover and usage wiring
+agent-entry.js       Host entry for the optional provider-agents component (one-shot Grok subagent)
+client.js            generated browser bundle from src/client/index.ts (module-loader wrapper)
+external-agents.js   thin facade + HTTP/registration entry for 10 external Agents and custom ACP
+agent-clients.js     public facade for managed official Agent CLI installs
+grok-agent.js        Grok Build Host implementation
+google-agent.js      Antigravity (google-ai-plan) accounts, quota, login, ACP projection; resolveAgy()
+agent-accounts.js    Grok Build GROK_HOME account store and ACP route mapping
+account-balancer.js  persistent provider-load-balance.json cursors, cross-process lock, 4096-entry LRU,
+                     excludeIds, and launch helpers for the three ACP proxies
+account-leases.js    provider-active-leases/ PID leases, Host inFlight counters, checkAccountInUse()
+chatgpt.js           ChatGPT subscription adapter and Codex Responses streaming mapping
+compaction.js        live percentage compaction policy adapter
+external-compaction.js  external Agent compaction environment projection
+failure-classification.js  model failure-code classification
 usage-hooks.js       normalized token usage helpers and accounting hooks
 usage-spool.js       ACP attempt/outcome spool, drain and dispatch (fixed 12-provider allowlist)
-failure-classification.js  model failure-code classification used by failover and balance records
-client.js            browser half: Settings page (ModelListEditor, EditProviderDialog,
-                     AgentClientPanel, Custom ACP editor, LoadBalanceRow, in-use/remove confirmations)
-                     + Session-panel usage section; cross-view change notifications
-agent-clients.js     12 managed Agent clients (including Antigravity official agy 1.6.4):
-                     registry-locked npm packages and official HTTPS binaries, SHA-512 / SHA-256 /
-                     https-only integrity, safe archive extraction, version slots + active.json,
-                     silent local-CLI adoption with raw-install 409 guard, takeover, job lock /
-                     cancel, GET/POST /api/provider-agent-clients
-google-agent.js      Antigravity (google-ai-plan) accounts, quota, login, ACP projection; resolveAgy()
-                     selects explicit / managed / system agy per request for login, status, usage, ACP
-external-agents.js   declarative registry for 10 external official non-Claude Agents plus stored
-                     Custom Agent (ACP) entries: name/ID derivation, MITNC guard, static env,
-                     home-full isolation, login-flow jobs, duplicate identity detection, store CRUD,
-                     CLI discovery, managed/system launch selection, ACP initialize probe,
-                     GET/POST /api/provider-external-agents, usage rows
-external-acp-proxy.js  shared ACP stdio proxy for built-in external and custom Agents: applies
-                     applyExternalLoadBalance() before spawn, forwards NDJSON frames, holds the
-                     selected account lease, and spools attempt/outcome token usage
+browser-open.js      system browser launcher for official https login URLs; DSH_PROVIDER_HUB_NO_BROWSER=1
+                     suppresses launching
+handoff-permissions.js  carries source session permission presets into ACP handoffs
+handoff-title.js     session handoff title projection
+provider-catalog.json  model and Agent provider catalog data
+agy-acp-proxy.js     Antigravity ACP stdio bridge
+grok-acp-proxy.js    Grok Build ACP stdio bridge with permission bridge
+external-acp-proxy.js  shared ACP stdio proxy for external and custom Agents; launch balancing, lease,
+                       usage spool
+lib/                 generated by npm run build from src/host/lib/ (29 compiled JS modules + 1 JSON)
+  core/              fs-atomic.js, http-route.js, paths.js, process.js
+  proxy/             agy-mcp-proxy.js, external-store-lite.js, grok-permission-bridge.js, runtime.js
+  llm/               sse.js
+  usage/             balance-probes.js, ledger.js, providers.js, snapshot.js
+  routing/           config.js, failover.js, http.js, reconcile.js, schema.js
+  agents/            acp-projection.js, external-acp.js, external-store.js, login-runner.js, specs.js
+  clients/           archive.js, catalog.js, detector.js, download.js, jobs.js, npm-installer.js,
+                     locked-registry.json
 locale/en.json       display metadata (title/description) for Plugin Manager and Settings
 locale/zh.json
-icon.svg             original artwork, distributed under the same license as this bundle
+assets/guide/        sanitized demo media (main-agent.*, usage-hover.*)
+assets/icon-180.png, icon.svg, screenshots.json, LICENSE
+README.md            user-facing scenario guide shipped in npm
+DEVELOPMENT.md       this developer reference (not listed in package.json files[])
 ```
 
 ## License

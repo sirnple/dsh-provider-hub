@@ -61,7 +61,7 @@ DSH 的一条 `llm-pi-ai` 模型路由通常只认一个凭据引用，换 Key �
 
 在 **设置 → 提供商** 中可以集中管理全部模型提供商：
 
-- **多账号与一键切换**：同一提供商下保存任意多个账号（各自独立标签、备注与凭据引用），点一下切换当前账号，下一次请求立即生效，无需重启。ChatGPT 与组织版 Gemini 的订阅登录、Grok Build 与 10 家外部官方 Agent 的账号登录都会检测重复账号；10 家外部 Agent 的新账号仅在官方登录成功后写入状态。
+- **多账号与一键切换**：同一提供商下保存任意多个账号（各自独立标签、备注与凭据引用），点一下切换当前账号，下一次请求立即生效，无需重启。ChatGPT 订阅登录、Grok Build 与 10 家外部官方 Agent 的账号登录都会检测重复账号；10 家外部 Agent 的新账号仅在官方登录成功后写入状态。
 - **失败自动换号**：开启「账号自动切换」后，若一次请求在**尚未产出任何内容之前**因 `QUOTA`、`AUTH`、`INVALID_CREDENTIAL` 或 `MISSING_CREDENTIAL` 失败，插件自动切换至下一个可用账号重发（默认单请求最多 2 跳），并把每次尝试记在真正处理它的账号名下。
 - **新会话负载均衡**：ChatGPT 订阅、12 家 Agent 提供商与自定义 ACP Agent 在至少 2 个就绪账号时可打开负载均衡。新 DSH 会话或新 ACP 代理进程按 `$DSH_HOME/provider-load-balance.json` 中的持久化游标轮询选择账号，同一 DSH 会话（ChatGPT，Host 内存 LRU 最多 4096 条绑定）或同一 ACP 进程保持所选账号。`llm-pi-ai` API Key 路由不读取该开关，始终使用当前账号，并在失败后执行上面的自动换号。
 - **多来源统一接入**：支持 DSH 内置目录提供商（API Key）、自定义 OpenAI / Anthropic 兼容端点（支持探测模型或留空待填）、ChatGPT 订阅 OAuth 多账号，以及一键导入已在 DSH 中手工配置的 `llm-pi-ai` 路由（纳管时不改动原密钥和路由）。
@@ -107,7 +107,7 @@ DSH 的一条 `llm-pi-ai` 模型路由通常只认一个凭据引用，换 Key �
 - **不是每家服务商都提供相同的余额/配额接口。** 接口未公开、当前 Key 无权查询或网络失败时，界面明确显示「不可用」，不会用估算值代替；本地 Token 与请求计数继续正常记录。新增 10 家外部 Agent 的余额适配器直接报告不可用，配额区域显示「余额不可用」，本地 Token / 请求 / 失败统计仍正常累计。
 - **Agent 提供商的登录与自带工具权限归官方 CLI 所有。** 本插件不读取、复制、刷新或转发官方 CLI 的登录令牌（旧 `GROK_BUILD_OAUTH` 自存令牌已退役）。10 家外部官方 Agent 均可在账号弹窗内启动官方登录前置流程：GitHub Copilot、Factory Droid、Muse Code 为 CLI 设备码轮询；Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp 为 CLI 浏览器登录；CodeBuddy / WorkBuddy Code 为 ACP `authenticate` 四种方式；JetBrains Junie 显示带隔离环境的终端命令并等待凭据出现。新账号先创建临时隔离目录，认证成功后写入 `provider-external-agents.json`，取消、失败或命中重复账号时删除临时目录；重复账号按公开 `identityKey` 判定并返回 `duplicate: true` / `ACCOUNT_ALREADY_EXISTS`。插件只做标记文件存在性检查，并读取 GitHub Copilot `config.json` 的公开用户名等非敏感公开展示字段，不读取或保存令牌。DSH MCP 工具由 DSH 自身执行与校验，而官方 CLI 自带的文件、终端、搜索等工具由官方 CLI 自己的权限配置控制，不要将其当成 DSH 审批拦截下的只读沙箱。
 - **10 家外部 Agent 的压缩保持厂商默认策略。** 外部自动压缩百分比覆盖开关（`agentProviderOverrideEnabled`）目前仅作用于 Antigravity（`google-ai-plan`）与 Grok Build（`grok-build`）；新增 10 家外部 Agent 均保持各自厂商默认压缩策略，插件不向它们写入任何阈值环境变量。
-- **个人 Google 账号的 Gemini CLI OAuth 已停用（仅指本插件的模型提供商 `Gemini (Google OAuth)`）。** 2026-12-21 本机实测个人账号在 `loadCodeAssist` 阶段会被 Google 上游拒绝并提示迁移至 Antigravity，因此该模型路由不再面向个人账号。个人用户请使用 **Google** API Key 预设（模型提供商 `google`），或使用无需反代的 **Antigravity** Agent 提供商；实验性 `Gemini (Google OAuth)` 仅保留给持有受支持组织 Code Assist 许可与项目的账号。个人 Google AI Plan 已于 2026-06-18 迁至 Antigravity，因此 `gemini-cli` 不再作为 Agent 提供商。
+- **Gemini OAuth 模型路由已彻底退役下线。** 旧 `plugin/gemini.js`、`Gemini (Google OAuth)` 预设与 `gemini-oauth` 路由已从本插件移除，不再提供任何 Gemini OAuth 登录入口，历史配置中的 `gemini-oauth` 会在加载时自动清理。Google 用户请使用 **Gemini API（`google`）** API Key 预设，或使用无需反代的 **Antigravity** Agent 提供商（官方 CLI `agy`，内部 provider ID `google-ai-plan`）。个人 Google AI Plan 已于 2026-06-18 迁至 Antigravity，因此 `gemini-cli` 也不作为 Agent 提供商。
 - **归属原则与未纳入的 Agent 候选。** 能使用 API Key 或模型直连的服务走模型提供商（如 OpenCode Go、ChatGPT 订阅 `chatgpt`、Qwen Token Plan `qwen-token-plan`、Gemini API Key `google`）；只有不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的才走 Agent 提供商。因此 `gemini-cli`（个人 Google AI Plan 已于 2026-06-18 迁至 Antigravity；Gemini API Key 走模型提供商 `google`）、`qwen-code`（免费 OAuth 已停，走模型提供商 `qwen-token-plan` API Key）、`cursor`（已与 Grok Build 合并，由 `grok-build` 覆盖）、`codex`（ChatGPT OAuth 订阅已由模型提供商 `chatgpt` 直连覆盖）均不作为 Agent 提供商，不在 `external-agents.js` 注册表与 `provider-catalog.json` 的 Agent 条目中。
 - **永久不适配 Claude Code（MITNC-1.0 反 Claude 守卫）。** 按 MITNC-1.0（MIT + NO CLAUDE）许可与项目边界，Claude Code（`claude` / `claude-acp`）不在支持范围内；`external-agents.js` 的 `FORBIDDEN_AGENT_PROVIDER_IDS` 与 `FORBIDDEN_CLIENT_PROVIDER_IDS` 拒绝四个 Claude 别名，`/api/provider-external-agents` 与 `/api/provider-agent-clients` 返回 HTTP 400。自定义 Agent 的 ID、名称、启动命令与 `acpArgs` 经 `CLAUDE_GUARD_PATTERN`（`/claude|anthropic/i`）检查，保存、更新、握手测试与状态文件加载都会拒绝相关内容；未纳入的 `gemini-cli`、`qwen-code`、`cursor`、`codex` 同样被 `/api/provider-external-agents` 以 HTTP 400 拒绝。
 - **模型列表由 DSH 内置目录和你的自定义配置决定。** 插件不会绕过服务商的额度、限流或权限限制。
@@ -177,10 +177,6 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 2. 在 **设置 → 提供商** 找到内置的 ChatGPT 订阅提供商，点击 **添加账号**。
 3. 按提示打开 OpenAI 官方授权页输入一次性设备码并确认。
 4. 保存后即可查看订阅配额窗口；支持重复该流程添加多个账号，各自独立保存与刷新令牌。
-
-**组织版 Google Gemini OAuth（仅限受支持组织账号）**
-
-个人 Google 账号请改用 **Google** API Key 预设（模型提供商 `google`），或第三步的 **Antigravity** Agent 提供商（官方 CLI `agy`，内部 provider ID `google-ai-plan`）。持有受支持组织 Code Assist Standard/Enterprise 许可的用户，可在 Host 环境配置 `GOOGLE_CLOUD_PROJECT`、`DSH_PROVIDER_HUB_GEMINI_CLIENT_ID` 与 `DSH_PROVIDER_HUB_GEMINI_CLIENT_SECRET` 后，通过 **Gemini (Google OAuth)** 粘贴授权验证码完成登录。OAuth 客户端不再硬编码在本包中；未配置这两个变量时登录入口会返回明确错误。
 
 ### 第三步：免反代接入 Agent 提供商（Antigravity、Grok Build 与 10 家外部官方 Agent）
 
@@ -365,7 +361,7 @@ Antigravity（`google-ai-plan`）的托管安装下载 Google 官方 `agy` CLI�
 | 数据 | 存放位置 | 说明 |
 |---|---|---|
 | API Key 明文 | DSH 的 credential store | 由 DSH 保存；插件配置只记录凭据引用名，界面不回显完整 Key。 |
-| ChatGPT / 组织版 Gemini OAuth 令牌 | DSH 的 credential store（每账号独立令牌包） | 含访问/刷新令牌与过期时间，到期前自动刷新，不写入用量账本，不返回浏览器页面。 |
+| ChatGPT 订阅 OAuth 令牌 | DSH 的 credential store（每账号独立令牌包） | 含访问/刷新令牌与过期时间，到期前自动刷新，不写入用量账本，不返回浏览器页面。旧 Gemini OAuth（`gemini-oauth`）已退役，本插件不再读取或刷新其令牌。 |
 | Agent 提供商官方登录态（`agy`、`grok`、10 家外部官方 Agent 与自定义 ACP Agent） | 官方 CLI 自身目录或隔离目录（10 家与自定义 ACP 的隔离账号默认位于 `$DSH_HOME/provider-agent-auth/<providerId>/<accountId>`） | 完全归官方 CLI 持有与刷新，本插件不读取、复制、保存或转发其明文令牌。对 10 家插件仅检查标记文件是否存在且非空，并读取白名单公开身份字段用于重复检测与展示（`identityKey`、公开用户名等，不读取令牌）；GitHub Copilot 另外读取 `config.json` 中的公开用户名。自定义 ACP Agent 的令牌与登录文件同样由该 CLI 管理，插件不提供其登录自动化。历史 `GROK_BUILD_OAUTH` 不再读取。 |
 | 外部官方 Agent（10 家）与自定义 ACP Agent 配置 | `$DSH_HOME/provider-external-agents.json` | 保存启用状态、自定义命令、`custom` 条目的名称/说明/ACP 启动参数/静态环境变量/登录提示/隔离模式、活动账号、账号标签、公开 `identityKey`、隔离目录路径、`usageRef`、`loadBalance` 与 `managedRouteKeys`；不保存令牌、API Key 或登录进程输出；`staticEnv` 由用户填写并原样保存，可能包含用户主动配置的敏感值。 |
 | 负载均衡游标 | `$DSH_HOME/provider-load-balance.json` | 只保存 `version`、按提供商 ID 的整数 `cursors` 与 `updatedAt`；ChatGPT 的会话绑定只保存在 Host 内存（LRU 最多 4096 条），不保存凭据或会话内容。 |
