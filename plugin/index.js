@@ -2137,7 +2137,7 @@ export function apply(ctx, config) {
   })
   installHandoffTitles(ctx, (message, error) => warn(ctx, message, error))
   installHandoffPermissions(ctx, (message, error) => warn(ctx, message, error))
-  installUsageHooks({
+  const disposeUsageHooks = installUsageHooks({
     attempt: recordAttempt,
     outcome: (providerId, ref, outcome) => recordOutcome(
       providerId,
@@ -2148,6 +2148,9 @@ export function apply(ctx, config) {
       outcome?.model,
     ),
   })
+  // Release the module-level hooks when this plugin instance unloads so a
+  // crashed/reloaded instance cannot keep forwarding into a stale ledger.
+  if (typeof ctx.effect === 'function') ctx.effect(() => disposeUsageHooks, 'provider-accounts: usage hooks')
   const providers = configuredProviders(config)
   const accountCount = providers.reduce(
     (total, provider) => total + (Array.isArray(provider.accounts) ? provider.accounts.length : 0),

@@ -1,6 +1,7 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { atomicWriteFileSync } from './lib/core/fs-atomic.js'
+import { resolveHostDshHome } from './lib/core/paths.js'
 import { normalizedTokenUsage } from './usage-hooks.js'
 
 export const USAGE_ENV = Object.freeze({
@@ -30,31 +31,48 @@ export const EXTERNAL_ACP_USAGE_PROVIDERS = Object.freeze([
 export const ACP_USAGE_PROVIDERS = Object.freeze(['google-ai-plan', GROK_ACP_PROVIDER, ...EXTERNAL_ACP_USAGE_PROVIDERS])
 
 export function usageSpoolDir(env = process.env) {
-  return env[USAGE_ENV.spool]
-    || join(env.DSH_HOME || join(homedir(), '.dsh'), 'storages', 'provider-accounts', 'acp-pending')
+  if (env[USAGE_ENV.spool]) return env[USAGE_ENV.spool]
+  // An explicit DSH_HOME keeps its historical spelling (no path.resolve) so
+  // callers that pass a custom path observe exactly that path; without one the
+  // real host home is used even when HOME/USERPROFILE are redirected.
+  const explicit = typeof env?.DSH_HOME === 'string' ? env.DSH_HOME.trim() : ''
+  const dshHome = explicit.length > 0 ? explicit : resolveHostDshHome(env)
+  return join(dshHome, 'storages', 'provider-accounts', 'acp-pending')
 }
 
 let sequence = 0
 
 export function writeUsageEvent(event, dir = usageSpoolDir()) {
-  mkdirSync(dir, { recursive: true })
   const name = `${Date.now()}-${process.pid}-${String(++sequence).padStart(6, '0')}`
-  const temporary = join(dir, `${name}.tmp`)
-  writeFileSync(temporary, JSON.stringify(event), 'utf8')
-  renameSync(temporary, join(dir, `${name}.json`))
+  atomicWriteFileSync(join(dir, `${name}.json`), JSON.stringify(event))
 }
 
-export function drainUsageEvents(dir = usageSpoolDir()) {
+export function drainUsageEvents(dir = usageSpoolDir(), options = {}) {
+  const readFile = typeof options?.readFile === 'function' ? options.readFile : readFileSync
   let names
   try { names = readdirSync(dir) } catch { return [] }
   const events = []
   for (const name of names.filter(name => name.endsWith('.json')).sort()) {
     const file = join(dir, name)
+    let raw
     try {
-      const event = JSON.parse(readFileSync(file, 'utf8'))
-      events.push(event)
-      rmSync(file, { force: true })
-    } catch {}
+      raw = readFile(file, 'utf8')
+    } catch {
+      // ENOENT means another consumer drained the file first. Transient IO
+      // errors (EBUSY/EPERM/EACCES from antivirus, indexers or Windows file
+      // sharing) keep the file intact so the next drain can retry it.
+      continue
+    }
+    let event
+    try {
+      event = JSON.parse(raw)
+    } catch {
+      // Only a successfully read but unparsable file is a corrupt poison file.
+      try { rmSync(file, { force: true }) } catch {}
+      continue
+    }
+    events.push(event)
+    try { rmSync(file, { force: true }) } catch {}
   }
   return events
 }
@@ -101,7 +119,12 @@ function requestedModel(value) {
 
 function failureFor(error) {
   const message = String(error?.message ?? error ?? '').slice(0, 300)
-  return { code: /429|RESOURCE_EXHAUSTED|quota/i.test(message) ? 'QUOTA' : 'PROVIDER_ERROR', message }
+  const code = /RESOURCE_EXHAUSTED|quota|insufficient_quota/i.test(message)
+    ? 'QUOTA'
+    : /\b429\b|rate[_ .-]?limit|too many requests/i.test(message)
+      ? 'RATE_LIMIT'
+      : 'PROVIDER_ERROR'
+  return { code, message }
 }
 
 /** Convert `_meta.usage` to disjoint totals; invalid readings yield undefined. */
@@ -164,10 +187,40 @@ export function dispatchAcpUsageEvent(event, sink) {
 export function createAcpUsageTracker({ providerId, ref, write }) {
   const pending = new Set()
   const pendingModels = new Map()
+  // Per-request usage reported by `usage_update` notifications. Notifications
+  // usually carry no requestId, so the target is resolved from the explicit
+  // requestId, the session's latest prompt, or the latest active prompt.
+  const pendingUsage = new Map()
+  const pendingSessions = new Map()
   let currentModel = ''
-  let latestUpdateUsage
+  let latestPromptId
   const emit = (event) => {
     try { write({ providerId, ref, ...event, at: Date.now() }) } catch {}
+  }
+  const resolveUsageTarget = (message, update) => {
+    const candidates = [update?.requestId, message?.params?.requestId]
+    for (const candidate of candidates) {
+      const explicit = promptId(candidate)
+      if (explicit !== undefined && pending.has(explicit)) return explicit
+    }
+    const sessionId = typeof message?.params?.sessionId === 'string' && message.params.sessionId.length > 0
+      ? message.params.sessionId
+      : undefined
+    if (sessionId !== undefined) {
+      const fromSession = pendingSessions.get(sessionId)
+      if (fromSession !== undefined && pending.has(fromSession)) return fromSession
+    }
+    if (pending.size === 1) return pending.values().next().value
+    if (latestPromptId !== undefined && pending.has(latestPromptId)) return latestPromptId
+    return undefined
+  }
+  const forgetPending = (id) => {
+    pending.delete(id)
+    pendingModels.delete(id)
+    pendingUsage.delete(id)
+    for (const [sessionId, requestId] of pendingSessions) {
+      if (requestId === id) pendingSessions.delete(sessionId)
+    }
   }
 
   return {
@@ -183,7 +236,12 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
       const id = promptId(message.id)
       if (id === undefined || pending.has(id)) return
       pending.add(id)
-      latestUpdateUsage = undefined
+      latestPromptId = id
+      pendingUsage.delete(id)
+      const sessionId = typeof message?.params?.sessionId === 'string' && message.params.sessionId.length > 0
+        ? message.params.sessionId
+        : undefined
+      if (sessionId !== undefined) pendingSessions.set(sessionId, id)
       const model = normalizedModel(currentModel)
       if (model.length > 0) pendingModels.set(id, model)
       emit({ kind: 'attempt', requestId: id, ...(model.length > 0 ? { model } : {}) })
@@ -197,27 +255,31 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
         return
       }
       if (update?.sessionUpdate !== 'usage_update') return
+      let usage
       const parsed = normalizedTokenUsage(update.usage ?? update)
       if (parsed && (parsed.inputTokens > 0 || parsed.outputTokens > 0)) {
-        latestUpdateUsage = parsed
+        usage = parsed
       } else if (typeof update.used === 'number' && Number.isSafeInteger(update.used) && update.used > 0) {
-        latestUpdateUsage = { inputTokens: update.used, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 }
+        usage = { inputTokens: update.used, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 }
       }
+      if (usage === undefined) return
+      const target = resolveUsageTarget(message, update)
+      if (target !== undefined) pendingUsage.set(target, usage)
     },
     response(message) {
-      if (message?.method !== undefined) return
+      if (message === null || typeof message !== 'object' || message.method !== undefined) return
       const result = message?.result
       const resultModel = modelFromResult(result)
       if (resultModel.length > 0) currentModel = resultModel
       const id = promptId(message.id)
       if (id === undefined || !pending.delete(id)) return
       const pendingModel = normalizedModel(pendingModels.get(id))
-      pendingModels.delete(id)
+      const updateUsage = pendingUsage.get(id)
+      forgetPending(id)
       const model = pendingModel.length > 0 ? pendingModel : normalizedModel(currentModel)
       const failure = message.error === undefined ? undefined : failureFor(message.error)
       const stopReason = result?.stopReason
-      const usage = acpTokenUsage(result) ?? latestUpdateUsage
-      latestUpdateUsage = undefined
+      const usage = acpTokenUsage(result) ?? updateUsage
       emit({
         kind: 'outcome',
         requestId: id,
@@ -228,7 +290,6 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
       })
     },
     childExited(message) {
-      latestUpdateUsage = undefined
       for (const id of pending) {
         const pendingModel = normalizedModel(pendingModels.get(id))
         const model = pendingModel.length > 0 ? pendingModel : normalizedModel(currentModel)
@@ -242,6 +303,8 @@ export function createAcpUsageTracker({ providerId, ref, write }) {
       }
       pending.clear()
       pendingModels.clear()
+      pendingUsage.clear()
+      pendingSessions.clear()
     },
   }
 }

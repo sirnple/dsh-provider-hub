@@ -25,6 +25,9 @@ const OFFLINE_IMPORT_FILES = [
   'usage-spool.js',
   'account-leases.js',
   'account-balancer.js',
+  'grok-acp-proxy.js',
+  'agy-acp-proxy.js',
+  'external-acp-proxy.js',
 ]
 const RELATIVE_REFERENCE_PATTERNS = [
   // `import ... from './x.js'`, `export ... from './x.js'`, `export * from './x.js'`

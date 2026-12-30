@@ -20,9 +20,12 @@
  * This module never reads or stores credentials: only public account ids,
  * isolation directories and usage ledger refs.
  */
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { homedir, userInfo } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { atomicWriteJsonSync, sleepSync } from './lib/core/fs-atomic.js'
+import { resolveHostDshHome, resolveHostHome } from './lib/core/paths.js'
+import { isPidAlive } from './lib/core/process.js'
 import { USAGE_ENV } from './usage-spool.js'
 
 export const BALANCE_STATE_FILE = 'provider-load-balance.json'
@@ -118,22 +121,12 @@ const EXTERNAL_SPEC_RULES = Object.freeze({
  * process whose profile environment points HOME/USERPROFILE at an account dir.
  */
 function hostHome() {
-  try {
-    const info = userInfo()
-    if (typeof info?.homedir === 'string' && info.homedir.length > 0) return info.homedir
-  } catch {}
-  try {
-    return homedir()
-  } catch {
-    return process.cwd()
-  }
+  return resolveHostHome()
 }
 
 /** `$DSH_HOME` when set, otherwise `<real host home>/.dsh`. */
 export function resolveDshHome(env = process.env) {
-  const explicit = typeof env?.DSH_HOME === 'string' ? env.DSH_HOME.trim() : ''
-  if (explicit.length > 0) return resolve(explicit)
-  return join(hostHome(), '.dsh')
+  return resolveHostDshHome(env)
 }
 
 /** Absolute path of the persistent round-robin cursor store. */
@@ -203,6 +196,7 @@ export function sessionBindingCount() {
 /** Drop all in-memory bindings (profile reload / tests). */
 export function resetSessionBindings() {
   sessionBindings.clear()
+  fallbackCursors.clear()
 }
 
 // ---------------------------------------------------------------------------
@@ -210,22 +204,11 @@ export function resetSessionBindings() {
 // ---------------------------------------------------------------------------
 
 const LOCK_STALE_MS = 5000
-const LOCK_WAIT_MS = 1000
-const LOCK_RETRY_MS = 8
-const ATOMIC_WRITE_RETRIES = 6
-const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY'])
-const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4))
+const LOCK_WAIT_MS = 5000
+const LOCK_RETRY_MIN_MS = 4
+const LOCK_RETRY_JITTER_MS = 8
 /** Per-provider cursors used only while the state file cannot be written. */
 const fallbackCursors = new Map()
-
-function sleepSync(ms) {
-  try {
-    Atomics.wait(SLEEP_BUFFER, 0, 0, ms)
-  } catch {
-    const until = Date.now() + ms
-    while (Date.now() < until) { /* short bounded fallback */ }
-  }
-}
 
 function readBalanceState(file) {
   const state = { version: 1, cursors: {} }
@@ -241,59 +224,100 @@ function readBalanceState(file) {
 
 /** Write JSON through a unique sibling temp file and atomic rename; never throws. */
 function atomicWriteJson(file, value) {
-  let temp
+  return atomicWriteJsonSync(file, value, { indent: 2, trailingNewline: true, throwOnError: false })
+}
+
+/** Parse lock file JSON; undefined when empty, corrupt or not an object. */
+function parseLockRaw(raw) {
   try {
-    mkdirSync(dirname(file), { recursive: true })
-    temp = `${file}.${process.pid}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 8)}.tmp`
-    writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+    const parsed = JSON.parse(raw)
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+  } catch {}
+  return undefined
+}
+
+/**
+ * Remove a lock only when its owner is provably gone: a live pid is never
+ * reclaimed (even past LOCK_STALE_MS), a dead pid is reclaimed after a second
+ * read confirms the file still holds the same bytes, and an empty/truncated
+ * file is reclaimed only when it is older than LOCK_STALE_MS and unchanged.
+ */
+function reclaimStaleLock(lockFile) {
+  let raw
+  let stat
+  try {
+    raw = readFileSync(lockFile, 'utf8')
+    stat = statSync(lockFile)
   } catch {
     return false
   }
-  for (let attempt = 0; attempt < ATOMIC_WRITE_RETRIES; attempt += 1) {
+  const parsed = parseLockRaw(raw)
+  const pid = parsed !== undefined && Number.isInteger(parsed.pid) && parsed.pid > 0 ? parsed.pid : undefined
+  if (pid !== undefined) {
+    if (isPidAlive(pid)) return false
     try {
-      renameSync(temp, file)
+      // Re-check the exact content so a lock another waiter just created is not deleted.
+      if (readFileSync(lockFile, 'utf8') !== raw) return false
+      rmSync(lockFile, { force: true })
       return true
-    } catch (error) {
-      if (!TRANSIENT_RENAME_CODES.has(error?.code)) break
-      sleepSync(6 * (attempt + 1))
+    } catch {
+      return false
     }
   }
-  try { rmSync(temp, { force: true }) } catch {}
-  return false
+  if (Date.now() - stat.mtimeMs <= LOCK_STALE_MS) return false
+  try {
+    if (readFileSync(lockFile, 'utf8') !== raw) return false
+    rmSync(lockFile, { force: true })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
  * Run `task` while holding `<file>.lock` (O_EXCL create). Concurrent proxy
- * processes therefore read-modify-write the cursor one at a time. A stale lock
- * (older than LOCK_STALE_MS) or an unreachable lock degrades to the atomic
- * rename only, so a crashed process or read-only directory never blocks launch.
+ * processes therefore read-modify-write the cursor one at a time. The lock file
+ * records its owner pid and a per-acquisition token so a dead holder is
+ * reclaimed immediately, a live holder is never evicted, and only the owner
+ * removes its own lock. Waiting is bounded by LOCK_WAIT_MS with jittered
+ * retries; contention and permission errors are retried and then reported to
+ * the caller instead of silently running the task unlocked.
  */
 function withBalanceLock(file, task) {
   mkdirSync(dirname(file), { recursive: true })
   const lockFile = `${file}.lock`
   const deadline = Date.now() + LOCK_WAIT_MS
+  const token = randomUUID().slice(0, 12)
   let fd
   for (;;) {
     try {
       fd = openSync(lockFile, 'wx')
       break
     } catch (error) {
-      if (error?.code !== 'EEXIST') return task()
-      try {
-        if (Date.now() - statSync(lockFile).mtimeMs > LOCK_STALE_MS) {
-          rmSync(lockFile, { force: true })
-          continue
-        }
-      } catch {}
-      if (Date.now() >= deadline) return task()
-      sleepSync(LOCK_RETRY_MS)
+      const code = error?.code
+      if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw error
+      if (reclaimStaleLock(lockFile)) continue
+      if (Date.now() >= deadline) {
+        throw new Error(`account-balancer: lock wait timed out after ${LOCK_WAIT_MS}ms: ${lockFile}`)
+      }
+      sleepSync(LOCK_RETRY_MIN_MS + Math.floor(Math.random() * LOCK_RETRY_JITTER_MS))
     }
   }
+  let wroteLock = false
   try {
+    try {
+      writeSync(fd, JSON.stringify({ pid: process.pid, token, at: Date.now() }))
+      wroteLock = true
+    } catch {}
     return task()
   } finally {
     try { closeSync(fd) } catch {}
-    try { unlinkSync(lockFile) } catch {}
+    try {
+      const raw = readFileSync(lockFile, 'utf8')
+      const parsed = parseLockRaw(raw)
+      const own = parsed !== undefined && parsed.pid === process.pid && parsed.token === token
+      if (own || (!wroteLock && raw.trim().length === 0)) unlinkSync(lockFile)
+    } catch {}
   }
 }
 
@@ -308,11 +332,14 @@ export function nextBalancedIndex(providerId, count, env = process.env) {
   const total = Number.isFinite(count) ? Math.floor(count) : 0
   if (provider.length === 0 || total <= 0) return -1
   const file = balanceStatePath(env)
+  // Fallback cursors are scoped to the state file as well as the provider so
+  // two DSH_HOME directories (or test zones) never share rotation state.
+  const fallbackKey = `${file}\0${provider}`
   let chosen = -1
   const advance = () => {
     const state = readBalanceState(file)
-    const remembered = fallbackCursors.get(provider)
-    const raw = fallbackCursors.has(provider) ? remembered : state.cursors[provider]
+    const remembered = fallbackCursors.get(fallbackKey)
+    const raw = fallbackCursors.has(fallbackKey) ? remembered : state.cursors[provider]
     const start = Number.isInteger(raw) && raw >= 0 ? raw % total : 0
     const next = (start + 1) % total
     state.version = 1
@@ -320,8 +347,8 @@ export function nextBalancedIndex(providerId, count, env = process.env) {
     state.updatedAt = Date.now()
     let persisted = false
     try { persisted = atomicWriteJson(file, state) } catch { persisted = false }
-    if (persisted) fallbackCursors.delete(provider)
-    else fallbackCursors.set(provider, next)
+    if (persisted) fallbackCursors.delete(fallbackKey)
+    else fallbackCursors.set(fallbackKey, next)
     chosen = start
   }
   try {
@@ -329,9 +356,9 @@ export function nextBalancedIndex(providerId, count, env = process.env) {
   } catch {
     // State directory unreachable (for example DSH_HOME is not writable): keep
     // rotating in memory so new sessions still spread across accounts.
-    const remembered = fallbackCursors.get(provider)
+    const remembered = fallbackCursors.get(fallbackKey)
     const start = Number.isInteger(remembered) && remembered >= 0 ? remembered % total : 0
-    fallbackCursors.set(provider, (start + 1) % total)
+    fallbackCursors.set(fallbackKey, (start + 1) % total)
     chosen = start
   }
   return chosen

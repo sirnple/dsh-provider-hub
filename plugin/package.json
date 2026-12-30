@@ -15,6 +15,7 @@
   },
   "files": [
     "index.js",
+    "lib/**",
     "account-balancer.js",
     "account-leases.js",
     "browser-open.js",

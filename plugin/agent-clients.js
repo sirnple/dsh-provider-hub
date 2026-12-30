@@ -20,6 +20,7 @@ import { homedir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync, inflateRawSync } from 'node:zlib'
+import { terminateChildTreeAsync } from './lib/core/process.js'
 
 // ---------------------------------------------------------------------------
 // Public constants
@@ -1716,16 +1717,7 @@ export function probeExecutableVersionAsync(file, { timeoutMs = DEFAULT_PROBE_TI
     child?.once?.('error', () => finish(''))
     child?.once?.('close', () => finish(extractVersionToken(`${stdout}\n${stderr}`)))
     timer = setTimeout(() => {
-      try { child?.kill?.() } catch {}
-      if (platform === 'win32' && typeof child?.pid === 'number' && child.pid > 0) {
-        try {
-          const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-          killer.on?.('error', () => {})
-          killer.unref?.()
-        } catch {}
-      } else if (platform !== 'win32') {
-        try { void terminateChildTree(child, platform) } catch {}
-      }
+      try { void terminateChildTree(child, platform) } catch {}
       finish('')
     }, limit)
     timer.unref?.()
@@ -2052,9 +2044,11 @@ async function terminateChildTree(child, platform = process.platform) {
   if (!child) return
   const pid = typeof child.pid === 'number' ? child.pid : undefined
   if (pid !== undefined && platform === 'win32') {
-    try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }) } catch {}
-  }
-  if (pid !== undefined && platform !== 'win32') {
+    // Asynchronous `taskkill /T /F`: the download/install job waits for the tree
+    // without blocking the host event loop on a synchronous child process. The
+    // helper terminates the direct child only after taskkill has walked the tree.
+    await terminateChildTreeAsync(child, 'SIGTERM', { platform })
+  } else if (pid !== undefined) {
     try { child.kill('SIGTERM') } catch {}
     await new Promise((resolvePromise) => {
       let timer
@@ -2063,8 +2057,12 @@ async function terminateChildTree(child, platform = process.platform) {
       timer.unref?.()
       try { child.once?.('close', done) } catch { done() }
     })
+    if (child.exitCode === null && child.signalCode === null) {
+      try { child.kill?.() } catch {}
+    }
+  } else {
+    try { child.kill?.() } catch {}
   }
-  try { child.kill?.() } catch {}
 }
 
 async function notifyMutated(providerId, action, options, job) {

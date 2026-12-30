@@ -7,28 +7,18 @@
  * in the Host process. This module has no third-party dependencies.
  */
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { readdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { atomicWriteFileSync, removeDirIfEmpty } from './lib/core/fs-atomic.js'
+import { resolveHostDshHome } from './lib/core/paths.js'
+import { isPidAlive } from './lib/core/process.js'
+
+export { isPidAlive }
 
 export function leaseDir(env = process.env) {
-  return join(env?.DSH_HOME || join(homedir(), '.dsh'), 'provider-active-leases')
-}
-
-export function isPidAlive(pid) {
-  if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return error?.code === 'EPERM'
-  }
-}
-
-function removeDirIfEmpty(dir) {
-  try {
-    if (readdirSync(dir).length === 0) rmdirSync(dir)
-  } catch {}
+  // Resolve against the real host home, never the profile HOME/USERPROFILE an
+  // isolated ACP proxy inherited; otherwise leases land in the account dir.
+  return join(resolveHostDshHome(env), 'provider-active-leases')
 }
 
 function safeNamePart(value, fallback) {
@@ -45,13 +35,9 @@ export function acquireAccountLease({ providerId, accountId, pid = process.pid, 
     dir,
     `${safeNamePart(provider, 'provider')}--${safeNamePart(account, 'account')}--${pid}-${randomUUID().slice(0, 8)}.json`,
   )
-  const temp = `${file}.${process.pid}.tmp`
   try {
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(temp, JSON.stringify({ providerId: provider, accountId: account, pid, startedAt: Date.now() }), 'utf8')
-    renameSync(temp, file)
+    atomicWriteFileSync(file, JSON.stringify({ providerId: provider, accountId: account, pid, startedAt: Date.now() }))
   } catch {
-    try { unlinkSync(temp) } catch {}
     return { file: '', release() {} }
   }
   let released = false
@@ -76,24 +62,28 @@ export function listActiveAccountLeases({
   let files = []
   try { files = readdirSync(dir).filter((name) => name.endsWith('.json')) } catch { return { count: 0, pids: [], entries: [] } }
   const entries = []
+  let removed = false
   for (const name of files) {
     const file = join(dir, name)
     let entry
     try {
       entry = JSON.parse(readFileSync(file, 'utf8'))
     } catch {
-      try { unlinkSync(file) } catch {}
+      try { unlinkSync(file); removed = true } catch {}
       continue
     }
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry) || !isPidAliveImpl(entry.pid)) {
-      try { unlinkSync(file) } catch {}
+      try { unlinkSync(file); removed = true } catch {}
       continue
     }
     if (entry.providerId !== providerId) continue
     if (accountId && entry.accountId !== accountId) continue
     entries.push(entry)
   }
-  removeDirIfEmpty(dir)
+  // A plain scan of an empty or unrelated directory must not remove it: that
+  // raced with a concurrent acquireAccountLease. Only a scan that actually
+  // deleted dead or corrupt lease files may tidy up the now-empty directory.
+  if (removed) removeDirIfEmpty(dir)
   return {
     count: entries.length,
     pids: entries.map((entry) => entry.pid),
@@ -102,6 +92,11 @@ export function listActiveAccountLeases({
 }
 
 const inFlight = new Map()
+
+/** Clear every in-flight counter (tests / plugin reload). */
+export function resetInFlight() {
+  inFlight.clear()
+}
 
 export function incrementInFlight(providerId, accountKey) {
   const provider = String(providerId ?? '')

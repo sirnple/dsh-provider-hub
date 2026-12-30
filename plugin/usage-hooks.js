@@ -5,8 +5,24 @@
  */
 let hooks
 
+/**
+ * Install the process-local usage hooks and return an idempotent disposer.
+ * The disposer only clears the module-level reference while it still points at
+ * this value, so a stale disposer can never detach a newer installation.
+ */
 export function installUsageHooks(value) {
   hooks = value
+  let disposed = false
+  return () => {
+    if (disposed) return
+    disposed = true
+    if (hooks === value) hooks = undefined
+  }
+}
+
+/** Clear the installed hooks; with an argument only when it is the current value. */
+export function uninstallUsageHooks(value) {
+  if (arguments.length === 0 || hooks === value) hooks = undefined
 }
 
 export function usageAttempt(providerId, ref, model) {

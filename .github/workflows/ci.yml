@@ -26,6 +26,12 @@ jobs:
         run: npm ci
       - name: Install plugin production dependencies
         run: npm install --prefix plugin --omit=dev --ignore-scripts --no-package-lock --registry=https://registry.npmjs.org/
+      - name: Build host TypeScript
+        run: npm run build
+      - name: Verify build output is committed
+        run: |
+          git diff --exit-code plugin/
+          test -z "$(git ls-files --others --exclude-standard plugin/)"
       - name: Typecheck
         run: npm run typecheck
       - name: Syntax check

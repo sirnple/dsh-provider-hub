@@ -6,44 +6,17 @@
  * target CLI without mutating prompts, credentials, or model traffic, while
  * spooling prompt attempt/outcome and reported ACP token usage into Provider
  * Hub's local usage ledger.
+ *
+ * This file is a thin entry facade: the shared child-process runtime lives in
+ * lib/proxy/runtime.js and the store lookup in lib/proxy/external-store-lite.js
+ * so starting the proxy never loads the full external-agent registry.
  */
-import { spawn } from 'node:child_process'
-import { realpathSync } from 'node:fs'
-import { createInterface } from 'node:readline'
-import { fileURLToPath } from 'node:url'
 import { applyExternalLoadBalance } from './account-balancer.js'
 import { acquireAccountLease } from './account-leases.js'
-import { loadExternalAgentStore, usageRefForExternalAccount } from './external-agents.js'
+import { isEntrypointModule } from './lib/core/process.js'
+import { resolveExternalLeaseAccountId } from './lib/proxy/external-store-lite.js'
+import { runAcpProxy } from './lib/proxy/runtime.js'
 import { createAcpUsageTracker, USAGE_ENV, writeUsageEvent } from './usage-spool.js'
-
-function resolveExternalAccountId(providerId, selection, env) {
-  if (selection?.balanced === true && typeof selection.accountId === 'string' && selection.accountId.length > 0) {
-    return selection.accountId
-  }
-  if (typeof providerId !== 'string' || providerId.length === 0) return ''
-  try {
-    const store = loadExternalAgentStore(env)
-    const entry = store?.providers?.[providerId]
-    const accounts = Array.isArray(entry?.accounts) ? entry.accounts : []
-    if (accounts.length === 0) return ''
-    const ref = env?.[USAGE_ENV.ref]
-    if (typeof ref === 'string' && ref.length > 0) {
-      const byRef = accounts.find((account) => {
-        if (account === null || typeof account !== 'object') return false
-        const synced = account.source === 'synced' || account.system === true || !account.home
-        const accountRef = typeof account.usageRef === 'string' && account.usageRef.length > 0
-          ? account.usageRef
-          : usageRefForExternalAccount(providerId, synced ? 'system' : account.id)
-        return accountRef === ref
-      })
-      if (byRef !== undefined) return byRef.id
-    }
-    const active = accounts.find(account => account?.id === entry?.active) ?? accounts[0]
-    return typeof active?.id === 'string' ? active.id : ''
-  } catch {
-    return ''
-  }
-}
 
 export function startExternalAcpProxy(argv, io = process, env = process.env) {
   const [command, ...args] = argv
@@ -62,9 +35,8 @@ export function startExternalAcpProxy(argv, io = process, env = process.env) {
   const leaseProviderId = selection?.balanced === true && typeof selection.providerId === 'string' && selection.providerId.length > 0
     ? selection.providerId
     : (typeof usageProvider === 'string' ? usageProvider.trim().toLowerCase() : '')
-  const leaseAccountId = resolveExternalAccountId(leaseProviderId, selection, baseEnv)
+  const leaseAccountId = resolveExternalLeaseAccountId(leaseProviderId, selection, baseEnv)
   const lease = acquireAccountLease({ providerId: leaseProviderId, accountId: leaseAccountId, env: baseEnv })
-  const releaseLease = () => lease.release()
   const usageSpool = effectiveEnv[USAGE_ENV.spool]
   const usageTracker = usageProvider && usageRef && usageSpool
     ? createAcpUsageTracker({
@@ -73,95 +45,20 @@ export function startExternalAcpProxy(argv, io = process, env = process.env) {
       write: (event) => writeUsageEvent(event, usageSpool),
     })
     : undefined
-
-  const useShell = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(command)
-  let child
-  try {
-    child = spawn(command, args, {
-      cwd: process.cwd(),
-      env: effectiveEnv,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-      shell: useShell,
-    })
-  } catch (error) {
-    releaseLease()
-    throw error
-  }
-  const onSigint = () => {
-    releaseLease()
-    try { child.kill('SIGINT') } catch {}
-    process.exit(130)
-  }
-  const onSigterm = () => {
-    releaseLease()
-    try { child.kill('SIGTERM') } catch {}
-    process.exit(143)
-  }
-  const detachLeaseHooks = () => {
-    process.removeListener('exit', releaseLease)
-    process.removeListener('SIGINT', onSigint)
-    process.removeListener('SIGTERM', onSigterm)
-  }
-  process.on('exit', releaseLease)
-  process.on('SIGINT', onSigint)
-  process.on('SIGTERM', onSigterm)
-  child.stderr.pipe(io.stderr)
-  child.stdin.on('error', () => {})
-  child.on('error', (error) => {
-    releaseLease()
-    detachLeaseHooks()
-    usageTracker?.childExited(`external ACP launch failed: ${error.message}`)
-    io.stderr.write(`external-acp-proxy: official CLI launch failed: ${error.message}\n`)
-    process.exitCode = 1
+  return runAcpProxy({
+    name: 'external-acp-proxy',
+    label: 'external ACP',
+    argv: [command, ...args],
+    env: effectiveEnv,
+    io,
+    usageTracker,
+    releaseLease: () => lease.release(),
+    allowWindowsCmdShell: true,
   })
-
-  const input = createInterface({ input: io.stdin, crlfDelay: Infinity })
-  input.on('line', (line) => {
-    let parsed
-    try { parsed = JSON.parse(line) } catch {}
-    if (!child.stdin.destroyed) {
-      usageTracker?.request(parsed)
-      child.stdin.write(`${line}\n`)
-    }
-  })
-  io.stdin.on('end', () => {
-    if (!child.stdin.destroyed) child.stdin.end()
-  })
-
-  const output = createInterface({ input: child.stdout, crlfDelay: Infinity })
-  output.on('line', (line) => {
-    let parsed
-    try { parsed = JSON.parse(line) } catch {}
-    usageTracker?.notification?.(parsed)
-    usageTracker?.response(parsed)
-    if (!io.stdout.destroyed) io.stdout.write(`${line}\n`)
-  })
-
-  child.on('exit', (code, signal) => {
-    releaseLease()
-    detachLeaseHooks()
-    if (signal !== null && code === null) {
-      io.stdin.destroy()
-      return
-    }
-    process.exitCode = code ?? 0
-  })
-  child.on('close', (code, signal) => {
-    releaseLease()
-    detachLeaseHooks()
-    usageTracker?.childExited(`external ACP process exited (${code ?? signal}) before the prompt response`)
-  })
-  return child
 }
 
 export function isProxyEntrypoint(scriptUrl, argv1 = process.argv[1]) {
-  if (typeof argv1 !== 'string' || argv1.length === 0) return false
-  try {
-    return realpathSync(argv1) === realpathSync(fileURLToPath(scriptUrl))
-  } catch {
-    return false
-  }
+  return isEntrypointModule(scriptUrl, argv1)
 }
 
 if (isProxyEntrypoint(import.meta.url)) {
