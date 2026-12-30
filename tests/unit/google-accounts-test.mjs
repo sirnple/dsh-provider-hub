@@ -6,6 +6,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerGoogleAgent } from '../../plugin/google-agent.js'
 
+const previousNoBrowser = process.env.DSH_PROVIDER_HUB_NO_BROWSER
+process.env.DSH_PROVIDER_HUB_NO_BROWSER = '1'
+
 const temp = mkdtempSync(join(tmpdir(), 'dsh-google-accounts-test-'))
 process.env.USERPROFILE = join(temp, 'home')
 process.env.HOME = join(temp, 'home')
@@ -155,5 +158,7 @@ try {
   assert.equal(result.output[0].text, 'SYSTEM_AGY_ACCOUNT_OK')
   console.log('google-accounts: empty host list, isolated add/callback, wrong-code rejection, alias projection, persistence, first-active switch, per-account execution and remove passed')
 } finally {
+  if (previousNoBrowser === undefined) delete process.env.DSH_PROVIDER_HUB_NO_BROWSER
+  else process.env.DSH_PROVIDER_HUB_NO_BROWSER = previousNoBrowser
   rmSync(temp, { recursive: true, force: true })
 }

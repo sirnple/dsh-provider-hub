@@ -5,8 +5,8 @@
 // Output is staged in plugin/.lib-build-tmp and only swapped into plugin/lib
 // after every entry compiled, so a failed build never truncates the shipped
 // artifacts and hand-written plugin/*.js files can never be overwritten.
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
@@ -32,6 +32,17 @@ function collectTypeScript(dir) {
     const full = join(dir, entry.name)
     if (entry.isDirectory()) out.push(...collectTypeScript(full))
     else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) out.push(full)
+  }
+  return out
+}
+
+/** @param {string} dir */
+function collectResources(dir) {
+  const out = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...collectResources(full))
+    else if (entry.isFile() && entry.name.endsWith('.json')) out.push(full)
   }
   return out
 }
@@ -74,6 +85,18 @@ for (const entry of entryPoints) {
   console.log(`[build] ${relative(REPO_ROOT, entry).replaceAll('\\', '/')} -> plugin/lib/${relative(SRC_LIB, entry).replaceAll('\\', '/').replace(/\.ts$/, '.js')}`)
 }
 
+// Copy JSON resources (for example the external locked registry) next to the
+// compiled modules, normalizing CRLF to LF so shipped artifacts stay stable.
+const resourceFiles = collectResources(SRC_LIB).sort()
+for (const resource of resourceFiles) {
+  const relativeResource = relative(SRC_LIB, resource)
+  const destination = join(TEMP_ROOT, relativeResource)
+  mkdirSync(dirname(destination), { recursive: true })
+  const content = readFileSync(resource, 'utf8').replace(/\r\n?/g, '\n')
+  writeFileSync(destination, content, 'utf8')
+  console.log(`[build] ${relative(REPO_ROOT, resource).replaceAll('\\', '/')} -> plugin/lib/${relativeResource.replaceAll('\\', '/')}`)
+}
+
 // Swap the complete staged tree into place only after every file compiled.
 // Keep the previous tree as a backup until the rename succeeds, then drop both
 // temporaries so a failed swap restores the shipped plugin/lib untouched.
@@ -94,7 +117,7 @@ try {
   process.exit(1)
 }
 rmSync(BACKUP_ROOT, { recursive: true, force: true })
-console.log(`[build] compiled ${entryPoints.length} TypeScript file(s) to plugin/lib`)
+console.log(`[build] compiled ${entryPoints.length} TypeScript file(s) and copied ${resourceFiles.length} JSON resource(s) to plugin/lib`)
 
 const check = spawnSync(process.execPath, [CHECK_SYNTAX], { cwd: REPO_ROOT, stdio: 'inherit' })
 if (check.status !== 0) {

@@ -40,6 +40,11 @@ for (const [group, files] of groups) {
       cwd: REPO_ROOT,
       stdio: 'inherit',
       encoding: 'utf8',
+      // Automated suites must never launch the system browser for OAuth pages.
+      env: {
+        ...process.env,
+        DSH_PROVIDER_HUB_NO_BROWSER: process.env.DSH_PROVIDER_HUB_NO_BROWSER ?? '1',
+      },
     })
     const elapsed = ((Date.now() - started) / 1000).toFixed(1)
     const status = result.status ?? (result.signal ? `signal ${result.signal}` : 'unknown')

@@ -6,6 +6,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { GoogleAiPlanProvider, registerGoogleAgent, resolveAgy } from '../../plugin/google-agent.js'
 
+const previousNoBrowser = process.env.DSH_PROVIDER_HUB_NO_BROWSER
+process.env.DSH_PROVIDER_HUB_NO_BROWSER = '1'
+
 const command = resolveAgy('')
 assert.ok(existsSync(command), 'official agy executable discovered')
 
@@ -32,7 +35,7 @@ try {
   const run = await provider.start({ prompt: 'Reply exactly GOOGLE_PLAN_TEST_OK', parent: { session: { header: { cwd: process.cwd() } } } })
   const result = await run.result
   await run.dispose()
-  assert.equal(result.stopReason, 'completed')
+  assert.equal(result.stopReason, 'completed', `first real agy call: ${JSON.stringify(result).slice(0, 2000)}`)
   assert.equal(result.output[0].text.trim(), 'GOOGLE_PLAN_TEST_OK')
 
   const route = routes.get('/api/provider-google-accounts')
@@ -512,6 +515,8 @@ try {
 
   console.log('google-agent: real agy call, host auto-sync, rename/test/remove/sync-host, login URL, cancel cleanup, mock agy duplicate login-status/login-submit, empty-root cleanup/sibling retention and isolated DSH state passed')
 } finally {
+  if (previousNoBrowser === undefined) delete process.env.DSH_PROVIDER_HUB_NO_BROWSER
+  else process.env.DSH_PROVIDER_HUB_NO_BROWSER = previousNoBrowser
   if (previousDshHome === undefined) delete process.env.DSH_HOME
   else process.env.DSH_HOME = previousDshHome
   rmSync(temp, { recursive: true, force: true })

@@ -29,6 +29,7 @@ const OFFLINE_IMPORT_FILES = [
   'agy-acp-proxy.js',
   'external-acp-proxy.js',
   'external-agents.js',
+  'agent-clients.js',
 ]
 const RELATIVE_REFERENCE_PATTERNS = [
   // `import ... from './x.js'`, `export ... from './x.js'`, `export * from './x.js'`
@@ -173,6 +174,9 @@ try {
   for (const rel of REQUIRED_FILES) {
     if (!entries.has(`package/${rel}`)) throw new Error(`missing packed file: ${rel}`)
   }
+  for (const rel of ['lib/clients/locked-registry.json']) {
+    if (!entries.has(`package/${rel}`)) throw new Error(`missing packed client resource: ${rel}`)
+  }
 
   const jsEntries = packedEntries.filter((name) => JS_EXTENSIONS.has(extname(name))).sort()
   for (const entryName of jsEntries) {
@@ -192,7 +196,11 @@ try {
     const source = entries.get(entryName).toString('utf8')
     for (const ref of collectRelativeReferences(entryName, source)) {
       referenceCount += 1
-      if (!entries.has(ref.target)) {
+      // A trailing-slash URL refers to a directory; it exists when the tarball
+      // carries at least one file below it.
+      const directoryTarget = ref.target.endsWith('/')
+        && packedEntries.some((name) => name.startsWith(ref.target))
+      if (!entries.has(ref.target) && !directoryTarget) {
         missingTargets.push(`${entryName.slice('package/'.length)} -> ${ref.specifier}`)
       }
     }
