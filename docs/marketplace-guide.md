@@ -31,38 +31,45 @@
     - `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`（`next` dist-tag）：发布时间 `2026-12-29T18:11:29.001Z`，`gitHead`: `1c14c552d25bbeae1be9ba69a109b7bc1227398a`，`dist.integrity`: `sha512-oWpYftDSaBlv7LWysv9u0KjtxYJhlru1SmjvyVNrNmGWSIFefQs6GmBVYxWx6p+0akqf0AfG1b6TlJJou3EgfA==`（由 `sirnple/dsh-acp-adapter` `.github/workflows/publish-fork.yml` OIDC 发布）。
     - `@sirnple/dsh-provider-hub@0.4.4`（`latest` dist-tag）：发布时间 `2026-12-29T18:09:30.732Z`，`gitHead`: `602645dbac000cab6c496dca69e0d7e6be9eb54b`，`dist.integrity`: `sha512-80aupOTMr8bm8c6o+BcyIWturmF7WlXOo4D9NKkblnmROv499kPODA8UQNUEH+8srT6uxFwmwL1Xwkohpdiq8g==`（由 `sirnple/dsh-provider-hub` `.github/workflows/publish.yml` OIDC 发布）。
 
-## 0.4.6 文档同步发布批次
+## 0.4.6 文档同步发布批次（已发布到 npm 与 GitHub Release）
 
-`v0.4.5` 标签（`e41b11c`）的 OIDC 工作流因 `scratch/check-client-dicts.cjs` 硬编码 Windows 路径在 Linux runner 失败，未发布到 npm；按标签不可移动规则，保留 `v0.4.5` 并以 **`0.4.6`** 修复该检查脚本为跨平台相对路径，同时同步包内文档与双语市场元数据，确保 npm 详情页与 `dsh-plugin-catalog` 读取到与实际代码一致的说明：
+`v0.4.5` 标签（`e41b11c`）的 OIDC 工作流因 `scratch/check-client-dicts.cjs` 硬编码 Windows 路径在 Linux runner 失败，未发布到 npm；按标签不可移动规则，保留 `v0.4.5` 并以 **`0.4.6`** 修复该检查脚本为跨平台相对路径，同时同步 `README.md`、`plugin/README.md`、`plugin/DEVELOPMENT.md`、`plugin/package.json` 与本文档的发布说明。`v0.4.6` 对应的提交是 `e93e897af6faa45ebe8e42c53cabb6fade65466e`（`chore(release): fix check-client-dicts path and release 0.4.6`），当时仍是 `plugin/` 子目录布局；根目录单包布局与 TypeScript 重构在 `e93e897` 之后才提交，实际随 `0.4.7` 发布。
 
-| 文件 | 0.4.6 修改 | 何时对外可见 |
+- **已核对 npm 记录（2026-12-31 核对）**：`@sirnple/dsh-provider-hub@0.4.6` 为 `latest` dist-tag，发布时间 `2026-12-29T23:57:25.377Z`，`dist.integrity`: `sha512-iGNATw3hvLtqZ8lR0Ym8levttu++ZgkKOEA9dHeRqlAU7R4d9aLW7y47xamNPjh1+KdVrI6wv/26UmAxqdZKFQ==`。`npm view` 未返回 `gitHead` 字段，标签指向提交以本地 `git rev-parse v0.4.6^{}` 为准。
+- **已核对 GitHub Release（2026-12-31 核对）**：`v0.4.6` 于 `2026-12-29T23:58:12Z` 发布（非草稿），附件 `dsh-provider-hub.tgz` 大小 `1,429,775` 字节，`sha256:3536adf190e494180c8f3becd0095bd4d8735ce96fbb909a63a75a8cc32e9859`，下载地址 `https://github.com/sirnple/dsh-provider-hub/releases/download/v0.4.6/dsh-provider-hub.tgz`。
+
+## 0.4.7 架构重构与文档精简发布批次
+
+在 `0.4.6` 已发布版本之上，`0.4.7` 打包 Phase 0–6 的 TypeScript 模块化重构与根目录单包布局，并同步精简面向人类阅读的文档与市场中英文简介。`0.4.7` 不新增协议或配置字段，已安装的用户按原方式升级，无需改动配置。
+
+| 文件 | 0.4.7 修改 | 何时对外可见 |
 |---|---|---|
-| 根 `package.json` | `version` → `0.4.6`；保持 `engines.dsh: "^0.4.0-rc.2"` 与 `@sirnple/dsh-acp-adapter: "0.4.0-rc.2.1-sirnple.1"`；`exports` 指向 `dist/`，`files` 为 `dist/**` 加根静态文件（含 `PLUGIN_GUIDE.md`） | 推 `v0.4.6` 经 OIDC 发布后成为 npm 元数据 |
-| `tests/checks/check-client-dicts.cjs` | 改用跨平台相对路径定位已构建的 `client.js`（现为 `dist/client.js`）消除 Linux CI 路径报错 | 推送 `main` 与 `v0.4.6` 后立即生效 |
-| `locale/zh.json`、`locale/en.json` | `meta.description` 更新依赖为 `0.4.0-rc.2.1-sirnple.1` 与 DSH `^0.4.0-rc.2`，补齐今日 / 7 天 / 总计多窗口用量、缓存与按模型明细、Grok 权限模式选择及结构化原生审批卡片；新增 `meta.detail: "PLUGIN_GUIDE.md"` | `0.4.6` 发布到 npm 并经目录重建后生效 |
-| `PLUGIN_GUIDE.md` | 由原 `plugin/README.md` 迁移到包根；更新多窗口用量、缓存与按模型明细、Grok 权限模式桥接、移除自定义 ACP 已删表单项说明、补充适配器 `0.4.0-rc.2.1-sirnple.1` 结构化审批卡片说明；相对资源路径 `assets/guide/*` 不再需要 `..` | `0.4.6` 发布到 npm 并经目录重建后成为市场详情页 |
-| `README.md` | 顶部 DSH 徽章改为 `^0.4.0-rc.2`；同步多窗口用量、按模型明细、Grok 权限选择、孤立路由清理、自定义 ACP 表单与 16 套验收命令 | 推送 `main` 后在 GitHub 仓库立即可见 |
-| `docs/DEVELOPMENT.md` | 由原 `plugin/DEVELOPMENT.md` 迁移到 `docs/`；补充 `0.4.6`（含 `0.4.4`）发布范围、`editorCtx` 与 `isExternalAgentProjectedProfile()`、`createGrokPermissionBridge`、异步探测与缓存/登录 TTL 上限、回归命令与 OIDC 发布说明，并改写为单包 `dist/` 布局 | 仓库维护文档，不进入 npm |
-| `docs/marketplace-guide.md` | 记录已核对的 `0.4.4` / `0.4.0-rc.2.1-sirnple.1` OIDC 发布结果、`0.4.6` 文档同步批次、`awesome-dsh-plugin` PR #28072 状态与 OIDC 发布流程 | 仓库维护文档，不进入 npm |
-| `.release/release-notes-v0.4.4.md`、`.release/release-notes-v0.4.6.md` | 本地 GitHub Release 中英文说明草稿（不入库、不进入 npm） | 创建 GitHub Release 时使用 |
+| 根 `package.json` | `version` 从 `0.4.6` 改为 `0.4.7`；其余字段保持不变，`engines.dsh` 仍为 `^0.4.0-rc.2`，唯一依赖仍为 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` | 推 `v0.4.7` 经 OIDC 发布后成为 npm 元数据 |
+| `package-lock.json` | 仅顶层 `version` 与 `packages[""].version` 从 `0.4.6` 改为 `0.4.7`；其余依赖与 50 条 `https://registry.npmjs.org/` 解析地址保持不变，保证 `npm ci` 一致且不引入镜像 URL | 随仓库推送可见，不进入 npm tarball |
+| `.github/workflows/publish.yml` | `workflow_dispatch` 的 `ref` 示例与默认值从 `v0.4.4` 改为 `v0.4.7` | 推送 `main` 后在 Actions 页面生效 |
+| `docs/DEVELOPMENT.md` | 在 `0.4.6 release scope` 之前新增 `0.4.7 release scope`；发版校验命令示例中的 `0.4.6` / `v0.4.6` 改为 `0.4.7` / `v0.4.7` | 仓库维护文档，不进入 npm |
+| `docs/marketplace-guide.md` | 新增本节，记录 `0.4.6` 已验证的 npm / GitHub Release 状态、`0.4.7` 批次与 PR #28072 合并结果 | 仓库维护文档，不进入 npm |
+| `.release/release-notes-v0.4.7.md` | 本地中英文 GitHub Release 说明（被 `.gitignore` 的 `.release/` 规则忽略，不入库） | 创建 GitHub Release 时使用 |
 
-### 单包 TypeScript 布局（版本保持 0.4.6）
+`README.md`、`PLUGIN_GUIDE.md` 与 `locale/{zh,en}.json` 的精简重写已在提交 `f94bebd` 完成，随 `0.4.7` 原样进入 npm 包；`locale/{zh,en}.json` 的 `meta.detail` 仍为 `PLUGIN_GUIDE.md`。
+
+### 单包 TypeScript 布局与打包清单（0.4.7）
 
 - 删除 `plugin/` 子目录；仓库根目录成为唯一的 npm 包。根 `package.json` 的 `exports` 指向 `dist/index.js`、`dist/agent-entry.js`、`dist/client.js`，`files` 白名单为 `dist/**` 加根静态文件，`repository` 不再带 `directory` 字段。
 - 全部编译产物输出到根 `dist/`：21 个顶层 Host 入口、`dist/lib/` 的 29 个模块与 `dist/lib/clients/locked-registry.json`、以及 `dist/client.js`（51 个 JS + 1 个 JSON）；根 `.gitignore` 以 `/dist/` 整目录忽略，`git ls-files -- dist/ plugin/` 输出为空。
 - 原 `plugin/README.md` 迁为根 `PLUGIN_GUIDE.md`，`locale/*.json` 的 `meta.detail` 声明它，市场详情页读取该文件；原 `plugin/DEVELOPMENT.md` 迁为 `docs/DEVELOPMENT.md`；静态文件 `cordis.patch.yml`、`provider-catalog.json`、`screenshots.json`、`icon.svg`、`locale/*.json`、`assets/guide/*` 均位于仓库根目录。
 - 工作流不再执行 `npm install --prefix plugin`：`npm ci` 会在根目录同时安装运行时依赖 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 与工具链；`devDependencies` 的 `react`/`react-dom` 为 `19.3.1`、`@deepseek-ai/schemastery` 为 `^3.21.0`，与适配器可选 peers 对齐。发布工作流把 tarball 写到 `.release/npm/`，不写进 `dist/`。
-- 验收：`npm run check:pack` 打包 67 个条目（51 个 JS、`PLUGIN_GUIDE.md` 在列，无 `src/`、`tests/`、`docs/`、`plugin/`、`node_modules/`、lockfile 泄漏），`npm test` 46/46 通过。
+- 打包清单：`npm pack . --dry-run --json --registry=https://registry.npmjs.org/` 报告 `version` 为 `0.4.7`、`entryCount` 为 67，含 `PLUGIN_GUIDE.md`、`README.md`、`locale/zh.json`、`locale/en.json`、`dist/index.js`、`dist/client.js`、`dist/lib/clients/locked-registry.json` 与指南媒体；67 个条目中 51 个为 JS。`npm run check:pack` 在隔离临时目录复核同一清单，对每个打包的 JS/MJS/CJS 执行 `node --check` 并验证相对导入闭合；清单不包含 `src/`、`tests/`、`docs/`、`plugin/`、`node_modules/`、lockfile 或构建暂存目录。
 
-## 发现页卡片摘要核对结论（2026-12-30）
+## 发现页卡片摘要核对结论（2026-12-31 复核）
 
 - **历史 PR #26959**：`sirnple:update-provider-hub-card-042`（head `b5302c0fb43f379346c9fe7d4bb4399c19231c6f`）已于 `2026-12-26T22:50:55Z` 合并，仅覆盖 `0.4.2` 文案。
-- **当前卡片更新 PR #28072（状态：`OPEN`，等待上游 CI 与维护者评审）**：
+- **卡片更新 PR #28072（状态：`MERGED`，合并时间 `2026-12-30T16:25:17Z`）**：
   - URL：[awesome-dsh-plugin/awesome-dsh-plugin#28072](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/28072)
   - 分支：`sirnple:update-provider-hub-card-045`
   - Head SHA：`af72ab5484c650a09067be3621824c28ecd9663d`
-  - 改动范围：仅修改 `data/plugins/sirnple__dsh-provider-hub--plugin.yml` 的 `description.en` 与 `description.zh`，未改动生成 README 或其他条目。
-  - 状态边界：PR 合并且目录站点重建前，发现页卡片摘要仍显示 `0.4.2` 旧文案，不将其计为已上线。
+  - 改动范围：仅修改 `data/plugins/sirnple__dsh-provider-hub--plugin.yml` 的 `description.en` 与 `description.zh`，未改动生成 README 或其他条目。合并后卡片摘要更新为 `0.4.6` 时期的长文案；实际展示时间以上游目录重建为准。
+- **0.4.7 之后的卡片后续（可选，尚未提交新 PR）**：2026-12-31 读取上游 `data/plugins/sirnple__dsh-provider-hub--plugin.yml`，`url` 仍为 `https://github.com/sirnple/dsh-provider-hub/tree/main/plugin`，`name` 仍为 `sirnple/dsh-provider-hub#plugin`，`description.en` / `description.zh` 仍是 `0.4.6` 时期的长文案。`0.4.7` 把包迁到仓库根目录并精简了 `locale/{zh,en}.json` 的中英文简介，而 `plugin/` 目录在默认分支已不存在，因此后续可按需向 `awesome-dsh-plugin` 提新 PR：把 `url` 从 `.../tree/main/plugin` 更新为仓库根目录 `https://github.com/sirnple/dsh-provider-hub`（`name` 按上游格式一并对齐），并把 `description.en` / `description.zh` 同步为精简后的卡片描述。该 PR 与本次 npm `0.4.7` 发布相互独立：不提交它不影响 `0.4.7` 的安装与升级，也不影响市场详情页读取 npm 包内的 `PLUGIN_GUIDE.md` 与 `locale/*.json`；提交后以实际审核与合并状态为准，不提前计为已更新。
 
 ## 通过 OIDC 发布明确版本的步骤
 
@@ -96,9 +103,10 @@
 
 ## 发布前核对表
 
-- [x] 根 `package.json` 版本为 `0.4.6`，`engines.dsh` 为 `^0.4.0-rc.2`，唯一依赖为 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`（已在 npm `next` 验证可解析）。
-- [x] `locale/zh.json`、`locale/en.json`（`meta.detail` 指向 `PLUGIN_GUIDE.md`）、`PLUGIN_GUIDE.md`、`README.md`、`docs/DEVELOPMENT.md` 与 `docs/marketplace-guide.md` 同步完成，移除已删除的自定义 ACP 表单项并补齐 `0.4.4`/`0.4.6` 能力。
-- [x] `awesome-dsh-plugin` 卡片更新 PR [#28072](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/28072) 已提交（仅改 YAML `description.en` / `description.zh`，当前状态 `OPEN`）。
-- [ ] `npm pack . --dry-run --json --registry=https://registry.npmjs.org/` 验证 `0.4.6` 文件清单为 67 个条目（51 个 JS）无误且回归套件全部通过。
-- [ ] 推送 `main` 与 annotated tag `v0.4.6`，确认 `.github/workflows/publish.yml` OIDC 发布成功且 `npm view` 返回 `latest: 0.4.6`。
-- [ ] 创建 `v0.4.4` 与 `v0.4.6`（附 `dsh-provider-hub.tgz`）GitHub Release，以及 `sirnple/dsh-acp-adapter` 的 `v0.4.0-rc.2.1-sirnple.1` GitHub Release。
+- [x] `0.4.6` 已发布并核对：npm `latest` 为 `0.4.6`（`2026-12-29T23:57:25.377Z`），GitHub Release `v0.4.6` 已附 `dsh-provider-hub.tgz`（`2026-12-29T23:58:12Z`，`1,429,775` 字节），`v0.4.6` 标签指向 `e93e897`。
+- [x] 发现页卡片更新 PR [#28072](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/28072) 已 `MERGED`（`2026-12-30T16:25:17Z`，head `af72ab5`）；`0.4.7` 之后的卡片 `url` 与摘要同步为可选后续 PR，与本次 npm 发布独立。
+- [x] 根 `package.json` 版本为 `0.4.7`，`package-lock.json` 顶层与 `packages[""].version` 同步为 `0.4.7`；`engines.dsh` 为 `^0.4.0-rc.2`，唯一依赖为 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`。
+- [x] `README.md`、`PLUGIN_GUIDE.md`、`locale/{zh,en}.json`（`meta.detail: "PLUGIN_GUIDE.md"`）已在 `f94bebd` 完成精简重写；`docs/DEVELOPMENT.md` 新增 `0.4.7 release scope` 并把发版校验示例更新为 `0.4.7` / `v0.4.7`；`docs/marketplace-guide.md` 与 `.release/release-notes-v0.4.7.md` 已更新。
+- [x] `npm pack . --dry-run --json --registry=https://registry.npmjs.org/` 验证 `0.4.7` 文件清单为 67 个条目（51 个 JS），含 `PLUGIN_GUIDE.md`、`locale/zh.json`、`locale/en.json`、`dist/index.js`；`npm run build`、`typecheck`、`check:syntax`、`check:dicts`、`check:pack` 与 `npm test`（46/46）全部通过。
+- [ ] 提交并推送 `main` 与 annotated tag `v0.4.7`，确认 `.github/workflows/publish.yml` OIDC 发布成功且 `npm view @sirnple/dsh-provider-hub version dist-tags --json --registry=https://registry.npmjs.org/` 返回 `latest: 0.4.7`。
+- [ ] 创建 `v0.4.7` GitHub Release（附与 npm `0.4.7` 一致的 `dsh-provider-hub.tgz`，说明使用 `.release/release-notes-v0.4.7.md`）。
