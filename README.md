@@ -180,6 +180,8 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 <profile>/dsh.profile.bundles     "@sirnple/dsh-provider-hub"
 ```
 
+`plugin/*.js`（21 个顶层 Host 入口与 `client.js`）和 `plugin/lib/`（29 个 lib 模块与 `clients/locked-registry.json`）都是 `npm run build` 的产物，已由根 `.gitignore` 的 `/plugin/*.js`、`/plugin/lib/` 忽略，不再提交到 Git。克隆仓库或切换分支后，先执行 `npm ci && npm run build`，再运行测试或用本地 DSH `link:` 加载 `plugin/`；新检出的 `plugin/` 只有 15 个静态文件，没有这些 JS 产物。CI（`.github/workflows/ci.yml`）与发布工作流（`.github/workflows/publish.yml`）都会在校验与打包前自动执行 `npm run build`。`npm pack ./plugin` 不受根 `.gitignore` 影响：`plugin/package.json` 的 `files` 白名单仍把全部 51 个 JS、`lib/clients/locked-registry.json` 与 14 个静态/清单文件打进 tarball，共 66 个文件。
+
 宿主需要 `@deepseek-ai/schemastery`（peer dependency，profile 里通常已有）。设置命名空间是 Loader 行 id
 `provider-accounts`，与包名解耦，所以改包名不会丢已有配置。
 
@@ -246,7 +248,11 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 ## 开发与测试
 
-自动化回归套件位于 `tests/`，取代旧的 `scratch/` 手工命令清单；`scratch/` 仅保留为本地 `.gitignore` 草稿区（一次性补丁脚本与日志，不承载自动化测试）。在仓库根目录使用标准入口：
+自动化回归套件位于 `tests/`，取代旧的 `scratch/` 手工命令清单；`scratch/` 仅保留为本地 `.gitignore` 草稿区（一次性补丁脚本与日志，不承载自动化测试）。
+
+`plugin/*.js` 与 `plugin/lib/` 是构建产物，由根 `.gitignore` 忽略、不进入 Git 追踪。Git 在 `plugin/` 下只保留 15 个手写静态文件（`DEVELOPMENT.md`、`LICENSE`、`README.md`、`assets/**`、`cordis.patch.yml`、`icon.svg`、`locale/*.json`、`package.json`、`provider-catalog.json`、`screenshots.json`）。克隆仓库或切分支后先执行 `npm ci && npm run build`，再运行测试，或让本地 DSH 通过 `link:` 加载 `plugin/`。
+
+在仓库根目录使用标准入口：
 
 ```sh
 # 构建：src/host 的 50 个 TS 模块 + 1 个 JSON → plugin/（21 个顶层入口 + 29 个 lib 模块 + 1 个 JSON 资源）
@@ -258,7 +264,7 @@ npm run build:client      # 仅浏览器侧
 npm run typecheck         # tsc --noEmit（92 个 TS/TSX 文件，allowJs=false）
 npm run check:syntax      # 对 plugin/ 下全部 51 个 JS 执行 node --check（跳过点开头的临时/备份目录）
 npm run check:dicts       # 中英字典键、src/client/ 引用与已构建 client.js 对齐检查
-npm run check:pack        # 临时目录 npm pack ./plugin 并校验打包内容、语法、相对引用与离线导入
+npm run check:pack        # 临时目录 npm pack ./plugin 并校验打包内容、语法、相对引用与离线导入（根 .gitignore 不会让 npm pack 漏打产物，tarball 仍为 66 个文件）
 
 # 回归测试：共 46 个套件 = 2 checks + 35 unit + 9 dom
 npm test                  # node scripts/run-tests.mjs all
@@ -268,7 +274,7 @@ node scripts/run-tests.mjs checks   # 仅 2 个 checks 套件（package.json 未
 ```
 
 - `tests/checks/`（2 个）：`check-client-dicts.cjs`（中英字典键对齐、`t()` 引用与已构建 `client.js` 校验）、`check-pu-classes.mjs`（用量页 `pu-*` 样式类定义/使用一致）。
-- `tests/unit/`（35 个）：Node 回归套件，覆盖 Host 路由/账本/契约、轮询负载均衡与 PID 租约、故障切换（`failover-test.mjs`）、ChatGPT / Antigravity / Grok / 外部 Agent / 自定义 ACP、托管客户端与归档下载、路由自愈、配置迁移与 `gemini-oauth` 等已退役模型提供商清理（`phase2-host-test.mjs`），以及构建归属不变量（`phase6-build-ownership-test.mjs`：`plugin/` 根 21 个入口与 29 个 lib 模块逐一对回 `src/host/` 源码、`tsconfig.json` 不再经 `plugin/` 解析、21 个编译入口的公开导出键集合保持完整）。
+- `tests/unit/`（35 个）：Node 回归套件，覆盖 Host 路由/账本/契约、轮询负载均衡与 PID 租约、故障切换（`failover-test.mjs`）、ChatGPT / Antigravity / Grok / 外部 Agent / 自定义 ACP、托管客户端与归档下载、路由自愈、配置迁移与 `gemini-oauth` 等已退役模型提供商清理（`phase2-host-test.mjs`），以及构建归属不变量（`phase6-build-ownership-test.mjs`：`plugin/` 根 21 个入口与 29 个 lib 模块逐一对回 `src/host/` 源码、`tsconfig.json` 不再经 `plugin/` 解析、21 个编译入口的公开导出键集合保持完整、根 `.gitignore` 包含 `/plugin/*.js` 与 `/plugin/lib/`，且 Git 未追踪 `plugin/*.js` 或 `plugin/lib/` 下任何编译产物）。
 - `tests/dom/`（9 个）：jsdom 与 React 渲染交互套件（`smoke.mjs`、`smoke-dom.mjs`、`smoke-refs.mjs`、`client-flows.mjs`、`compaction-dom-test.mjs`、`external-agents-dom-test.mjs`、`usage-dom.mjs`、`usage-window-dom-test.mjs`、`huawei-maas-ui-test.mjs`）。
 - `tests/helpers/`：`dsh-primitives-mock.mjs` 与 `fixtures/`（`fake-agy.mjs`、`fake-agy.cs`、`fake-grok.mjs`）。
 - `tests/manual/`（2 个）：`agent-live-test.mjs`、`google-identity-test.mjs`，需真实环境手动运行，不在 `npm test` 内。
@@ -276,7 +282,7 @@ node scripts/run-tests.mjs checks   # 仅 2 个 checks 套件（package.json 未
 - 非门禁样式审计（可选）：`node scripts/audit/check-client-css.cjs`、`node scripts/audit/check-client-css2.cjs`。
 - `tests/dom/huawei-maas-ui-test.mjs` 支持场景参数，例如 `node tests/dom/huawei-maas-ui-test.mjs discover-list`、`node tests/dom/huawei-maas-ui-test.mjs edit-provider`。
 
-CI 门禁（`.github/workflows/ci.yml`，Node 24）依次执行 `npm ci`、`npm install --prefix plugin --omit=dev ...`、`npm run build`（并校验 `plugin/` 构建输出已提交且无未跟踪文件）、`npm run typecheck`、`npm run check:syntax`、`npm run check:dicts`、`npm run check:pack` 与 `npm test`。
+CI 门禁（`.github/workflows/ci.yml`，Node 24）依次执行 `npm ci`、`npm install --prefix plugin --omit=dev ...`、`npm run build`、`Verify build outputs stay gitignored`（`git ls-files 'plugin/*.js' 'plugin/lib/'` 与 `git status --porcelain plugin/` 的输出都必须为空）、`npm run typecheck`、`npm run check:syntax`、`npm run check:dicts`、`npm run check:pack` 与 `npm test`。发布工作流（`.github/workflows/publish.yml`）在安装插件生产依赖之后也先执行 `npm run build`，再运行合并的 `typecheck`、`check:syntax`、`check:dicts`、`check:pack`、`npm test` 步骤，最后 `npm pack ./plugin`。
 
 ### 版本与发布
 
@@ -296,9 +302,9 @@ CI 门禁（`.github/workflows/ci.yml`，Node 24）依次执行 `npm ci`、`npm 
   package-lock.json
   tsconfig.json                tsc --noEmit 配置
   .gitattributes
-  .gitignore                   忽略 node_modules/、scratch/、asar/、*.tgz、.release/ 等
+  .gitignore                   忽略 node_modules/、scratch/、asar/、*.tgz、.release/、plugin/*.js、plugin/lib/ 等
   .github/workflows/
-    ci.yml                     构建输出、类型检查、语法/字典/pack 与 46 套件门禁
+    ci.yml                     构建与“产物不入库”校验、类型检查、语法/字典/pack 与 46 套件门禁
     publish.yml                标签 v* 或 workflow_dispatch 触发的 npm Trusted Publishing
   asar.mjs                     本地 asar 解包调查脚本
   scratch/                     本地 gitignore 草稿区（一次性补丁/日志，不是自动化测试）
@@ -348,8 +354,8 @@ src/                           全部可编辑代码（src/host 50 个 .ts + 1 �
       agents/                 Agent 提供商卡片、外部 Agent、托管客户端面板
       usage/                  用量与余额分屏、HoverCard、趋势条
 plugin/                       发布到 npm 的运行时包（零新增运行时依赖）
-                              仅手写静态清单与资源；全部 51 个 .js（21 个顶层入口 + 29 个 lib 模块 + 1 个 client.js）
-                              均由 npm run build 生成，勿手改
+                              Git 只追踪 15 个手写静态清单与资源；全部 51 个 .js（21 个顶层入口 + 29 个 lib 模块 + 1 个 client.js）
+                              均由 npm run build 生成，勿手改；根 .gitignore 的 /plugin/*.js 与 /plugin/lib/ 忽略这些产物，不再入库
   21 个顶层 .js               npm run build 从 src/host/*.ts 生成（index.js、agent-entry.js、grok-agent.js、
                               google-agent.js、agent-accounts.js、account-balancer.js、account-leases.js、
                               agent-clients.js、external-agents.js、agy-acp-proxy.js、grok-acp-proxy.js、
@@ -357,7 +363,7 @@ plugin/                       发布到 npm 的运行时包（零新增运行时
                               failure-classification.js、usage-hooks.js、usage-spool.js、browser-open.js、
                               handoff-title.js、handoff-permissions.js）
   client.js                   esbuild 单文件产物（由 src/client/ 生成，勿手改）
-  lib/                        npm run build 从 src/host/lib/ 生成
+  lib/                        npm run build 从 src/host/lib/ 生成（Git 忽略）
     core/ proxy/ llm/ usage/ routing/ agents/ clients/   （29 个 JS + clients/locked-registry.json）
   package.json                包清单与发布元数据（手写静态资产）
   cordis.patch.yml            加载内置 @sirnple/dsh-acp-adapter 与本包组件（手写静态资产）

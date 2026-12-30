@@ -73,6 +73,8 @@ jobs:
         run: npm ci
       - name: Install plugin production dependencies
         run: npm install --prefix plugin --omit=dev --ignore-scripts --no-package-lock --registry=https://registry.npmjs.org/
+      - name: Build host and client
+        run: npm run build
       - name: Typecheck, syntax, dictionary, pack and regression checks
         run: |
           npm run typecheck

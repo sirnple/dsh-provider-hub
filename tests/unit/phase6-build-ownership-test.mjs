@@ -8,6 +8,7 @@
 // swap without overwriting shipped files, recompile src/host byte for byte, and
 // keep every build failure inside one rollback boundary.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
@@ -106,6 +107,24 @@ const topSources = readdirSync(SRC_HOST, { withFileTypes: true })
 same(topSources, rootJs, 'every top-level src/host/*.ts is emitted as plugin/<name>.js')
 const leftovers = readdirSync(PLUGIN_DIR).filter((name) => name.startsWith('.host-build') || name.startsWith('.client-build'))
 same(leftovers, [], 'no staging or backup entries remain in plugin/ after the build')
+
+// ---------------------------------------------------------------------------
+// 1b. Compiled outputs are gitignored and never tracked
+// ---------------------------------------------------------------------------
+const gitignoreLines = readFileSync(join(REPO_ROOT, '.gitignore'), 'utf8')
+  .split(/\r?\n/)
+  .map((line) => line.trim())
+ok(gitignoreLines.includes('/plugin/*.js'), '.gitignore ignores every compiled plugin/*.js output')
+ok(gitignoreLines.includes('/plugin/lib/'), '.gitignore ignores the compiled plugin/lib/ tree')
+if (existsSync(join(REPO_ROOT, '.git'))) {
+  // The build regenerates all 51 plugin/*.js files and plugin/lib/; none of them
+  // may be tracked, so a later `git add -f` cannot silently re-commit them.
+  const tracked = spawnSync('git', ['ls-files', '--', 'plugin/*.js', 'plugin/lib/'], { cwd: REPO_ROOT, encoding: 'utf8' })
+  ok(tracked.status === 0, `git ls-files runs inside the repository checkout (exit ${tracked.status ?? 'unknown'})`)
+  same(String(tracked.stdout ?? '').trim(), '', 'Git tracks no compiled file under plugin/*.js or plugin/lib/')
+} else {
+  console.log('SKIP  Git tracking check (no .git entry in this checkout)')
+}
 
 // ---------------------------------------------------------------------------
 // 2. plugin/lib/**/*.js <-> src/host/lib/**/*.ts (29 modules + 1 JSON)
