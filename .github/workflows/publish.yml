@@ -69,11 +69,17 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ndist-tag=${distTag}\ntarball=${tarball}\n`);
             console.log(`[publish] ${pkg.name}@${version} -> dist-tag=${distTag}, tarball=${tarball}`);
           '
-      - name: Syntax and zero-dependency regression checks
+      - name: Install root toolchain
+        run: npm ci
+      - name: Install plugin production dependencies
+        run: npm install --prefix plugin --omit=dev --ignore-scripts --no-package-lock --registry=https://registry.npmjs.org/
+      - name: Typecheck, syntax, dictionary, pack and regression checks
         run: |
-          for f in plugin/*.js; do node --check "$f"; done
-          node scratch/check-client-dicts.cjs
-          node scratch/acp-usage-test.mjs
+          npm run typecheck
+          npm run check:syntax
+          npm run check:dicts
+          npm run check:pack
+          npm test
       - name: Pack plugin tarball
         run: |
           mkdir -p dist/npm
