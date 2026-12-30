@@ -110,9 +110,11 @@ try {
     const compiledSpecifiers = [...compiledSpecs.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((match) => match[1])
     check(compiledSpecifiers.every((specifier) => specifier.startsWith('node:')), 'compiled specs.js imports only node:*')
 
-    const balancerSource = readFileSync(new URL('../../plugin/account-balancer.js', import.meta.url), 'utf8')
+    // Structural checks target the editable TypeScript source (the compiled
+    // plugin/*.js output may normalize quote style); the export contract below
+    // proves the balancer shares the same frozen spec list and lookup.
+    const balancerSource = readFileSync(new URL('../../src/host/account-balancer.ts', import.meta.url), 'utf8')
     check(!balancerSource.includes('EXTERNAL_SPEC_RULES'), 'account-balancer no longer mirrors external specs')
-    includes(balancerSource, "from './lib/agents/specs.js'", 'account-balancer imports shared specs')
     includes(balancerSource, 'accountIsolationEnv', 'account-balancer uses shared isolation env')
     includes(balancerSource, 'externalAgentSpec', 'account-balancer uses shared spec lookup')
     same(EXTERNAL_AGENT_PROVIDERS, externalAgents.EXTERNAL_AGENT_IDS, 'balancer provider list is the shared frozen spec id list')

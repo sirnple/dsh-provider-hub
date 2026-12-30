@@ -4,7 +4,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { classifyHttpFailure, isAccountFailoverCode } from '../../plugin/failure-classification.js'
 import agentPlugin, { Config, apply, inject, name, resolveGrokCommand } from '../../plugin/agent-entry.js'
-import { retireModelProviderEntries } from '../../plugin/index.js'
+import { RETIRED_MODEL_PROVIDERS, retireModelProviderEntries } from '../../plugin/index.js'
 
 let passed = 0
 async function check(label, fn) {
@@ -86,7 +86,10 @@ await check('model Host no longer imports/registers Grok or Antigravity adapters
   for (const forbidden of ['./grok.js', './antigravity.js', 'createGrokAdapter', 'bindGrokAdapter', 'createAntigravityRuntime', 'provider-accounts-grok']) {
     assert.equal(host.includes(forbidden), false, `stale Host reference: ${forbidden}`)
   }
-  assert.equal(host.includes("Object.freeze(['grok-build', 'antigravity-acp', 'gemini-oauth'])"), true)
+  // Check the real runtime export contract rather than source quote style:
+  // the compiled module may normalize single quotes to double quotes.
+  assert.equal(Object.isFrozen(RETIRED_MODEL_PROVIDERS), true)
+  assert.deepEqual([...RETIRED_MODEL_PROVIDERS], ['grok-build', 'antigravity-acp', 'gemini-oauth'])
   assert.equal(host.includes("CHATGPT_PROVIDER], bindChatGptAdapter"), true)
   assert.equal(host.includes("GEMINI_PROVIDER], bindGeminiAdapter"), false)
   const pkg = JSON.parse(readFileSync(new URL('../../plugin/package.json', import.meta.url), 'utf8'))

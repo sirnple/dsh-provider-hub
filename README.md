@@ -249,26 +249,26 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 自动化回归套件位于 `tests/`，取代旧的 `scratch/` 手工命令清单；`scratch/` 仅保留为本地 `.gitignore` 草稿区（一次性补丁脚本与日志，不承载自动化测试）。在仓库根目录使用标准入口：
 
 ```sh
-# 构建：src/host/lib 的 29 个 TS 模块 → plugin/lib/（1:1 保留目录结构）
+# 构建：src/host 的 50 个 TS 模块 + 1 个 JSON → plugin/（21 个顶层入口 + 29 个 lib 模块 + 1 个 JSON 资源）
 #       src/client 的 42 个 TS/TSX 模块 → 单文件 plugin/client.js
 npm run build             # build:host + build:client，成功后自动运行 check:syntax
-npm run build:host        # 仅 host 侧
+npm run build:host        # 仅 host 侧（src/host → plugin/ 顶层入口与 lib/）
 npm run build:client      # 仅浏览器侧
 
-npm run typecheck         # tsc --noEmit
-npm run check:syntax      # 对 plugin/ 下全部 JS/MJS/CJS 执行 node --check
+npm run typecheck         # tsc --noEmit（92 个 TS/TSX 文件，allowJs=false）
+npm run check:syntax      # 对 plugin/ 下全部 51 个 JS 执行 node --check（跳过点开头的临时/备份目录）
 npm run check:dicts       # 中英字典键、src/client/ 引用与已构建 client.js 对齐检查
 npm run check:pack        # 临时目录 npm pack ./plugin 并校验打包内容、语法、相对引用与离线导入
 
-# 回归测试：共 45 个套件 = 2 checks + 34 unit + 9 dom
+# 回归测试：共 46 个套件 = 2 checks + 35 unit + 9 dom
 npm test                  # node scripts/run-tests.mjs all
-npm run test:unit         # 仅 34 个 unit 套件
+npm run test:unit         # 仅 35 个 unit 套件
 npm run test:dom          # 仅 9 个 dom 套件
 node scripts/run-tests.mjs checks   # 仅 2 个 checks 套件（package.json 未单独定义 test:checks）
 ```
 
 - `tests/checks/`（2 个）：`check-client-dicts.cjs`（中英字典键对齐、`t()` 引用与已构建 `client.js` 校验）、`check-pu-classes.mjs`（用量页 `pu-*` 样式类定义/使用一致）。
-- `tests/unit/`（34 个）：Node 回归套件，覆盖 Host 路由/账本/契约、轮询负载均衡与 PID 租约、故障切换（`failover-test.mjs`）、ChatGPT / Antigravity / Grok / 外部 Agent / 自定义 ACP、托管客户端与归档下载、路由自愈、配置迁移与 `gemini-oauth` 等已退役模型提供商清理（`phase2-host-test.mjs`）。
+- `tests/unit/`（35 个）：Node 回归套件，覆盖 Host 路由/账本/契约、轮询负载均衡与 PID 租约、故障切换（`failover-test.mjs`）、ChatGPT / Antigravity / Grok / 外部 Agent / 自定义 ACP、托管客户端与归档下载、路由自愈、配置迁移与 `gemini-oauth` 等已退役模型提供商清理（`phase2-host-test.mjs`），以及构建归属不变量（`phase6-build-ownership-test.mjs`：`plugin/` 根 21 个入口与 29 个 lib 模块逐一对回 `src/host/` 源码、`tsconfig.json` 不再经 `plugin/` 解析、21 个编译入口的公开导出键集合保持完整）。
 - `tests/dom/`（9 个）：jsdom 与 React 渲染交互套件（`smoke.mjs`、`smoke-dom.mjs`、`smoke-refs.mjs`、`client-flows.mjs`、`compaction-dom-test.mjs`、`external-agents-dom-test.mjs`、`usage-dom.mjs`、`usage-window-dom-test.mjs`、`huawei-maas-ui-test.mjs`）。
 - `tests/helpers/`：`dsh-primitives-mock.mjs` 与 `fixtures/`（`fake-agy.mjs`、`fake-agy.cs`、`fake-grok.mjs`）。
 - `tests/manual/`（2 个）：`agent-live-test.mjs`、`google-identity-test.mjs`，需真实环境手动运行，不在 `npm test` 内。
@@ -298,20 +298,42 @@ CI 门禁（`.github/workflows/ci.yml`，Node 24）依次执行 `npm ci`、`npm 
   .gitattributes
   .gitignore                   忽略 node_modules/、scratch/、asar/、*.tgz、.release/ 等
   .github/workflows/
-    ci.yml                     构建输出、类型检查、语法/字典/pack 与 45 套件门禁
+    ci.yml                     构建输出、类型检查、语法/字典/pack 与 46 套件门禁
     publish.yml                标签 v* 或 workflow_dispatch 触发的 npm Trusted Publishing
   asar.mjs                     本地 asar 解包调查脚本
   scratch/                     本地 gitignore 草稿区（一次性补丁/日志，不是自动化测试）
-src/                           TypeScript 源码（Phase 0–5 迁入的模块化 host 与 client 实现）
+src/                           全部可编辑代码（src/host 50 个 .ts + 1 个 .json；src/client 42 个 .ts/.tsx）
   types/dsh-env.d.ts
-  host/lib/                    29 个 TS 模块 + clients/locked-registry.json
-    core/                      fs-atomic、http-route、paths、process
-    proxy/                     agy-mcp-proxy、external-store-lite、grok-permission-bridge、runtime
-    llm/                       sse
-    usage/                     balance-probes、ledger、providers、snapshot
-    routing/                   config、failover、http、reconcile、schema
-    agents/                    acp-projection、external-store、external-acp、login-runner、specs
-    clients/                   archive、catalog、detector、download、jobs、npm-installer、locked-registry.json
+  host/                        21 个顶层 Host TS 入口 + 29 个 lib TS 模块 + 1 个 JSON（构建后即 plugin/ 中全部 Host JS）
+    index.ts                   Host 组装入口：Config、apply、路由/账本/故障切换接线与 re-export
+    agent-entry.ts             可选 provider-agents 组件入口（转出 grok-agent）
+    grok-agent.ts              Grok Build 子代理 Host 实现与设置页路由
+    google-agent.ts            Antigravity（agy）账号、配额、登录、ACP 投影与 resolveAgy
+    agent-accounts.ts          Grok Build 多账号目录存储
+    account-balancer.ts        游标、跨进程锁、会话 LRU 与启动选号
+    account-leases.ts          PID 租约、Host inFlight 计数与占用检查
+    agent-clients.ts           托管官方 Agent CLI 安装器的公开 Facade
+    external-agents.ts         外部 Agent 与自定义 ACP 的 Facade/HTTP 入口
+    agy-acp-proxy.ts           Antigravity ACP stdio 代理入口
+    grok-acp-proxy.ts          Grok Build ACP stdio 代理入口
+    external-acp-proxy.ts      外部/自定义 Agent 共用 ACP stdio 代理入口
+    chatgpt.ts                 ChatGPT 订阅适配器与 Codex Responses 流式映射
+    compaction.ts              DSH 原生百分比自动压缩策略
+    external-compaction.ts     外部 Agent 压缩阈值投影
+    failure-classification.ts  模型失败码归类
+    usage-hooks.ts             usage 归一化与账本钩子
+    usage-spool.ts             ACP 用量事件 spool 与 drain
+    browser-open.ts            官方登录 URL 的系统浏览器打开
+    handoff-title.ts           会话交接标题投影
+    handoff-permissions.ts     会话交接与空白会话切换的权限预设继承
+    lib/                       29 个 TS 模块 + clients/locked-registry.json
+      core/                    fs-atomic、http-route、paths、process
+      proxy/                   agy-mcp-proxy、external-store-lite、grok-permission-bridge、runtime
+      llm/                     sse
+      usage/                   balance-probes、ledger、providers、snapshot
+      routing/                 config、failover、http、reconcile、schema
+      agents/                  acp-projection、external-store、external-acp、login-runner、specs
+      clients/                 archive、catalog、detector、download、jobs、npm-installer、locked-registry.json
   client/                      42 个 TS/TSX 模块
     index.ts、types.ts、constants.ts
     styles/                    样式定义
@@ -325,43 +347,30 @@ src/                           TypeScript 源码（Phase 0–5 迁入的模块�
       providers/              提供商卡片、添加/编辑/账号弹窗、模型列表/压缩/换号
       agents/                 Agent 提供商卡片、外部 Agent、托管客户端面板
       usage/                  用量与余额分屏、HoverCard、趋势条
-plugin/                       发布到 npm 的纯净运行时包（零新增运行时依赖）
-  index.js                    薄 Host 组装入口 + 对 lib/ 的 re-export
-  agent-entry.js              可选 provider-agents 组件的 Host 入口
+plugin/                       发布到 npm 的运行时包（零新增运行时依赖）
+                              仅手写静态清单与资源；全部 51 个 .js（21 个顶层入口 + 29 个 lib 模块 + 1 个 client.js）
+                              均由 npm run build 生成，勿手改
+  21 个顶层 .js               npm run build 从 src/host/*.ts 生成（index.js、agent-entry.js、grok-agent.js、
+                              google-agent.js、agent-accounts.js、account-balancer.js、account-leases.js、
+                              agent-clients.js、external-agents.js、agy-acp-proxy.js、grok-acp-proxy.js、
+                              external-acp-proxy.js、chatgpt.js、compaction.js、external-compaction.js、
+                              failure-classification.js、usage-hooks.js、usage-spool.js、browser-open.js、
+                              handoff-title.js、handoff-permissions.js）
   client.js                   esbuild 单文件产物（由 src/client/ 生成，勿手改）
-  external-agents.js          10 家外部 Agent 与自定义 ACP 的薄 Facade/HTTP 入口
-  agent-clients.js            托管官方 Agent CLI 安装器的薄 Facade
-  grok-agent.js               Grok Build 的 Host 实现
-  google-agent.js             Antigravity（agy）账号、配额、登录、ACP 投影与 resolveAgy
-  agent-accounts.js           Grok Build 多账号目录存储
-  account-balancer.js         游标、跨进程锁、会话 LRU 与启动选号
-  account-leases.js           PID 租约、Host inFlight 计数与占用检查
-  chatgpt.js                  ChatGPT 订阅适配器与 Codex Responses 流式映射
-  compaction.js               DSH 原生百分比自动压缩策略
-  external-compaction.js      外部 Agent 压缩阈值投影
-  failure-classification.js   模型失败码归类
-  usage-hooks.js              usage 归一化与账本钩子
-  usage-spool.js              ACP 用量事件 spool 与 drain
-  browser-open.js             官方登录 URL 的系统浏览器打开（仅允许 http/https，可用 DSH_PROVIDER_HUB_NO_BROWSER=1 禁用）
-  handoff-title.js            会话交接标题投影
-  handoff-permissions.js      会话交接与空白会话切换的权限预设继承
-  provider-catalog.json       模型/Agent 提供商目录
-  agy-acp-proxy.js            Antigravity ACP stdio 代理
-  grok-acp-proxy.js           Grok Build ACP stdio 代理
-  external-acp-proxy.js       外部/自定义 Agent 共用的 ACP stdio 代理
-  lib/                        npm run build 从 src/host/lib 生成
+  lib/                        npm run build 从 src/host/lib/ 生成
     core/ proxy/ llm/ usage/ routing/ agents/ clients/   （29 个 JS + clients/locked-registry.json）
-  cordis.patch.yml            加载内置 @sirnple/dsh-acp-adapter 与本包组件
-  locale/                     en.json、zh.json（市场摘要与界面文案）
-  assets/guide/               脱敏演示动图/封面（main-agent、usage-hover）
-  assets/icon-180.png         市场封面位图
-  icon.svg、screenshots.json、LICENSE
-  package.json                包清单与发布元数据
-  README.md                   面向最终用户的场景式使用说明（随 npm 发布）
-  DEVELOPMENT.md              开发者协议、结构与验证说明
+  package.json                包清单与发布元数据（手写静态资产）
+  cordis.patch.yml            加载内置 @sirnple/dsh-acp-adapter 与本包组件（手写静态资产）
+  provider-catalog.json       模型/Agent 提供商目录（手写静态资产）
+  locale/                     en.json、zh.json（市场摘要与界面文案，手写静态资产）
+  assets/guide/               脱敏演示动图/封面（main-agent、usage-hover；手写静态资产）
+  assets/icon-180.png         市场封面位图（手写静态资产）
+  icon.svg、screenshots.json、LICENSE   手写静态资产
+  README.md                   面向最终用户的场景式使用说明（随 npm 发布，手写静态资产）
+  DEVELOPMENT.md              开发者协议、结构与验证说明（手写静态资产）
 scripts/
-  build.mjs                   esbuild 构建 host 1:1 + client 单文件并收尾语法检查
-  check-syntax.mjs            递归 node --check plugin/（跳过 node_modules）
+  build.mjs                   esbuild 构建 src/host（临时目录 + 原子替换 + 回滚）与 client 单文件并收尾语法检查
+  check-syntax.mjs            递归 node --check plugin/（跳过 node_modules 与点开头的临时/备份目录）
   check-pack.mjs              临时目录 npm pack ./plugin 并校验打包闭包
   run-tests.mjs               tests/{checks,unit,dom} 统一运行器
   audit/                      check-client-css.cjs、check-client-css2.cjs（非门禁样式审计）
@@ -372,7 +381,7 @@ scripts/
   presets-not-templates.mjs、presets-step1.mjs、scope-package.mjs  模板/包名维护历史脚本
 tests/
   checks/                     2 个静态检查
-  unit/                       34 个 Node 单元/集成回归套件
+  unit/                       35 个 Node 单元/集成回归套件
   dom/                        9 个 jsdom 回归套件
   helpers/                    测试替身 dsh-primitives-mock.mjs 与 fixtures/
   manual/                     2 个真实环境手动脚本

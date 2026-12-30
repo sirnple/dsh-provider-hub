@@ -1,126 +1,104 @@
-/**
- * Project percentage-only compaction thresholds into external Agent launches.
- *
- * Each external Agent Provider is off by default and follows its own vendor
- * default. When its switch is on it may set one independent integer percentage;
- * without one it follows the DSH global percentage. Antigravity and Grok each
- * accept only their measured percentage launch control. There is no fixed
- * token budget and no per-model external policy.
- */
 import {
   EXTERNAL_AGENT_PROVIDER_IDS,
   externalAgentOverrideEnabled,
-  normalizeCompaction,
-} from './compaction.js'
-
-export const AGY_COMPACTION_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
-export const GROK_COMPACTION_ENV = 'GROK_AUTO_COMPACT_THRESHOLD_PERCENT'
-export const EXTERNAL_AGENT_PROVIDERS = EXTERNAL_AGENT_PROVIDER_IDS
-export const MAX_AGENT_PROVIDER_OVERRIDES = EXTERNAL_AGENT_PROVIDERS.length
-
-let policySource
-const listeners = new Set()
-
+  normalizeCompaction
+} from "./compaction.js";
+const AGY_COMPACTION_ENV = "AGY_CLI_AUTO_COMPACT_OVERRIDE";
+const GROK_COMPACTION_ENV = "GROK_AUTO_COMPACT_THRESHOLD_PERCENT";
+const EXTERNAL_AGENT_PROVIDERS = EXTERNAL_AGENT_PROVIDER_IDS;
+const MAX_AGENT_PROVIDER_OVERRIDES = EXTERNAL_AGENT_PROVIDERS.length;
+let policySource;
+const listeners = /* @__PURE__ */ new Set();
 function read(value) {
-  let current = value
-  if (typeof current === 'function') return current()
-  if (current !== null && typeof current === 'object' && typeof current.get === 'function') current = current.get()
-  return current
+  let current = value;
+  if (typeof current === "function") return current();
+  if (current !== null && typeof current === "object" && typeof current.get === "function") current = current.get();
+  return current;
 }
-
 function activePolicy(raw = policySource) {
-  const value = read(raw)
-  if (value === null || typeof value !== 'object' || value.configured !== true) return undefined
+  const value = read(raw);
+  if (value === null || typeof value !== "object" || value.configured !== true) return void 0;
   try {
-    return normalizeCompaction(value)
+    return normalizeCompaction(value);
   } catch {
-    return undefined
+    return void 0;
   }
 }
-
-/** One explicit percentage per external Agent Provider; unknown or malformed entries are ignored. */
-export function normalizeAgentProviderOverrides(raw) {
-  const value = read(raw)
-  if (!Array.isArray(value)) return Object.freeze([])
-  const seen = new Set()
-  const rows = []
+function normalizeAgentProviderOverrides(raw) {
+  const value = read(raw);
+  if (!Array.isArray(value)) return Object.freeze([]);
+  const seen = /* @__PURE__ */ new Set();
+  const rows = [];
   for (const item of value) {
-    if (rows.length >= MAX_AGENT_PROVIDER_OVERRIDES) break
-    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
-    const provider = typeof item.provider === 'string' ? item.provider.trim() : ''
-    const thresholdPercent = item.thresholdPercent
-    if (!EXTERNAL_AGENT_PROVIDERS.includes(provider) || seen.has(provider)) continue
-    // Retired numeric policies, including token-mode rows, never turn into percentages.
-    if (item.mode === 'tokens') continue
-    if (!Number.isInteger(thresholdPercent) || thresholdPercent < 1 || thresholdPercent > 100) continue
-    seen.add(provider)
-    rows.push(Object.freeze({ provider, thresholdPercent }))
+    if (rows.length >= MAX_AGENT_PROVIDER_OVERRIDES) break;
+    if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
+    const provider = typeof item.provider === "string" ? item.provider.trim() : "";
+    const thresholdPercent = item.thresholdPercent;
+    if (!EXTERNAL_AGENT_PROVIDERS.includes(provider) || seen.has(provider)) continue;
+    if (item.mode === "tokens") continue;
+    if (!Number.isInteger(thresholdPercent) || thresholdPercent < 1 || thresholdPercent > 100) continue;
+    seen.add(provider);
+    rows.push(Object.freeze({ provider, thresholdPercent }));
   }
-  return Object.freeze(rows)
+  return Object.freeze(rows);
 }
-
 function providerOverride(provider, raw) {
-  const value = read(raw)
-  if (value === null || typeof value !== 'object') return undefined
-  return normalizeAgentProviderOverrides(value.agentProviderOverrides).find(entry => entry.provider === provider)
+  const value = read(raw);
+  if (value === null || typeof value !== "object") return void 0;
+  return normalizeAgentProviderOverrides(value.agentProviderOverrides).find((entry) => entry.provider === provider);
 }
-
-/** Share the provider-accounts entry's live volatile compaction reference with agent entries. */
-export function bindExternalCompactionPolicy(source) {
-  policySource = source
+function bindExternalCompactionPolicy(source) {
+  policySource = source;
 }
-
-export function subscribeExternalCompaction(listener) {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+function subscribeExternalCompaction(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
-
-export function notifyExternalCompactionChanged() {
+function notifyExternalCompactionChanged() {
   for (const listener of [...listeners]) {
     try {
-      listener()
+      listener();
     } catch {
-      // One failed projection must not prevent the other Agent Provider's refresh.
     }
   }
 }
-
-/** Schedule profile projection outside an HMR transaction inherited by timers created during reload. */
-export function scheduleOutsideHotReload(ctx, task, delay) {
-  const start = () => setTimeout(task, delay)
-  const executing = ctx?.get?.('hmr')?.executing
-  return typeof executing?.exit === 'function' ? executing.exit(start) : start()
+function scheduleOutsideHotReload(ctx, task, delay) {
+  const start = () => setTimeout(task, delay);
+  const executing = ctx?.get?.("hmr")?.executing;
+  return typeof executing?.exit === "function" ? executing.exit(start) : start();
 }
-
-/** Antigravity receives one process-wide percentage for its active model. */
-export function antigravityCompactionValue(raw = policySource) {
-  const policy = activePolicy(raw)
-  if (policy === undefined || !externalAgentOverrideEnabled(raw, 'google-ai-plan')) return ''
-  const percent = providerOverride('google-ai-plan', raw)?.thresholdPercent ?? policy.thresholdPercent
-  return `${percent}%`
+function antigravityCompactionValue(raw = policySource) {
+  const policy = activePolicy(raw);
+  if (policy === void 0 || !externalAgentOverrideEnabled(raw, "google-ai-plan")) return "";
+  const percent = providerOverride("google-ai-plan", raw)?.thresholdPercent ?? policy.thresholdPercent;
+  return `${percent}%`;
 }
-
-/** Grok receives one process-wide integer percentage for its active model. */
-export function grokCompactionValue(raw = policySource) {
-  const policy = activePolicy(raw)
-  if (policy === undefined || !externalAgentOverrideEnabled(raw, 'grok-build')) return undefined
-  return String(providerOverride('grok-build', raw)?.thresholdPercent ?? policy.thresholdPercent)
+function grokCompactionValue(raw = policySource) {
+  const policy = activePolicy(raw);
+  if (policy === void 0 || !externalAgentOverrideEnabled(raw, "grok-build")) return void 0;
+  return String(providerOverride("grok-build", raw)?.thresholdPercent ?? policy.thresholdPercent);
 }
-
-export function withExternalCompaction(env, raw = policySource) {
-  const grok = grokCompactionValue(raw)
-  // An explicit empty marker replaces any inherited value in the proxy's
-  // process environment; the proxy removes the key before launching the CLI.
-  return { ...env, [GROK_COMPACTION_ENV]: grok ?? '' }
+function withExternalCompaction(env, raw = policySource) {
+  const grok = grokCompactionValue(raw);
+  return { ...env, [GROK_COMPACTION_ENV]: grok ?? "" };
 }
-
-/**
- * Remove the threshold key inherited from the Host when this hub marked it off.
- * A non-empty value means the override switch is on (or the operator set the
- * variable outside the hub) and must reach the official CLI unchanged.
- */
-export function childCompactionEnv(env, name) {
-  const next = { ...env }
-  if (typeof next[name] !== 'string' || next[name].trim().length === 0) delete next[name]
-  return next
+function childCompactionEnv(env, name) {
+  const next = { ...env };
+  if (typeof next[name] !== "string" || next[name].trim().length === 0) delete next[name];
+  return next;
 }
+export {
+  AGY_COMPACTION_ENV,
+  EXTERNAL_AGENT_PROVIDERS,
+  GROK_COMPACTION_ENV,
+  MAX_AGENT_PROVIDER_OVERRIDES,
+  antigravityCompactionValue,
+  bindExternalCompactionPolicy,
+  childCompactionEnv,
+  grokCompactionValue,
+  normalizeAgentProviderOverrides,
+  notifyExternalCompactionChanged,
+  scheduleOutsideHotReload,
+  subscribeExternalCompaction,
+  withExternalCompaction
+};

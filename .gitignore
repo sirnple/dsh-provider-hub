@@ -11,3 +11,10 @@ scratch/
 # local release staging / packed bundles
 .release/
 *.tgz
+
+# Build staging and crash-recovery backups written by scripts/build.mjs.
+# A build killed mid-swap (for example SIGKILL) leaves these in plugin/.
+plugin/.host-build-tmp/
+plugin/.host-build-old/
+plugin/.client-build-tmp.js
+plugin/.client-build-old.js

@@ -1,8 +1,3 @@
-/**
- * Public facade for the managed official Agent CLI installer. The modules
- * under ./lib/clients/ are compiled from src/host/lib/clients/*.ts; all side
- * effects stay confined to <DSH_HOME>/provider-agent-clients/.
- */
 import {
   AGENT_CLIENT_SPECS,
   AgentClientError,
@@ -29,31 +24,31 @@ import {
   loadClientState,
   platformKeyFor,
   resolveClientCatalog,
-  saveClientState,
-} from './lib/clients/catalog.js'
+  saveClientState
+} from "./lib/clients/catalog.js";
 import {
   extractArchiveSafely,
   extractArchiveSafelyAsync,
   normalizeArchiveEntryName,
   parseTarGzArchiveEntries,
   parseZipArchiveEntries,
-  validateArchiveEntryNames,
-} from './lib/clients/archive.js'
+  validateArchiveEntryNames
+} from "./lib/clients/archive.js";
 import {
   AGENT_CLIENTS_USER_AGENT,
   allowedDownloadHosts,
   downloadOfficialFile,
-  validateDownloadUrl,
-} from './lib/clients/download.js'
-import { resolveNpmInvocation } from './lib/clients/npm-installer.js'
+  validateDownloadUrl
+} from "./lib/clients/download.js";
+import { resolveNpmInvocation } from "./lib/clients/npm-installer.js";
 import {
   clearClientSystemVersionCache,
   getAgentClientStatus,
   listAgentClientsStatus,
   probeExecutableVersion,
   probeExecutableVersionAsync,
-  resolveManagedClientLaunch,
-} from './lib/clients/detector.js'
+  resolveManagedClientLaunch
+} from "./lib/clients/detector.js";
 import {
   cleanupStaleClientStaging,
   getAgentClientJob,
@@ -61,10 +56,10 @@ import {
   handleAgentClientAction,
   retryPendingCleanup,
   snapshotAgentClientJob,
-  waitForAgentClientJob,
-} from './lib/clients/jobs.js'
-
+  waitForAgentClientJob
+} from "./lib/clients/jobs.js";
 export {
+  AGENT_CLIENTS_USER_AGENT,
   AGENT_CLIENT_SPECS,
   AgentClientError,
   CLIENT_PROVIDER_IDS,
@@ -78,7 +73,6 @@ export {
   MAX_DOWNLOAD_BYTES,
   MAX_REDIRECTS,
   MAX_SYSTEM_VERSION_CACHE,
-  AGENT_CLIENTS_USER_AGENT,
   allowedDownloadHosts,
   cleanupStaleClientStaging,
   clearAdapterRegistryCache,
@@ -114,5 +108,5 @@ export {
   snapshotAgentClientJob,
   validateArchiveEntryNames,
   validateDownloadUrl,
-  waitForAgentClientJob,
-}
+  waitForAgentClientJob
+};

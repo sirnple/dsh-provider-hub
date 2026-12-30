@@ -856,22 +856,22 @@ Every listener is a pass-through for routes this bundle does not manage, and not
 All commands below run from the repository root `C:\Users\Administrator\repos\dsh-provider-hub`. The old `scratch/` command list is gone; automated suites live under `tests/{checks,unit,dom}/` and are driven by the standard npm entry points:
 
 ```sh
-npm run build            # host + client; build.mjs ends with check-syntax
-npm run build:host       # src/host/lib/ -> plugin/lib/
+npm run build            # host + client; 50 host TS + 1 JSON -> plugin/ (21 entries + 29 lib modules), ends with check-syntax
+npm run build:host       # src/host/**/*.ts -> plugin/*.js (21) + plugin/lib/**/*.js (29), JSON copied next to lib modules
 npm run build:client     # src/client/index.ts -> plugin/client.js
-npm run typecheck        # tsc --noEmit
-npm run check:syntax     # node --check over every JS/MJS/CJS in plugin/ (skips node_modules)
+npm run typecheck        # tsc --noEmit over 92 TS/TSX files (strict, noUnusedLocals, allowJs=false)
+npm run check:syntax     # node --check over the 51 shipped JS files in plugin/ (skips node_modules and dot-prefixed temp/backup entries)
 npm run check:dicts      # tests/checks/check-client-dicts.cjs
 npm run check:pack       # isolated temp-dir npm pack ./plugin and tarball closure checks
-npm run test             # scripts/run-tests.mjs all: 45 suites (2 checks + 34 unit + 9 dom)
-npm run test:unit        # 34 unit suites
+npm run test             # scripts/run-tests.mjs all: 46 suites (2 checks + 35 unit + 9 dom)
+npm run test:unit        # 35 unit suites
 npm run test:dom         # 9 dom suites
 node scripts/run-tests.mjs checks   # 2 checks suites (package.json does not define test:checks)
 ```
 
 - `scripts/run-tests.mjs` runs each suite in its own Node process with `DSH_PROVIDER_HUB_NO_BROWSER=1` as the default, so automated OAuth suites never launch the system browser. It prints `[run-tests] PASS|FAIL <relative path> (exit <status>, <seconds>s)` per file plus per-group and total counts, and exits 1 if any file exits non-zero.
 - `tests/checks/` (2 files): `check-client-dicts.cjs` checks the `src/client/locales/en.ts` and `zh.ts` key sets, every `t('...')` key across `src/client/**/*.{ts,tsx}`, and that the built `plugin/client.js` carries every current key. `check-pu-classes.mjs` checks that every `pu-*` class defined in `src/client/styles/index.ts` is used and every used `pu-*` class is defined.
-- `tests/unit/` (34 files): `account-leases-test.mjs` (PID leases, dead-PID/corrupt cleanup, Host `inFlight`, the three ACP proxy lifecycles, 409 `ACCOUNT_IN_USE`), `account-balancer-test.mjs` (cursor store, cross-process lock, 4096-session LRU, `excludeIds`, launch helpers), `external-agents-test.mjs` (external registry, login flows, duplicate detection, custom ACP CRUD/handshake, ACP proxy and usage spool), `agent-clients-test.mjs` (12 managed clients, catalog/platforms, SHA integrity, archive safety, install/upgrade/rollback, job lock/cancel, `/api/provider-agent-clients`), `google-agent-test.mjs` / `google-accounts-test.mjs` / `agent-accounts-test.mjs` (Antigravity and Grok accounts, projection, `resolveAgy`, leases), `grok-acp-usage-test.mjs` / `grok-acp-permission-test.mjs` / `grok-acp-proxy-test.mjs` / `acp-usage-test.mjs` (ACP usage and the Grok permission bridge), `chatgpt-test.mjs` (device OAuth, token refresh, Codex streaming, quota windows), `failover-test.mjs` (auto-switch decisions), `compaction-policy-test.mjs` / `external-compaction-test.mjs` (percentage policy and external projection), `usage-test.mjs` / `usage-contract.mjs` / `quota-recovery-test.mjs` / `index-ledger-test.mjs`, `reconcile-test.mjs` (route self-healing), `xai-test.mjs` (xAI key probe and failure records), `handoff-title-test.mjs` / `handoff-permissions-test.mjs`, and the Phase regression suites `core-and-spool-test.mjs`, `phase2-host-test.mjs` (SSE tail/CRLF, ChatGPT multi-account failover, `retireModelProviderEntries` Gemini cleanup, refresh single-flight), `phase3-agents-test.mjs`, `phase4-clients-test.mjs`, `phase5-client-test.mjs`, plus `proxy-entry-test.mjs`, `acp-route-cleanup-test.mjs`, `agent-provider-test.mjs`, `login-cleanup-test.mjs`, `model-limits-test.mjs` and `r61-contract-test.mjs`.
+- `tests/unit/` (35 files): `account-leases-test.mjs` (PID leases, dead-PID/corrupt cleanup, Host `inFlight`, the three ACP proxy lifecycles, 409 `ACCOUNT_IN_USE`), `account-balancer-test.mjs` (cursor store, cross-process lock, 4096-session LRU, `excludeIds`, launch helpers), `external-agents-test.mjs` (external registry, login flows, duplicate detection, custom ACP CRUD/handshake, ACP proxy and usage spool), `agent-clients-test.mjs` (12 managed clients, catalog/platforms, SHA integrity, archive safety, install/upgrade/rollback, job lock/cancel, `/api/provider-agent-clients`), `google-agent-test.mjs` / `google-accounts-test.mjs` / `agent-accounts-test.mjs` (Antigravity and Grok accounts, projection, `resolveAgy`, leases), `grok-acp-usage-test.mjs` / `grok-acp-permission-test.mjs` / `grok-acp-proxy-test.mjs` / `acp-usage-test.mjs` (ACP usage and the Grok permission bridge), `chatgpt-test.mjs` (device OAuth, token refresh, Codex streaming, quota windows), `failover-test.mjs` (auto-switch decisions), `compaction-policy-test.mjs` / `external-compaction-test.mjs` (percentage policy and external projection), `usage-test.mjs` / `usage-contract.mjs` / `quota-recovery-test.mjs` / `index-ledger-test.mjs`, `reconcile-test.mjs` (route self-healing), `xai-test.mjs` (xAI key probe and failure records), `handoff-title-test.mjs` / `handoff-permissions-test.mjs`, and the Phase regression suites `core-and-spool-test.mjs`, `phase2-host-test.mjs` (SSE tail/CRLF, ChatGPT multi-account failover, `retireModelProviderEntries` Gemini cleanup, refresh single-flight), `phase3-agents-test.mjs`, `phase4-clients-test.mjs`, `phase5-client-test.mjs`, `phase6-build-ownership-test.mjs` (plugin/ root 21 entries + plugin/lib 29 modules map 1:1 to src/host sources, tsconfig no longer resolves plugin/, all 21 compiled top-level entries keep their exact public export keys), plus `proxy-entry-test.mjs`, `acp-route-cleanup-test.mjs`, `agent-provider-test.mjs`, `login-cleanup-test.mjs`, `model-limits-test.mjs` and `r61-contract-test.mjs`.
 - `tests/dom/` (9 files): `smoke.mjs` (module-loader apply plus server render), `smoke-dom.mjs` (settings-page interactions), `smoke-refs.mjs` (credential references are never reused), `client-flows.mjs` (add/edit/delete flows), `compaction-dom-test.mjs` (threshold validation and conflict handling), `external-agents-dom-test.mjs` (external Agent and custom ACP dialogs), `usage-dom.mjs` (session-panel usage columns), `usage-window-dom-test.mjs` (today / 7d / all windows), `huawei-maas-ui-test.mjs` (ModelListEditor and EditProviderDialog scenarios such as `node tests/dom/huawei-maas-ui-test.mjs discover-list` and `node tests/dom/huawei-maas-ui-test.mjs edit-provider`).
 - `tests/helpers/` holds `dsh-primitives-mock.mjs` and `fixtures/` (`fake-agy.mjs`, `fake-agy.cs`, `fake-grok.mjs`). `tests/manual/` holds `agent-live-test.mjs` and `google-identity-test.mjs`; both require a real environment and are not part of `npm test`.
 - Audit-only, non-gating style reports live in `scripts/audit/`: `node scripts/audit/check-client-css.cjs` and `node scripts/audit/check-client-css2.cjs` always exit 0 and are intentionally outside `tests/checks/`, so the test runner does not count them as gates.
@@ -886,53 +886,64 @@ Known limitation: custom ACP Agent prompt/token events are still not accepted by
 
 ## Layout
 
-`lib/**` and `client.js` are generated from the repository root by `npm run build`: `src/host/lib/**/*.ts` compiles 1:1 into `plugin/lib/`, JSON resources such as `src/host/lib/clients/locked-registry.json` are copied alongside, and `src/client/index.ts` is bundled into one `plugin/client.js`. Edit TypeScript under `src/` and rebuild; never edit `plugin/lib/` or `plugin/client.js` by hand. The remaining `plugin/*.js` files are thin hand-written Host entries and facades.
+All editable code lives under `src/`: `src/host/` holds 50 TypeScript modules (21 top-level Host entries plus 29 modules under `lib/`) and `lib/clients/locked-registry.json`, and `src/client/` holds 42 TypeScript/TSX modules. `npm run build` compiles every `src/host/**/*.ts` 1:1 with esbuild (no bundling) into `plugin/`, copies the JSON resource next to the compiled modules, and bundles `src/client/index.ts` into `plugin/client.js`. Therefore all 51 JavaScript files in `plugin/` — 21 top-level entries + 29 `plugin/lib/**/*.js` modules + 1 `plugin/client.js` — are 100% generated. Edit only TypeScript under `src/` and rebuild; never edit those `.js` files by hand.
+
+`src/host/` is the single source of truth for the Host half:
+
+| Editor source | Generated artifact in `plugin/` | Role |
+|---|---|---|
+| `src/host/index.ts` | `index.js` | Host assembly entry: `Config`, `apply`, re-exports from `./lib/`, failover and usage wiring |
+| `src/host/agent-entry.ts` | `agent-entry.js` | Host entry for the optional provider-agents component (one-shot Grok subagent) |
+| `src/host/grok-agent.ts` | `grok-agent.js` | Grok Build Host implementation |
+| `src/host/google-agent.ts` | `google-agent.js` | Antigravity (`google-ai-plan`) accounts, quota, login, ACP projection; `resolveAgy()` |
+| `src/host/agent-accounts.ts` | `agent-accounts.js` | Grok Build `GROK_HOME` account store and ACP route mapping |
+| `src/host/account-balancer.ts` | `account-balancer.js` | persistent `provider-load-balance.json` cursors, cross-process lock, 4096-entry LRU, `excludeIds`, launch helpers for the three ACP proxies |
+| `src/host/account-leases.ts` | `account-leases.js` | `provider-active-leases/` PID leases, Host inFlight counters, `checkAccountInUse()` |
+| `src/host/agent-clients.ts` | `agent-clients.js` | public facade for managed official Agent CLI installs |
+| `src/host/external-agents.ts` | `external-agents.js` | facade + HTTP/registration entry for 10 external Agents and custom ACP |
+| `src/host/agy-acp-proxy.ts` | `agy-acp-proxy.js` | Antigravity ACP stdio bridge |
+| `src/host/grok-acp-proxy.ts` | `grok-acp-proxy.js` | Grok Build ACP stdio bridge with permission bridge |
+| `src/host/external-acp-proxy.ts` | `external-acp-proxy.js` | shared ACP stdio proxy for external and custom Agents; launch balancing, lease, usage spool |
+| `src/host/chatgpt.ts` | `chatgpt.js` | ChatGPT subscription adapter and Codex Responses streaming mapping |
+| `src/host/compaction.ts` | `compaction.js` | live percentage compaction policy adapter |
+| `src/host/external-compaction.ts` | `external-compaction.js` | external Agent compaction environment projection |
+| `src/host/failure-classification.ts` | `failure-classification.js` | model failure-code classification |
+| `src/host/usage-hooks.ts` | `usage-hooks.js` | normalized token usage helpers and accounting hooks |
+| `src/host/usage-spool.ts` | `usage-spool.js` | ACP attempt/outcome spool, drain and dispatch (fixed 12-provider allowlist) |
+| `src/host/browser-open.ts` | `browser-open.js` | system browser launcher for official https login URLs; `DSH_PROVIDER_HUB_NO_BROWSER=1` suppresses launching |
+| `src/host/handoff-title.ts` | `handoff-title.js` | session handoff title projection |
+| `src/host/handoff-permissions.ts` | `handoff-permissions.js` | carries source session permission presets into ACP handoffs |
+
+`src/host/lib/**/*.ts` (29 modules) compiles 1:1 into `plugin/lib/**/*.js`, and `src/host/lib/clients/locked-registry.json` is copied to `plugin/lib/clients/locked-registry.json`:
 
 ```
-package.json         bundle manifest (dsh.bundle.patch + dsh.client); files[] covers generated lib/ and client.js
+plugin/lib/           generated by npm run build from src/host/lib/ (29 JS modules + 1 JSON)
+  core/               fs-atomic.js, http-route.js, paths.js, process.js
+  proxy/              agy-mcp-proxy.js, external-store-lite.js, grok-permission-bridge.js, runtime.js
+  llm/                sse.js
+  usage/              balance-probes.js, ledger.js, providers.js, snapshot.js
+  routing/            config.js, failover.js, http.js, reconcile.js, schema.js
+  agents/             acp-projection.js, external-acp.js, external-store.js, login-runner.js, specs.js
+  clients/            archive.js, catalog.js, detector.js, download.js, jobs.js, npm-installer.js,
+                      locked-registry.json
+```
+
+`plugin/` hand-maintains only the static package manifest and assets:
+
+```
+package.json         bundle manifest (dsh.bundle.patch + dsh.client); files[] covers generated JS and client.js
 cordis.patch.yml     inserts the Provider Hub rows and loads the bundled @sirnple/dsh-acp-adapter
-index.js             thin Host assembly entry: Config, apply, re-exports from ./lib/, failover and usage wiring
-agent-entry.js       Host entry for the optional provider-agents component (one-shot Grok subagent)
-client.js            generated browser bundle from src/client/index.ts (module-loader wrapper)
-external-agents.js   thin facade + HTTP/registration entry for 10 external Agents and custom ACP
-agent-clients.js     public facade for managed official Agent CLI installs
-grok-agent.js        Grok Build Host implementation
-google-agent.js      Antigravity (google-ai-plan) accounts, quota, login, ACP projection; resolveAgy()
-agent-accounts.js    Grok Build GROK_HOME account store and ACP route mapping
-account-balancer.js  persistent provider-load-balance.json cursors, cross-process lock, 4096-entry LRU,
-                     excludeIds, and launch helpers for the three ACP proxies
-account-leases.js    provider-active-leases/ PID leases, Host inFlight counters, checkAccountInUse()
-chatgpt.js           ChatGPT subscription adapter and Codex Responses streaming mapping
-compaction.js        live percentage compaction policy adapter
-external-compaction.js  external Agent compaction environment projection
-failure-classification.js  model failure-code classification
-usage-hooks.js       normalized token usage helpers and accounting hooks
-usage-spool.js       ACP attempt/outcome spool, drain and dispatch (fixed 12-provider allowlist)
-browser-open.js      system browser launcher for official https login URLs; DSH_PROVIDER_HUB_NO_BROWSER=1
-                     suppresses launching
-handoff-permissions.js  carries source session permission presets into ACP handoffs
-handoff-title.js     session handoff title projection
 provider-catalog.json  model and Agent provider catalog data
-agy-acp-proxy.js     Antigravity ACP stdio bridge
-grok-acp-proxy.js    Grok Build ACP stdio bridge with permission bridge
-external-acp-proxy.js  shared ACP stdio proxy for external and custom Agents; launch balancing, lease,
-                       usage spool
-lib/                 generated by npm run build from src/host/lib/ (29 compiled JS modules + 1 JSON)
-  core/              fs-atomic.js, http-route.js, paths.js, process.js
-  proxy/             agy-mcp-proxy.js, external-store-lite.js, grok-permission-bridge.js, runtime.js
-  llm/               sse.js
-  usage/             balance-probes.js, ledger.js, providers.js, snapshot.js
-  routing/           config.js, failover.js, http.js, reconcile.js, schema.js
-  agents/            acp-projection.js, external-acp.js, external-store.js, login-runner.js, specs.js
-  clients/           archive.js, catalog.js, detector.js, download.js, jobs.js, npm-installer.js,
-                     locked-registry.json
 locale/en.json       display metadata (title/description) for Plugin Manager and Settings
 locale/zh.json
 assets/guide/        sanitized demo media (main-agent.*, usage-hover.*)
 assets/icon-180.png, icon.svg, screenshots.json, LICENSE
 README.md            user-facing scenario guide shipped in npm
 DEVELOPMENT.md       this developer reference (not listed in package.json files[])
+client.js            generated browser bundle from src/client/index.ts (module-loader wrapper)
 ```
+
+During a host build, `scripts/build.mjs` compiles `src/host/**/*.ts` into `plugin/.host-build-tmp`, then backs up the previous `plugin/lib/` and each of the 21 top-level `plugin/*.js` entries into `plugin/.host-build-old/` and swaps the new tree in with atomic renames. It refuses to finish with a top-level `plugin/*.js` (other than `client.js`) that has no 1:1 `src/host/<name>.ts` source. Both host and client backups are kept until `scripts/check-syntax.mjs` passes; on failure the previous `plugin/lib/`, top-level host entries and `plugin/client.js` are restored, and the process exits non-zero. `scripts/check-syntax.mjs` skips dot-prefixed staging/backup entries so it always reports the 51 shipped JS files.
 
 ## License
 

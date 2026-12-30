@@ -1,4 +1,7 @@
 // Recursively run `node --check` over every JavaScript module shipped in plugin/.
+// Dot-prefixed staging and backup entries (.host-build-tmp, .host-build-old,
+// .client-build-tmp.js, .client-build-old.js) are skipped so the count covers
+// only the shipped artifacts, both inside `npm run build` and standalone.
 // Exits non-zero at the first failure and prints the offending file name.
 import { readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
@@ -14,6 +17,7 @@ function collect(dir) {
   const out = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules') continue
+    if (entry.name.startsWith('.')) continue
     const full = join(dir, entry.name)
     if (entry.isDirectory()) {
       out.push(...collect(full))
