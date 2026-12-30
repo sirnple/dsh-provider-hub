@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { sanitizeAcpRequest, isDshTransportInstruction } from '../../plugin/grok-acp-proxy.js'
+import { sanitizeAcpRequest, isDshTransportInstruction } from '../../dist/grok-acp-proxy.js'
 
 const generated = [
   '\n\nCurrent DSH tools connection: MCP server dshteam_test. Use discovery operations.',

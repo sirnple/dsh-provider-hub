@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync, gzipSync } from 'node:zlib'
-import * as clients from '../../plugin/agent-clients.js'
+import * as clients from '../../dist/agent-clients.js'
 
 const {
   AgentClientError,
@@ -300,7 +300,7 @@ async function main() {
   // 1. External locked-registry.json + thin facade
   // =========================================================================
   await runSection('1. locked-registry.json is external and facade is thin', async () => {
-    const builtPath = join(REPO_ROOT, 'plugin', 'lib', 'clients', 'locked-registry.json')
+    const builtPath = join(REPO_ROOT, 'dist', 'lib', 'clients', 'locked-registry.json')
     const sourcePath = join(REPO_ROOT, 'src', 'host', 'lib', 'clients', 'locked-registry.json')
     ok(existsSync(builtPath), 'built locked-registry.json exists')
     ok(existsSync(sourcePath), 'source locked-registry.json exists')
@@ -317,7 +317,7 @@ async function main() {
       ok(typeof registry[key]?.version === 'string' && registry[key].version.length > 0, `${key}: version`)
       ok(registry[key]?.distribution && typeof registry[key].distribution === 'object', `${key}: distribution`)
     }
-    const facadePath = join(REPO_ROOT, 'plugin', 'agent-clients.js')
+    const facadePath = join(REPO_ROOT, 'dist', 'agent-clients.js')
     const facade = readFileSync(facadePath, 'utf8')
     const lineCount = facade.split(/\r?\n/).length
     ok(lineCount < 150, `facade line count ${lineCount} < 150`)
@@ -330,7 +330,7 @@ async function main() {
     ok(facade.includes("./lib/clients/detector.js"), 'facade imports compiled detector module')
     ok(facade.includes("./lib/clients/jobs.js"), 'facade imports compiled jobs module')
     notOk(facade.includes('import('), 'facade has no dynamic import()')
-    notOk(facade.includes('/plugin/lib/'), 'facade has no /plugin/lib/ path check')
+    notOk(facade.includes('/dist/lib/'), 'facade has no /dist/lib/ path check')
   })
 
   // =========================================================================
@@ -439,8 +439,8 @@ async function main() {
   // 4. Dynamic User-Agent from package.json + loopback HTTP
   // =========================================================================
   await runSection('4. User-Agent carries package version and reaches loopback HTTP', async () => {
-    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin', 'package.json'), 'utf8'))
-    same(AGENT_CLIENTS_USER_AGENT, `dsh-provider-hub-agent-clients/${pkg.version}`, 'User-Agent matches plugin/package.json version')
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'))
+    same(AGENT_CLIENTS_USER_AGENT, `dsh-provider-hub-agent-clients/${pkg.version}`, 'User-Agent matches package.json version')
     notOk(AGENT_CLIENTS_USER_AGENT.endsWith('/0.4.2'), 'User-Agent no longer hardcodes 0.4.2')
     const payload = Buffer.from('official-download-payload-for-phase4')
     let seenUserAgent = ''
@@ -765,7 +765,7 @@ async function main() {
     const clientsDir = join(REPO_ROOT, 'src', 'host', 'lib', 'clients')
     const files = [
       ...readdirSync(clientsDir).filter((name) => name.endsWith('.ts')).map((name) => join(clientsDir, name)),
-      join(REPO_ROOT, 'plugin', 'agent-clients.js'),
+      join(REPO_ROOT, 'dist', 'agent-clients.js'),
     ]
     for (const file of files) {
       const source = readFileSync(file, 'utf8')

@@ -107,7 +107,7 @@ DSH 的一条 `llm-pi-ai` 模型路由通常只认一个凭据引用，换 Key �
 - **不是每家服务商都提供相同的余额/配额接口。** 接口未公开、当前 Key 无权查询或网络失败时，界面明确显示「不可用」，不会用估算值代替；本地 Token 与请求计数继续正常记录。新增 10 家外部 Agent 的余额适配器直接报告不可用，配额区域显示「余额不可用」，本地 Token / 请求 / 失败统计仍正常累计。
 - **Agent 提供商的登录与自带工具权限归官方 CLI 所有。** 本插件不读取、复制、刷新或转发官方 CLI 的登录令牌（旧 `GROK_BUILD_OAUTH` 自存令牌已退役）。10 家外部官方 Agent 均可在账号弹窗内启动官方登录前置流程：GitHub Copilot、Factory Droid、Muse Code 为 CLI 设备码轮询；Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp 为 CLI 浏览器登录；CodeBuddy / WorkBuddy Code 为 ACP `authenticate` 四种方式；JetBrains Junie 显示带隔离环境的终端命令并等待凭据出现。新账号先创建临时隔离目录，认证成功后写入 `provider-external-agents.json`，取消、失败或命中重复账号时删除临时目录；重复账号按公开 `identityKey` 判定并返回 `duplicate: true` / `ACCOUNT_ALREADY_EXISTS`。插件只做标记文件存在性检查，并读取 GitHub Copilot `config.json` 的公开用户名等非敏感公开展示字段，不读取或保存令牌。DSH MCP 工具由 DSH 自身执行与校验，而官方 CLI 自带的文件、终端、搜索等工具由官方 CLI 自己的权限配置控制，不要将其当成 DSH 审批拦截下的只读沙箱。
 - **10 家外部 Agent 的压缩保持厂商默认策略。** 外部自动压缩百分比覆盖开关（`agentProviderOverrideEnabled`）目前仅作用于 Antigravity（`google-ai-plan`）与 Grok Build（`grok-build`）；新增 10 家外部 Agent 均保持各自厂商默认压缩策略，插件不向它们写入任何阈值环境变量。
-- **Gemini OAuth 模型路由已彻底退役下线。** 旧 `plugin/gemini.js`、`Gemini (Google OAuth)` 预设与 `gemini-oauth` 路由已从本插件移除，不再提供任何 Gemini OAuth 登录入口，历史配置中的 `gemini-oauth` 会在加载时自动清理。Google 用户请使用 **Gemini API（`google`）** API Key 预设，或使用无需反代的 **Antigravity** Agent 提供商（官方 CLI `agy`，内部 provider ID `google-ai-plan`）。个人 Google AI Plan 已于 2026-06-18 迁至 Antigravity，因此 `gemini-cli` 也不作为 Agent 提供商。
+- **Gemini OAuth 模型路由已彻底退役下线。** 旧 `dist/gemini.js`、`Gemini (Google OAuth)` 预设与 `gemini-oauth` 路由已从本插件移除，不再提供任何 Gemini OAuth 登录入口，历史配置中的 `gemini-oauth` 会在加载时自动清理。Google 用户请使用 **Gemini API（`google`）** API Key 预设，或使用无需反代的 **Antigravity** Agent 提供商（官方 CLI `agy`，内部 provider ID `google-ai-plan`）。个人 Google AI Plan 已于 2026-06-18 迁至 Antigravity，因此 `gemini-cli` 也不作为 Agent 提供商。
 - **归属原则与未纳入的 Agent 候选。** 能使用 API Key 或模型直连的服务走模型提供商（如 OpenCode Go、ChatGPT 订阅 `chatgpt`、Qwen Token Plan `qwen-token-plan`、Gemini API Key `google`）；只有不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的才走 Agent 提供商。因此 `gemini-cli`（个人 Google AI Plan 已于 2026-06-18 迁至 Antigravity；Gemini API Key 走模型提供商 `google`）、`qwen-code`（免费 OAuth 已停，走模型提供商 `qwen-token-plan` API Key）、`cursor`（已与 Grok Build 合并，由 `grok-build` 覆盖）、`codex`（ChatGPT OAuth 订阅已由模型提供商 `chatgpt` 直连覆盖）均不作为 Agent 提供商，不在 `external-agents.js` 注册表与 `provider-catalog.json` 的 Agent 条目中。
 - **永久不适配 Claude Code（MITNC-1.0 反 Claude 守卫）。** 按 MITNC-1.0（MIT + NO CLAUDE）许可与项目边界，Claude Code（`claude` / `claude-acp`）不在支持范围内；`external-agents.js` 的 `FORBIDDEN_AGENT_PROVIDER_IDS` 与 `FORBIDDEN_CLIENT_PROVIDER_IDS` 拒绝四个 Claude 别名，`/api/provider-external-agents` 与 `/api/provider-agent-clients` 返回 HTTP 400。自定义 Agent 的 ID、名称、启动命令与 `acpArgs` 经 `CLAUDE_GUARD_PATTERN`（`/claude|anthropic/i`）检查，保存、更新、握手测试与状态文件加载都会拒绝相关内容；未纳入的 `gemini-cli`、`qwen-code`、`cursor`、`codex` 同样被 `/api/provider-external-agents` 以 HTTP 400 拒绝。
 - **模型列表由 DSH 内置目录和你的自定义配置决定。** 插件不会绕过服务商的额度、限流或权限限制。
@@ -202,7 +202,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 **示例 C：10 家声明式外部官方 Agent（按需启用）**
 
-以下 10 家均由 `plugin/external-agents.js` 与 `plugin/external-acp-proxy.js` 提供声明式适配，默认全部不启用；可同时启用多家，也可为同一家添加多个隔离账号。可直接在添加卡片的托管客户端面板安装锁定版官方客户端，也可先在本机安装官方 CLI 或让 `npx` 回退可用。10 家均在账号弹窗内提供官方登录前置流程与重复账号检测；下表列出各家的 ACP 启动入口与官方登录命令（对话框会自动执行相应流程并展示浏览器登录页、设备码或可复制的终端命令）：
+以下 10 家均由 `dist/external-agents.js` 与 `dist/external-acp-proxy.js` 提供声明式适配，默认全部不启用；可同时启用多家，也可为同一家添加多个隔离账号。可直接在添加卡片的托管客户端面板安装锁定版官方客户端，也可先在本机安装官方 CLI 或让 `npx` 回退可用。10 家均在账号弹窗内提供官方登录前置流程与重复账号检测；下表列出各家的 ACP 启动入口与官方登录命令（对话框会自动执行相应流程并展示浏览器登录页、设备码或可复制的终端命令）：
 
 | 显示名称（提供商 ID） | ACP 启动入口 | 官方登录命令 / 交互方式 |
 |---|---|---|
@@ -375,7 +375,7 @@ Antigravity（`google-ai-plan`）的托管安装下载 Google 官方 `agy` CLI�
 
 ## 更多文档
 
-- 开发者、协议细节、数据结构与测试说明见 [开发与技术参考](https://github.com/sirnple/dsh-provider-hub/blob/main/plugin/DEVELOPMENT.md)。
+- 开发者、协议细节、数据结构与测试说明见 [开发与技术参考](https://github.com/sirnple/dsh-provider-hub/blob/main/docs/DEVELOPMENT.md)。
 - 更新日志与安装包见 [GitHub Releases](https://github.com/sirnple/dsh-provider-hub/releases)。
 - 问题反馈请使用 [GitHub Issues](https://github.com/sirnple/dsh-provider-hub/issues)，提交前请先脱敏日志与截图。
 

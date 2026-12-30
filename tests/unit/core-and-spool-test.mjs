@@ -15,30 +15,30 @@ import {
   leaseDir,
   listActiveAccountLeases,
   resetInFlight,
-} from '../../plugin/account-leases.js'
+} from '../../dist/account-leases.js'
 import {
   balanceStatePath,
   nextBalancedIndex,
   resetSessionBindings,
   resolveDshHome,
-} from '../../plugin/account-balancer.js'
-import { loadExternalAgentStore, usageRefForExternalAccount } from '../../plugin/external-agents.js'
+} from '../../dist/account-balancer.js'
+import { loadExternalAgentStore, usageRefForExternalAccount } from '../../dist/external-agents.js'
 import {
   createAcpUsageTracker,
   drainUsageEvents,
   usageSpoolDir,
   USAGE_ENV,
   writeUsageEvent,
-} from '../../plugin/usage-spool.js'
-import { installUsageHooks, uninstallUsageHooks, usageAttempt, usageOutcome } from '../../plugin/usage-hooks.js'
-import { atomicWriteFileSync, atomicWriteJsonSync, readJsonFileSafe, removeDirIfEmpty } from '../../plugin/lib/core/fs-atomic.js'
-import { JSON_HEADERS, jsonResponse, readJsonBody } from '../../plugin/lib/core/http-route.js'
-import { comparablePath, resolveHostDshHome, resolveHostHome } from '../../plugin/lib/core/paths.js'
-import { isPidAlive, terminateChildTreeAsync } from '../../plugin/lib/core/process.js'
-import { resolveExternalLeaseAccountId, usageRefForExternalAccountLite } from '../../plugin/lib/proxy/external-store-lite.js'
+} from '../../dist/usage-spool.js'
+import { installUsageHooks, uninstallUsageHooks, usageAttempt, usageOutcome } from '../../dist/usage-hooks.js'
+import { atomicWriteFileSync, atomicWriteJsonSync, readJsonFileSafe, removeDirIfEmpty } from '../../dist/lib/core/fs-atomic.js'
+import { JSON_HEADERS, jsonResponse, readJsonBody } from '../../dist/lib/core/http-route.js'
+import { comparablePath, resolveHostDshHome, resolveHostHome } from '../../dist/lib/core/paths.js'
+import { isPidAlive, terminateChildTreeAsync } from '../../dist/lib/core/process.js'
+import { resolveExternalLeaseAccountId, usageRefForExternalAccountLite } from '../../dist/lib/proxy/external-store-lite.js'
 
 const here = (relative) => fileURLToPath(new URL(relative, import.meta.url))
-const PLUGIN_DIR = here('../../plugin')
+const DIST_DIR = here('../../dist')
 const ROOT = mkdtempSync(join(tmpdir(), 'dsh-provider-hub-phase1-'))
 const hostHome = resolveHostHome()
 const hostUserHome = userInfo().homedir
@@ -114,7 +114,7 @@ try {
     eq(resolveHostDshHome({ ...isolatedEnv, DSH_HOME: `  ${explicit}  ` }), resolve(explicit), 'explicit DSH_HOME is trimmed')
     eq(resolveHostDshHome({ ...isolatedEnv, DSH_HOME: '   ' }), HOST_DSH_HOME, 'blank DSH_HOME falls back to the host home')
 
-    const pathsUrl = moduleUrl('../../plugin/lib/core/paths.js')
+    const pathsUrl = moduleUrl('../../dist/lib/core/paths.js')
     const probe = spawnSync(process.execPath, [
       '--input-type=module',
       '-e',
@@ -161,7 +161,7 @@ try {
     // the unique temp names never collide; no .tmp survives.
     const writerScript = join(dir, 'writer.mjs')
     writeFileSync(writerScript, [
-      `import { atomicWriteJsonSync, atomicWriteFileSync } from ${JSON.stringify(moduleUrl('../../plugin/lib/core/fs-atomic.js'))}`,
+      `import { atomicWriteJsonSync, atomicWriteFileSync } from ${JSON.stringify(moduleUrl('../../dist/lib/core/fs-atomic.js'))}`,
       'const target = process.env.ATOMIC_TARGET',
       'const writer = process.env.ATOMIC_WRITER',
       'for (let i = 0; i < 25; i += 1) {',
@@ -384,7 +384,7 @@ try {
   // 7. external-acp-proxy.js lightweight import closure
   // =========================================================================
   {
-    const entry = join(PLUGIN_DIR, 'external-acp-proxy.js')
+    const entry = join(DIST_DIR, 'external-acp-proxy.js')
     const closure = new Set()
     const visit = (file) => {
       if (closure.has(file)) return
@@ -410,7 +410,7 @@ try {
   // 8. agy-acp-proxy.js close ordering and child.stdin EPIPE safety
   // =========================================================================
   {
-    const agyProxy = join(PLUGIN_DIR, 'agy-acp-proxy.js')
+    const agyProxy = join(DIST_DIR, 'agy-acp-proxy.js')
     const agyDir = join(ROOT, 'agy')
     mkdirSync(agyDir, { recursive: true })
     const baseEnv = { ...process.env }
@@ -613,7 +613,7 @@ try {
       const env = {
         ...process.env,
         DSH_HOME: home,
-        BALANCER_URL: moduleUrl('../../plugin/account-balancer.js'),
+        BALANCER_URL: moduleUrl('../../dist/account-balancer.js'),
       }
       const jobs = Array.from({ length: 8 }, () => spawnNode(worker, env, readyDir, gate))
       const readyDeadline = Date.now() + 10000
@@ -781,7 +781,7 @@ try {
   // =========================================================================
   {
     const { PassThrough } = await import('node:stream')
-    const { runAcpProxy } = await import(moduleUrl('../../plugin/lib/proxy/runtime.js'))
+    const { runAcpProxy } = await import(moduleUrl('../../dist/lib/proxy/runtime.js'))
     const hookDir = join(ROOT, 'child-hook')
     mkdirSync(hookDir, { recursive: true })
     const lineChild = join(hookDir, 'line-child.mjs')

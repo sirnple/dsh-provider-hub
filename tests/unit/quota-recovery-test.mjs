@@ -18,7 +18,7 @@ process.env.HOME = ROOT
 process.env.USERPROFILE = ROOT
 process.env.LOCALAPPDATA = ROOT
 process.env.PATH = EMPTY_PATH
-const moduleUrl = new URL('../../plugin/index.js', import.meta.url).href
+const moduleUrl = new URL('../../dist/index.js', import.meta.url).href
 let sequence = 0
 
 async function makeHost(where) {

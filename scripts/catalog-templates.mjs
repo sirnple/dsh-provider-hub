@@ -2,7 +2,7 @@
 // the custom form, pre-filled, so they are findable without knowing the tab.
 import fs from 'node:fs'
 
-const FILE = 'C:/Users/Administrator/repos/dsh-provider-hub/plugin/client.js'
+const FILE = 'C:/Users/Administrator/repos/dsh-provider-hub/dist/client.js'
 let source = fs.readFileSync(FILE, 'utf8')
 
 if (source.includes("key: 'templates', className: 'pa-field' },\n" + '\t'.repeat(9))) {

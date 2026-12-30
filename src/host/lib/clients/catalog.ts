@@ -129,14 +129,14 @@ const LOCKED_AGENT_REGISTRY: Record<string, any> = JSON.parse(
   readFileSync(fileURLToPath(new URL('./locked-registry.json', import.meta.url)), 'utf8'),
 )
 
-// Package root for both layouts: repository `plugin/lib/clients/` and packed
-// tarball `package/lib/clients/` are two levels below the root. External
+// Package root for both layouts: repository `dist/lib/clients/` and packed
+// tarball `package/dist/lib/clients/` are three levels below the root. External
 // candidates are joined from the root so only in-tarball resources are
 // expressed as `new URL(..., import.meta.url)` references.
-const PLUGIN_ROOT = fileURLToPath(new URL('../../', import.meta.url))
+const PACKAGE_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const ADAPTER_REGISTRY_CANDIDATES: readonly string[] = Object.freeze([
-  join(PLUGIN_ROOT, 'node_modules', '@sirnple', 'dsh-acp-adapter', 'assets', 'registry', 'registry.json'),
-  resolve(PLUGIN_ROOT, '../dsh-acp-adapter/assets/registry/registry.json'),
+  join(PACKAGE_ROOT, 'node_modules', '@sirnple', 'dsh-acp-adapter', 'assets', 'registry', 'registry.json'),
+  resolve(PACKAGE_ROOT, '../dsh-acp-adapter/assets/registry/registry.json'),
 ])
 
 export interface AdapterRegistry {

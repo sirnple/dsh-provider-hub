@@ -3,10 +3,10 @@
  * Independent, repeatable regression suite for Provider Hub's external official
  * Agent Providers (final scope: 10 external Agent Providers, plus built-in
  * Grok Build and Antigravity / google-ai-plan = 12 Agent Providers):
- *   - plugin/external-agents.js
- *   - plugin/external-acp-proxy.js
- *   - plugin/usage-spool.js
- *   - plugin/provider-catalog.json
+ *   - dist/external-agents.js
+ *   - dist/external-acp-proxy.js
+ *   - dist/usage-spool.js
+ *   - provider-catalog.json
  *
  * Run: node scratch/external-agents-test.mjs
  *
@@ -31,7 +31,7 @@ import {
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import * as externalAgentsModule from '../../plugin/external-agents.js'
+import * as externalAgentsModule from '../../dist/external-agents.js'
 import {
   EXTERNAL_AGENT_IDS,
   EXTERNAL_AGENT_SPECS,
@@ -60,11 +60,11 @@ import {
   startExternalLoginFlowJob,
   syncAllHostExternalAccounts,
   usageRefForExternalAccount,
-} from '../../plugin/external-agents.js'
-import { openSystemBrowser } from '../../plugin/browser-open.js'
-import { acquireAccountLease } from '../../plugin/account-leases.js'
-import { buildUpstreamConfig } from '../../plugin/agent-accounts.js'
-import { projectGoogleAcp } from '../../plugin/google-agent.js'
+} from '../../dist/external-agents.js'
+import { openSystemBrowser } from '../../dist/browser-open.js'
+import { acquireAccountLease } from '../../dist/account-leases.js'
+import { buildUpstreamConfig } from '../../dist/agent-accounts.js'
+import { projectGoogleAcp } from '../../dist/google-agent.js'
 import {
   ACP_USAGE_PROVIDERS,
   EXTERNAL_ACP_USAGE_PROVIDERS,
@@ -76,11 +76,11 @@ import {
   drainUsageEvents,
   grokTokenUsage,
   usageSpoolDir,
-} from '../../plugin/usage-spool.js'
+} from '../../dist/usage-spool.js'
 
 const here = (relative) => fileURLToPath(new URL(relative, import.meta.url))
-const PROXY_PATH = here('../../plugin/external-acp-proxy.js')
-const CATALOG_PATH = here('../../plugin/provider-catalog.json')
+const PROXY_PATH = here('../../dist/external-acp-proxy.js')
+const CATALOG_PATH = here('../../provider-catalog.json')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 let passed = 0
@@ -1279,7 +1279,7 @@ async function main() {
     eq(ghActive.args, [PROXY_PATH, ghLaunch.command, ...ghLaunch.args])
     eq(ghActive.args.slice(2), ['-y', '@github/copilot', '--acp', '--stdio'], 'github-copilot profile uses npx fallback args')
     same(ghActive.args[0], PROXY_PATH)
-    ok(existsSync(ghActive.args[0]), 'first proxy arg points to plugin/external-acp-proxy.js')
+    ok(existsSync(ghActive.args[0]), 'first proxy arg points to dist/external-acp-proxy.js')
     same(ghLaunch.source, 'npx', 'github-copilot resolves through npx fallback in empty temp PATH')
     eq(ghActive.loginHint, platform === 'win32'
       ? `set "COPILOT_HOME=${ghWorkHome}" && copilot login --device-code`
@@ -1950,7 +1950,7 @@ async function main() {
     notOk(grokMain.catalogId === 'grok-acp', 'Grok profile no longer falls back to grok-acp terminal icon')
     same(grokMain.name, 'Grok Build · Main')
     same(grokMain.command, process.execPath)
-    same(grokMain.args[0], fileURLToPath(new URL('../../plugin/grok-acp-proxy.js', import.meta.url)))
+    same(grokMain.args[0], fileURLToPath(new URL('../../dist/grok-acp-proxy.js', import.meta.url)))
     same(grokMain.args[1], grokSettings.command)
     eq(grokMain.args.slice(2), ['--allow', 'MCPTool(dshteam_*__*)', 'agent', '--no-leader', 'stdio'])
     same(grokMain.env.GROK_HOME, grokMainHome)
@@ -2019,7 +2019,7 @@ async function main() {
     notOk(googleProfile.catalogId === 'google-ai-plan' || googleProfile.catalogId === 'agy-acp', 'Antigravity does not use an icon-missing fallback catalogId')
     same(googleProfile.name, 'Antigravity · Work')
     same(googleProfile.command, process.execPath)
-    same(googleProfile.args[0], fileURLToPath(new URL('../../plugin/agy-acp-proxy.js', import.meta.url)))
+    same(googleProfile.args[0], fileURLToPath(new URL('../../dist/agy-acp-proxy.js', import.meta.url)))
     same(googleProfile.args[1], fakeAgyCommand)
     eq(googleProfile.args.slice(2), [
       'acp',
@@ -2049,10 +2049,10 @@ async function main() {
     eq(googleCurrent.agents['google-ai-plan'], undefined)
 
     // 11c. All 12 projected Agent Provider catalogIds hit dsh-acp-adapter icons.json.
-    const pluginDir = here('../../plugin/')
+    const packageRoot = here('../../')
     const iconCandidates = [
-      join(pluginDir, 'node_modules', '@sirnple', 'dsh-acp-adapter', 'assets', 'agent-icons', 'icons.json'),
-      join(pluginDir, '..', 'dsh-acp-adapter', 'assets', 'agent-icons', 'icons.json'),
+      join(packageRoot, 'node_modules', '@sirnple', 'dsh-acp-adapter', 'assets', 'agent-icons', 'icons.json'),
+      join(packageRoot, '..', 'dsh-acp-adapter', 'assets', 'agent-icons', 'icons.json'),
     ]
     const iconsPath = iconCandidates.find((candidate) => existsSync(candidate))
     ok(iconsPath !== undefined, `dsh-acp-adapter icons.json exists (checked ${iconCandidates.join(' | ')})`)

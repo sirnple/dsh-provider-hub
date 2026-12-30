@@ -12,22 +12,16 @@ scratch/
 .release/
 *.tgz
 
-# Build outputs written by scripts/build.mjs. Every plugin/*.js file (the 21
-# top-level Host entries, the browser bundle plugin/client.js and any transient
-# .client-build-*.js) and the whole plugin/lib/ tree (29 compiled lib modules
-# plus the copied clients/locked-registry.json) is generated from src/ and is
-# never committed to Git. After cloning or switching branches run
+# Build outputs written by scripts/build.mjs. The whole dist/ directory is
+# generated from src/ and is never committed to Git: the 21 compiled top-level
+# Host entries, the compiled lib/ tree (29 modules plus the copied
+# clients/locked-registry.json), the browser bundle client.js and any
+# transient .client-build-*.js staging file. Crash-recovery staging trees
+# (dist/.host-build-tmp/, dist/.host-build-old/) and the client backup
+# (dist/.client-build-old.js) also live under dist/ and are covered by this
+# single directory rule. After cloning or switching branches run
 # `npm ci && npm run build` before tests or loading the plugin through DSH.
-# The static package manifest, assets, locale files and docs under plugin/ stay
-# tracked. npm still packs these ignored files; see plugin/package.json "files".
-/plugin/*.js
-/plugin/lib/
-
-# Build staging and crash-recovery backups written by scripts/build.mjs.
-# A build killed mid-swap (for example SIGKILL) leaves these in plugin/; the
-# build-output rules above already match them, and they stay listed explicitly
-# so the staging and backup names remain documented ignored paths.
-plugin/.host-build-tmp/
-plugin/.host-build-old/
-plugin/.client-build-tmp.js
-plugin/.client-build-old.js
+# The static package manifest, assets, locale files and docs stay tracked at
+# the repository root. npm still packs these ignored files; see package.json
+# "files".
+/dist/

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const ROOT = mkdtempSync(join(tmpdir(), 'dsh-provider-hub-xai-'))
-const moduleUrl = new URL('../../plugin/index.js', import.meta.url).href
+const moduleUrl = new URL('../../dist/index.js', import.meta.url).href
 let sequence = 0
 async function freshModules() {
   sequence += 1

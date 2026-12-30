@@ -14,11 +14,11 @@ import {
   loadExternalAgentStore,
   projectExternalAgentsAcp,
   registerExternalAgents,
-} from '../../plugin/external-agents.js'
-import { registerGoogleAgent } from '../../plugin/google-agent.js'
-import { apply as applyGrokAgent } from '../../plugin/grok-agent.js'
+} from '../../dist/external-agents.js'
+import { registerGoogleAgent } from '../../dist/google-agent.js'
+import { apply as applyGrokAgent } from '../../dist/grok-agent.js'
 
-const PROXY_PATH = fileURLToPath(new URL('../../plugin/external-acp-proxy.js', import.meta.url))
+const PROXY_PATH = fileURLToPath(new URL('../../dist/external-acp-proxy.js', import.meta.url))
 const USAGE_PROVIDER = 'DSH_PROVIDER_HUB_USAGE_PROVIDER'
 let passed = 0
 const failures = []
@@ -193,7 +193,7 @@ try {
     const good = projectedProfile('codebuddy')
     check(isExternalAgentProjectedProfile(good) === true, 'projected profile with external-acp-proxy.js + usage provider marker returns true')
     check(isExternalAgentProjectedProfile({ ...good, args: ['C:\\plugin\\external-acp-proxy.js', 'codebuddy'] }) === true, 'Windows full proxy path returns true')
-    check(isExternalAgentProjectedProfile({ ...good, args: ['/opt/plugin/external-acp-proxy.js'] }) === true, 'POSIX full proxy path returns true')
+    check(isExternalAgentProjectedProfile({ ...good, args: ['/opt/dist/external-acp-proxy.js'] }) === true, 'POSIX full proxy path returns true')
     check(isExternalAgentProjectedProfile({ ...good, args: ['external-acp-proxy.js', 'codebuddy'] }) === true, 'bare external-acp-proxy.js args[0] returns true')
     check(isExternalAgentProjectedProfile({ ...good, args: ['/opt/plugin/EXTERNAL-ACP-PROXY.JS'] }) === true, 'proxy filename match is case-insensitive')
 
@@ -205,7 +205,7 @@ try {
     check(isExternalAgentProjectedProfile({ ...good, args: [] }) === false, 'empty args array returns false')
     check(isExternalAgentProjectedProfile({ ...good, args: [42] }) === false, 'non-string args[0] returns false')
     check(isExternalAgentProjectedProfile({ ...good, args: ['/opt/plugin/other-acp-proxy.js'] }) === false, 'other proxy script returns false')
-    check(isExternalAgentProjectedProfile({ ...good, args: ['/opt/plugin/external-acp-proxy.js.bak'] }) === false, 'proxy suffix with .bak returns false')
+    check(isExternalAgentProjectedProfile({ ...good, args: ['/opt/dist/external-acp-proxy.js.bak'] }) === false, 'proxy suffix with .bak returns false')
     check(isExternalAgentProjectedProfile({ ...good, args: ['/opt/plugin/mock-external-acp-proxy.js'] }) === false, 'mock-external-acp-proxy.js is not the external proxy')
 
     check(isExternalAgentProjectedProfile({ ...good, env: undefined }) === false, 'missing env returns false')

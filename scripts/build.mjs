@@ -1,16 +1,16 @@
-// Build the two shipped halves of the plugin.
+// Build the two shipped halves of the plugin into dist/.
 //
 // Host: compile every TypeScript module under src/host/ (21 top-level entries
 // and the lib/ modules) plus the JSON resources with esbuild (1:1, no
-// bundling) into an isolated staging tree, then atomically swap plugin/lib,
-// the 21 top-level plugin/*.js entries and JSON resources into place. A failed
-// build never truncates the shipped artifacts. plugin/client.js and the
-// hand-written static assets (package.json, cordis.patch.yml,
+// bundling) into an isolated staging tree, then atomically swap dist/lib, the
+// 21 top-level dist/*.js entries and JSON resources into place. A failed build
+// never truncates the shipped artifacts. dist/client.js and the hand-written
+// static assets at the package root (package.json, cordis.patch.yml,
 // provider-catalog.json, locale/, assets/, icon.svg, README.md,
-// DEVELOPMENT.md, screenshots.json) are never touched by the host step.
+// PLUGIN_GUIDE.md, screenshots.json) are never touched by the host step.
 //
 // Client: bundle src/client/index.ts into one CommonJS factory registered with
-// window.__ModuleLoader__, written to plugin/client.js through a temp file and
+// window.__ModuleLoader__, written to dist/client.js through a temp file and
 // an atomic rename. React, the DSH UI primitives and the optional react-dom are
 // the only externals; everything else is inlined into the bundle.
 //
@@ -20,7 +20,7 @@
 // a backup entry whose shipped path is missing is renamed back into place, and
 // only then is the backup directory discarded. buildHost() and buildClient()
 // throw on every failure; main() owns the single rollback boundary. If either
-// build or the full `node --check` sweep over plugin/ (dot-prefixed staging and
+// build or the full `node --check` sweep over dist/ (dot-prefixed staging and
 // backup entries are skipped) fails, the host and client artifacts are restored
 // from their backups, staging files are removed, and the process exits non-zero.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -33,21 +33,21 @@ const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const SRC_ROOT = join(REPO_ROOT, 'src')
 const SRC_HOST = join(SRC_ROOT, 'host')
 const SRC_CLIENT_ENTRY = join(SRC_ROOT, 'client', 'index.ts')
-const PLUGIN_DIR = join(REPO_ROOT, 'plugin')
-const OUT_LIB = join(PLUGIN_DIR, 'lib')
-const TEMP_HOST = join(PLUGIN_DIR, '.host-build-tmp')
-const BACKUP_HOST = join(PLUGIN_DIR, '.host-build-old')
-const CLIENT_OUT = join(PLUGIN_DIR, 'client.js')
-const CLIENT_TEMP = join(PLUGIN_DIR, '.client-build-tmp.js')
-const CLIENT_BACKUP = join(PLUGIN_DIR, '.client-build-old.js')
+const DIST_DIR = join(REPO_ROOT, 'dist')
+const OUT_LIB = join(DIST_DIR, 'lib')
+const TEMP_HOST = join(DIST_DIR, '.host-build-tmp')
+const BACKUP_HOST = join(DIST_DIR, '.host-build-old')
+const CLIENT_OUT = join(DIST_DIR, 'client.js')
+const CLIENT_TEMP = join(DIST_DIR, '.client-build-tmp.js')
+const CLIENT_BACKUP = join(DIST_DIR, '.client-build-old.js')
 const CHECK_SYNTAX = join(REPO_ROOT, 'scripts', 'check-syntax.mjs')
 const MODULE_ID = '@sirnple/dsh-provider-hub'
 const CLIENT_EXTERNALS = ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives']
 
-/** Host swap journal used to restore plugin/lib and plugin/*.js on failure. */
+/** Host swap journal used to restore dist/lib and dist/*.js on failure. */
 let hostSwap = null
 
-/** Client swap journal used to restore plugin/client.js on failure. */
+/** Client swap journal used to restore dist/client.js on failure. */
 let clientSwap = null
 
 /** @param {string} dir */
@@ -98,24 +98,24 @@ function isMainModule() {
 /**
  * Recover from a host swap interrupted after artifacts moved into backupDir.
  * Each backed-up entry whose shipped path is missing is renamed back into
- * pluginDir; entries whose shipped path still exists are stale duplicates that
+ * distDir; entries whose shipped path still exists are stale duplicates that
  * are discarded together with the remaining backupDir.
- * @param {string} pluginDir
+ * @param {string} distDir
  * @param {string} backupDir
  * @returns {{ recovered: number, removed: boolean }}
  */
-export function recoverStaleHostBackup(pluginDir = PLUGIN_DIR, backupDir = BACKUP_HOST) {
+export function recoverStaleHostBackup(distDir = DIST_DIR, backupDir = BACKUP_HOST) {
   if (!existsSync(backupDir)) return { recovered: 0, removed: false }
   const restored = []
   for (const entry of readdirSync(backupDir, { withFileTypes: true })) {
-    const target = join(pluginDir, entry.name)
+    const target = join(distDir, entry.name)
     if (existsSync(target)) continue
     renameSync(join(backupDir, entry.name), target)
     restored.push(entry.name)
   }
   rmSync(backupDir, { recursive: true, force: true })
   if (restored.length > 0) {
-    console.log(`[build] recovered ${restored.length} stale host artifact(s) from ${backupDir} into ${pluginDir}: ${restored.sort().join(', ')}`)
+    console.log(`[build] recovered ${restored.length} stale host artifact(s) from ${backupDir} into ${distDir}: ${restored.sort().join(', ')}`)
   }
   console.log(`[build] removed stale host backup ${backupDir}`)
   return { recovered: restored.length, removed: true }
@@ -123,7 +123,7 @@ export function recoverStaleHostBackup(pluginDir = PLUGIN_DIR, backupDir = BACKU
 
 /**
  * Recover from a client swap interrupted between its two renames. Restore the
- * backup when plugin/client.js is missing; otherwise discard the stale backup
+ * backup when dist/client.js is missing; otherwise discard the stale backup
  * without touching the shipped bundle.
  * @param {string} clientOut
  * @param {string} clientBackup
@@ -142,13 +142,13 @@ export function recoverStaleClientBackup(clientOut = CLIENT_OUT, clientBackup = 
 }
 
 /**
- * Every non-hidden top-level plugin/*.js (client.js excluded) must come from
+ * Every non-hidden top-level dist/*.js (client.js excluded) must come from
  * exactly one src/host/<name>.ts; no stray hand-written or orphan artifact may
- * remain in the plugin root.
+ * remain in the dist root.
  */
 function assertHostOwnership() {
   const expected = topLevelEntryNames()
-  const actual = readdirSync(PLUGIN_DIR, { withFileTypes: true })
+  const actual = readdirSync(DIST_DIR, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.js') && !entry.name.startsWith('.') && entry.name !== 'client.js')
     .map((entry) => entry.name.slice(0, -3))
     .sort()
@@ -156,14 +156,14 @@ function assertHostOwnership() {
   const missing = expected.filter((name) => !actual.includes(name))
   if (stray.length > 0 || missing.length > 0) {
     throw new Error(
-      `plugin/ root JS ownership mismatch: stray=[${stray.join(', ')}] missing=[${missing.join(', ')}] `
+      `dist/ root JS ownership mismatch: stray=[${stray.join(', ')}] missing=[${missing.join(', ')}] `
       + `(expected ${expected.length} entry file(s) from src/host/*.ts)`,
     )
   }
-  console.log(`[build] plugin/ root owns ${actual.length} compiled entry file(s) from src/host/*.ts`)
+  console.log(`[build] dist/ root owns ${actual.length} compiled entry file(s) from src/host/*.ts`)
 }
 
-/** Restore the previous plugin/lib and top-level plugin/*.js from the backup. */
+/** Restore the previous dist/lib and top-level dist/*.js from the backup. */
 function rollbackHost() {
   const state = hostSwap
   if (state === null) return
@@ -171,7 +171,7 @@ function rollbackHost() {
   let restored = false
   try {
     for (const entry of state.topLevel) {
-      const target = join(PLUGIN_DIR, `${entry.name}.js`)
+      const target = join(DIST_DIR, `${entry.name}.js`)
       if (entry.placed) rmSync(target, { force: true })
       if (entry.backedUp) {
         renameSync(join(BACKUP_HOST, `${entry.name}.js`), target)
@@ -184,14 +184,14 @@ function rollbackHost() {
       restored = true
     }
     rmSync(BACKUP_HOST, { recursive: true, force: true })
-    if (restored) console.error('[build] restored plugin/lib and plugin/*.js from backup')
+    if (restored) console.error('[build] restored dist/lib and dist/*.js from backup')
     else console.error('[build] discarded new host artifacts (no previous backup to restore)')
   } catch (error) {
     console.error(`[build] failed to restore host artifacts from backup: ${describeError(error)}`)
   }
 }
 
-/** Restore the previous plugin/client.js from the backup and drop staging files. */
+/** Restore the previous dist/client.js from the backup and drop staging files. */
 function rollbackClient() {
   const state = clientSwap
   clientSwap = null
@@ -200,25 +200,29 @@ function rollbackClient() {
       if (state.placed) rmSync(CLIENT_OUT, { force: true })
       if (state.backedUp) {
         renameSync(CLIENT_BACKUP, CLIENT_OUT)
-        console.error('[build] restored plugin/client.js from backup')
+        console.error('[build] restored dist/client.js from backup')
       } else if (state.placed) {
-        console.error('[build] discarded new plugin/client.js (no previous bundle to restore)')
+        console.error('[build] discarded new dist/client.js (no previous bundle to restore)')
       }
     }
   } catch (error) {
-    console.error(`[build] failed to restore plugin/client.js from backup: ${describeError(error)}`)
+    console.error(`[build] failed to restore dist/client.js from backup: ${describeError(error)}`)
   } finally {
     rmSync(CLIENT_TEMP, { force: true })
   }
 }
 
-/** Compile every src/host module and swap the staged tree into plugin/. */
+/** Compile every src/host module and swap the staged tree into dist/. */
 async function buildHost() {
   if (!existsSync(SRC_HOST)) throw new Error('src/host/ does not exist')
   const entryPoints = collectTypeScript(SRC_HOST).sort()
   if (entryPoints.length === 0) throw new Error('no TypeScript sources found under src/host')
   const entryNames = topLevelEntryNames()
   if (entryNames.length === 0) throw new Error('no top-level TypeScript entries found under src/host')
+
+  // A fresh clone has no dist/ directory; create it before staging so a cold
+  // `npm run build`, `--host` or `--client` works without a prior mkdir.
+  mkdirSync(DIST_DIR, { recursive: true })
 
   // Start from an empty staging tree so a moved or deleted source cannot leave an
   // orphaned artifact in the swap result.
@@ -246,7 +250,7 @@ async function buildHost() {
   }
   for (const entry of entryPoints) {
     const outFile = relative(SRC_HOST, entry).replaceAll('\\', '/').replace(/\.ts$/, '.js')
-    console.log(`[build] ${relative(REPO_ROOT, entry).replaceAll('\\', '/')} -> plugin/${outFile}`)
+    console.log(`[build] ${relative(REPO_ROOT, entry).replaceAll('\\', '/')} -> dist/${outFile}`)
   }
 
   // Copy JSON resources (for example the external locked registry) next to the
@@ -258,7 +262,7 @@ async function buildHost() {
     mkdirSync(dirname(destination), { recursive: true })
     const content = readFileSync(resource, 'utf8').replace(/\r\n?/g, '\n')
     writeFileSync(destination, content, 'utf8')
-    console.log(`[build] ${relative(REPO_ROOT, resource).replaceAll('\\', '/')} -> plugin/${relativeResource}`)
+    console.log(`[build] ${relative(REPO_ROOT, resource).replaceAll('\\', '/')} -> dist/${relativeResource}`)
   }
 
   // Verify the staged output carries the same top-level entry set as src/host.
@@ -275,9 +279,9 @@ async function buildHost() {
 
   // Swap the complete staged tree into place only after every file compiled.
   // Keep the previous lib/ and entry files as a backup until the syntax check
-  // passes, so a failed swap or syntax check restores the shipped plugin/.
+  // passes, so a failed swap or syntax check restores the shipped dist/.
   // A backup left by an interrupted earlier swap is recovered first; it is
-  // never deleted while entries it holds are missing from plugin/.
+  // never deleted while entries it holds are missing from dist/.
   recoverStaleHostBackup()
   mkdirSync(BACKUP_HOST, { recursive: true })
   const state = { libBackedUp: false, libPlaced: false, topLevel: [] }
@@ -292,7 +296,7 @@ async function buildHost() {
     for (const name of entryNames) {
       const staged = join(TEMP_HOST, `${name}.js`)
       if (!existsSync(staged)) throw new Error(`missing compiled entry ${name}.js`)
-      const target = join(PLUGIN_DIR, `${name}.js`)
+      const target = join(DIST_DIR, `${name}.js`)
       const entry = { name, backedUp: false, placed: false }
       state.topLevel.push(entry)
       if (existsSync(target)) {
@@ -308,7 +312,7 @@ async function buildHost() {
   rmSync(TEMP_HOST, { recursive: true, force: true })
 
   assertHostOwnership()
-  console.log(`[build] compiled ${entryPoints.length} TypeScript file(s) and copied ${resourceFiles.length} JSON resource(s) to plugin/`)
+  console.log(`[build] compiled ${entryPoints.length} TypeScript file(s) and copied ${resourceFiles.length} JSON resource(s) to dist/`)
 }
 
 /** Wrap the CommonJS bundle in the page module-loader contract. */
@@ -344,7 +348,7 @@ function wrapClientBundle(bundle) {
   return header.join('\n')
 }
 
-/** Bundle src/client/index.ts and atomically replace plugin/client.js. */
+/** Bundle src/client/index.ts and atomically replace dist/client.js. */
 async function buildClient() {
   if (!existsSync(SRC_CLIENT_ENTRY)) throw new Error('src/client/index.ts does not exist')
   let result
@@ -378,6 +382,8 @@ async function buildClient() {
   for (const warning of result.warnings ?? []) console.warn(`[build] client warning: ${warning.text}`)
 
   const text = wrapClientBundle(result.outputFiles[0].text)
+  // A fresh clone has no dist/ directory; create it before staging the bundle.
+  mkdirSync(DIST_DIR, { recursive: true })
   rmSync(CLIENT_TEMP, { force: true })
   writeFileSync(CLIENT_TEMP, text, 'utf8')
 
@@ -399,7 +405,7 @@ async function buildClient() {
     throw new Error(`client output swap failed: ${describeError(error)}`, { cause: error })
   }
   const bytes = Buffer.byteLength(text, 'utf8')
-  console.log(`[build] src/client/index.ts -> plugin/client.js (${bytes} bytes)`)
+  console.log(`[build] src/client/index.ts -> dist/client.js (${bytes} bytes)`)
 }
 
 /**
@@ -449,7 +455,7 @@ async function main() {
   if (wantHost) rmSync(BACKUP_HOST, { recursive: true, force: true })
   if (wantClient) rmSync(CLIENT_BACKUP, { force: true })
   const built = [wantHost ? 'host' : null, wantClient ? 'client' : null].filter(Boolean).join(' + ')
-  console.log(`[build] OK: built ${built} and plugin/ syntax check passed`)
+  console.log(`[build] OK: built ${built} and dist/ syntax check passed`)
 }
 
 if (isMainModule()) await main()

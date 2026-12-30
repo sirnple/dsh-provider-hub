@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "plugin" / "assets" / "guide"
+OUT = ROOT / "assets" / "guide"
 OUT.mkdir(parents=True, exist_ok=True)
 
 S = 2
@@ -206,7 +206,7 @@ def draw_workspace(p, mode="agy", menu_open=False, hover_target=None, selector_h
         # Native DSH MCP tool execution pills
         p.rr((cx + 14, wy + 164, cx + cw - 14, wy + 196), 8, fill=GROUP)
         check_circle(p, cx + 28, wy + 180, GREEN, 5.5)
-        p.text((cx + 40, wy + 180), "DSH MCP · read (plugin/compaction.js)", 11.5, INK, anchor="lm")
+        p.text((cx + 40, wy + 180), "DSH MCP · read (dist/compaction.js)", 11.5, INK, anchor="lm")
         check_circle(p, cx + 318, wy + 180, GREEN, 5.5)
         p.text((cx + 330, wy + 180), "DSH MCP · subagent (回归验证)", 11.5, INK, anchor="lm")
 

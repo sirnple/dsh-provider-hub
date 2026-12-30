@@ -16,9 +16,9 @@ import {
   normalizeModelId,
   modelLimitsFromInfo,
   retireModelProviderEntries,
-} from '../../plugin/index.js'
-import { parseSseFrames } from '../../plugin/lib/llm/sse.js'
-import { createUsageLedger, usageKey } from '../../plugin/lib/usage/ledger.js'
+} from '../../dist/index.js'
+import { parseSseFrames } from '../../dist/lib/llm/sse.js'
+import { createUsageLedger, usageKey } from '../../dist/lib/usage/ledger.js'
 import {
   CHATGPT_REF,
   CHATGPT_PROVIDER,
@@ -26,8 +26,8 @@ import {
   createChatGptAdapter,
   ensureChatGptTokens,
   readChatGptTokens,
-} from '../../plugin/chatgpt.js'
-import { getSessionBinding, resetSessionBindings } from '../../plugin/account-balancer.js'
+} from '../../dist/chatgpt.js'
+import { getSessionBinding, resetSessionBindings } from '../../dist/account-balancer.js'
 
 const ROOT = mkdtempSync(join(tmpdir(), 'dsh-provider-hub-phase2-'))
 const savedDshHome = process.env.DSH_HOME
@@ -557,14 +557,14 @@ const CREDENTIALS = makeCredentials([
 // 4. Retired Gemini cleanup and route surface
 // ---------------------------------------------------------------------------
 {
-  assert.equal(existsSync(new URL('../../plugin/gemini.js', import.meta.url)), false, 'plugin/gemini.js is removed')
+  assert.equal(existsSync(new URL('../../dist/gemini.js', import.meta.url)), false, 'dist/gemini.js is removed')
   assert.equal(existsSync(new URL('./gemini-test.mjs', import.meta.url)), false, 'gemini-test.mjs is removed')
-  const pkg = JSON.parse(readFileSync(new URL('../../plugin/package.json', import.meta.url), 'utf8'))
-  assert.equal(pkg.files.includes('gemini.js'), false, 'plugin/package.json files no longer lists gemini.js')
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.files.includes('gemini.js'), false, 'package.json files no longer lists gemini.js')
   const config = Config({})
   assert.equal('antigravity' in config, false, 'Config no longer declares antigravity')
   assert.deepEqual([...RETIRED_MODEL_PROVIDERS], ['grok-build', 'antigravity-acp', 'gemini-oauth'], 'retired provider list stays intact')
-  const indexSource = readFileSync(new URL('../../plugin/index.js', import.meta.url), 'utf8')
+  const indexSource = readFileSync(new URL('../../dist/index.js', import.meta.url), 'utf8')
   for (const forbidden of ['./gemini.js', 'GEMINI_ROUTE', 'GEMINI_PROVIDER', 'geminiIdentities', 'activeOAuthRef']) {
     assert.equal(indexSource.includes(forbidden), false, `host index.js has no retired reference: ${forbidden}`)
   }

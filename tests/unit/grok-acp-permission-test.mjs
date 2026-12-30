@@ -1,6 +1,6 @@
 // Regression for the Grok ACP permission_mode bridge:
 // 1. pure createGrokPermissionBridge state-machine tests
-// 2. optional real local grok.exe end-to-end through plugin/grok-acp-proxy.js
+// 2. optional real local grok.exe end-to-end through dist/grok-acp-proxy.js
 //    (15s timeout, isolated temp DSH_HOME, skipped with a reason when unavailable)
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -13,14 +13,14 @@ import {
   GROK_PERMISSION_CONFIG_ID,
   GROK_PERMISSION_MODES,
   grokPermissionMetaForMode,
-} from '../../plugin/grok-acp-proxy.js'
+} from '../../dist/grok-acp-proxy.js'
 
 let checks = 0
 const ok = (value, message) => { checks += 1; assert.ok(value, message) }
 const eq = (actual, expected, message) => { checks += 1; assert.equal(actual, expected, message) }
 const deep = (actual, expected, message) => { checks += 1; assert.deepEqual(actual, expected, message) }
 
-const proxyPath = fileURLToPath(new URL('../../plugin/grok-acp-proxy.js', import.meta.url))
+const proxyPath = fileURLToPath(new URL('../../dist/grok-acp-proxy.js', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'dsh-provider-hub-grok-perm-'))
 const previousDshHome = process.env.DSH_HOME
 

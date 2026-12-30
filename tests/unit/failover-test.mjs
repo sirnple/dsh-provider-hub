@@ -1,5 +1,5 @@
 // Behavioral harness for the provider-accounts Host half.
-// Imports plugin/index.js directly and drives the llm/stream listener with
+// Imports dist/index.js directly and drives the llm/stream listener with
 // fake chunks.
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -17,7 +17,7 @@ import {
   name as pluginName,
   activeAccount,
   currentRouteProfile,
-} from '../../plugin/index.js'
+} from '../../dist/index.js'
 
 const CHUNKS = {
   success: [

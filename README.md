@@ -17,9 +17,9 @@
 Unified **Model Provider** and **Agent Provider** hub for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Built around two core capabilities: **per-account usage/quota visibility** (with multi-account switching, failover, and per-provider percentage auto-compaction), and **proxy-free native integration for official Agents that prohibit reverse proxies** — declaring `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` as a required npm dependency and mounting its row through the Provider Hub bundle patch, so official Agent CLIs run natively through ACP without reverse-proxy gateways or token extraction. Providers that accept an API key or expose a direct model endpoint are handled as **Model Providers**; **Agent Providers** cover exclusive official CLIs that have no external model API key, plus user-supplied **Custom Agent (ACP)** CLIs. Supported non-Claude official Agent Providers (12 in total): **Antigravity** (official CLI `agy`, internal provider ID `google-ai-plan`) and **Grok Build** with dedicated adapters, plus 10 declaratively adapted external official Agents — **GitHub Copilot**, **CodeBuddy / WorkBuddy Code**, **Kiro CLI**, **Devin CLI**, **Qoder CLI**, **Auggie CLI**, **Amp**, **Factory Droid**, **JetBrains Junie** and **Muse Code**. All 12 official Agent Providers share unified managed-client installation under `~/.dsh/provider-agent-clients/` (Antigravity installs Google's official `agy` CLI 1.6.4 with SHA-512 verification), and a locally installed official CLI is adopted silently by default. A **Custom Agent (ACP)** is added from the Provider Hub dialog with only the launch command required; the display name and `acp-<id>` route are derived automatically, static environment variables use a structured key/value editor, and new isolated accounts default to home-full standard-directory isolation. ChatGPT subscriptions and Agent Providers support persistent round-robin load balancing for new sessions; account removal uses two-layer protection, and model requests retain automatic failover. Claude Code and Claude/Anthropic content are permanently unsupported under the MITNC-1.0 license and the repository's built-in guards.
 
 <p align="center">
-  <img src="plugin/assets/guide/usage-hover.gif" width="46%" alt="Per-account usage HoverCard">
+  <img src="assets/guide/usage-hover.gif" width="46%" alt="Per-account usage HoverCard">
   &nbsp;
-  <img src="plugin/assets/guide/main-agent.gif" width="46%" alt="Proxy-free Official Agent Providers in DSH">
+  <img src="assets/guide/main-agent.gif" width="46%" alt="Proxy-free Official Agent Providers in DSH">
 </p>
 
 ---
@@ -29,9 +29,9 @@ Unified **Model Provider** and **Agent Provider** hub for [DeepSeek Harness](htt
 DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`），既看不到各账号实时余量与今日消耗，也无法直接纳管那些**不开放标准 API、上游禁止反代**的官方订阅制 Agent CLI。本插件把 **模型提供商** 与 **Agent 提供商** 统一到同一管理面板与本机账本中：
 
 - **核心一 · 全账号用量与配额可视化**：在 DSH 内置会话面板（支持 **今日 / 7 天 / 总计** 三窗口切换，悬停展开含缓存与按模型明细的完整卡片）与设置页中，统一查看模型提供商与 Agent 提供商的配额进度条、余额、重置倒计时与真实总 Token / 请求统计；支持同提供商多账号一键切换、10 家外部 Agent 弹窗内登录前置流程与重复账号检测、新会话持久化轮询负载均衡、额度耗尽自动换号、账号使用中删除拦截，以及按提供商百分比统一配置自动压缩阈值
-- **核心二 · 免反代接入官方 Agent**：将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖，由 Provider Hub 的 `plugin/cordis.patch.yml` 自动加载其插件行，直接以官方 CLI 原生 ACP 协议接入 DSH 主会话——**不搭反代网关、不提取明文令牌**。当前支持 **12 家非 Claude 官方 Agent 提供商**：
+- **核心二 · 免反代接入官方 Agent**：将 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1` 声明为必需 npm 依赖，由 Provider Hub 的 `cordis.patch.yml` 自动加载其插件行，直接以官方 CLI 原生 ACP 协议接入 DSH 主会话——**不搭反代网关、不提取明文令牌**。当前支持 **12 家非 Claude 官方 Agent 提供商**：
   - **独立适配（2 家）**：**Antigravity**（官方 CLI `agy`，内部 provider ID `google-ai-plan`）与 **Grok Build**，支持同会话具名切换模型、会话交接（`handoffHistoryTool: true`）、审批超时后直接恢复 Goal、多账号隔离目录与 DSH MCP 工具桥接。
-  - **声明式外部官方 Agent 适配（10 家）**：**GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code**。由 `plugin/external-agents.js` 与 `plugin/external-acp-proxy.js` 按需在「设置 → 提供商 → 添加提供商」中启用，支持 CLI 发现（含适用的 `npx` 回退与自定义路径覆盖）、多账号隔离目录、真实 ACP `initialize` 握手探测、`dsh-acp-adapter` 路由投影与本地用量归账。
+  - **声明式外部官方 Agent 适配（10 家）**：**GitHub Copilot、CodeBuddy / WorkBuddy Code、Kiro CLI、Devin CLI、Qoder CLI、Auggie CLI、Amp、Factory Droid、JetBrains Junie、Muse Code**。由 `dist/external-agents.js` 与 `dist/external-acp-proxy.js` 按需在「设置 → 提供商 → 添加提供商」中启用，支持 CLI 发现（含适用的 `npx` 回退与自定义路径覆盖）、多账号隔离目录、真实 ACP `initialize` 握手探测、`dsh-acp-adapter` 路由投影与本地用量归账。
   - **自定义 Agent（ACP）**：在「＋ 添加提供商 → 自定义 Agent（ACP）」中填写任意支持 stdio ACP 的 CLI 启动命令即可；显示名称与路由 ID 可自动从命令派生（同名冲突依次追加 `-2`、`-3`），`ACP 启动参数` 与结构化静态环境变量均为可选项，创建前可执行真实 ACP `initialize` 握手测试。隔离账号默认使用 `home-full` 标准目录隔离。
   - **归属原则**：能使用 API Key 或模型直连的走模型提供商（如 OpenCode Go、ChatGPT 订阅、Qwen Token Plan）；只有不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的才走 Agent 提供商。
   - 按 MITNC-1.0 许可（MIT + NO CLAUDE）与项目边界，**永久不适配 Claude Code（`claude` / `claude-acp`）**。
@@ -93,7 +93,7 @@ DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`）�
 
 ## 多账号登录、负载均衡与使用中保护
 
-- **登录前置与重复检测**：10 家外部官方 Agent 的账号弹窗都提供官方登录入口，新账号的隔离目录在认证完成前只作为临时目录，成功后写入 `provider-external-agents.json`；取消、失败或发现重复时清理该目录，不留下占位账号。重复判定使用公开身份 `identityKey`（`uid`、小写邮箱或小写用户名），先比对新登录结果，再比对已存账号的公开元数据；命中时返回 `duplicate: true` 与 `code: 'ACCOUNT_ALREADY_EXISTS'`，提示已添加账号名称。ChatGPT 订阅与 Grok Build 登录同样拒绝相同账号：`/api/provider-accounts-chatgpt/poll` 返回 `status: 'duplicate'` / `duplicate: true` / `code: 'ACCOUNT_ALREADY_EXISTS'`，Grok Build 登录状态返回 `duplicate: true` / `code: 'ACCOUNT_ALREADY_EXISTS'`。旧 `plugin/gemini.js`、`/api/provider-accounts-gemini/*` 与 `gemini-oauth` 模型路由已彻底退役下线；历史配置中的 `gemini-oauth` 由 `retireModelProviderEntries` 自动清理。Google 用户改用 **Gemini API (`google`)** API Key 或 **Antigravity (`agy`)** Agent 提供商。
+- **登录前置与重复检测**：10 家外部官方 Agent 的账号弹窗都提供官方登录入口，新账号的隔离目录在认证完成前只作为临时目录，成功后写入 `provider-external-agents.json`；取消、失败或发现重复时清理该目录，不留下占位账号。重复判定使用公开身份 `identityKey`（`uid`、小写邮箱或小写用户名），先比对新登录结果，再比对已存账号的公开元数据；命中时返回 `duplicate: true` 与 `code: 'ACCOUNT_ALREADY_EXISTS'`，提示已添加账号名称。ChatGPT 订阅与 Grok Build 登录同样拒绝相同账号：`/api/provider-accounts-chatgpt/poll` 返回 `status: 'duplicate'` / `duplicate: true` / `code: 'ACCOUNT_ALREADY_EXISTS'`，Grok Build 登录状态返回 `duplicate: true` / `code: 'ACCOUNT_ALREADY_EXISTS'`。旧 `dist/gemini.js`、`/api/provider-accounts-gemini/*` 与 `gemini-oauth` 模型路由已彻底退役下线；历史配置中的 `gemini-oauth` 由 `retireModelProviderEntries` 自动清理。Google 用户改用 **Gemini API (`google`)** API Key 或 **Antigravity (`agy`)** Agent 提供商。
 - **新会话持久化轮询**：模型侧 `ChatGPT` 订阅与 12 家 Agent 提供商支持 `loadBalance` 开关（至少 2 个就绪账号时生效）。ChatGPT 由 Host 的 `balancedOAuthRef()` 调用 `selectBalancedAccount()`：同一 DSH 会话绑定首个账号（内存 LRU 上限 4096），新会话推进 `$DSH_HOME/provider-load-balance.json` 中的每提供商游标；失败重试可传入 `excludeIds` 跳过账号。`llm-pi-ai` API Key 路由不读取 `loadBalance`，始终按当前 `apiKeyEnv` 调用。缓存文件写入使用跨进程锁与原子重命名；多个代理同时启动时按就绪账号列表推进游标。
 - **Agent 新会话选号**：Antigravity、Grok Build、10 家外部官方 Agent 及自定义 ACP Agent 每次启动新的 ACP 代理进程时，分别由 `applyGoogleLoadBalance()`、`applyGrokLoadBalance()`、`applyExternalLoadBalance()` 读取同一轮询文件并选择下一个就绪账号。代理进程内始终使用所选账号的隔离环境与 `usageRef`；下一个 ACP 会话再推进游标。因为每个 ACP 代理进程就是一次新会话，当前实现不跨进程保留 Host 内存中的会话粘性绑定。开关关闭或可用账号少于 2 个时保持原有活动账号行为。自定义 ACP Agent 的 `usageRef` 虽写入代理环境，但其用量事件目前因 `ACP_USAGE_PROVIDERS` 固定名单而不进入本地账本。
 - **故障切换与换号**：模型请求在尚未输出内容前失败于 `QUOTA`、`AUTH`、`INVALID_CREDENTIAL` 或 `MISSING_CREDENTIAL` 时，`failoverStream()` 执行自动换号并重发，单请求最多 2 跳，可在界面关闭或调整错误码；输出内容后不重试。`llm-pi-ai` API Key 路由由 `switchPiAiAccount()` 改写 `apiKeyEnv`；ChatGPT 不修改 `llm-pi-ai`，由内部重试选项 `FAILOVER_ACCOUNT_REF` 传递切换后的账号引用：`selectNextChatGptAccount()` 分三步选号——① 当 `loadBalance === true` 且存在有效 `sessionId`（非空字符串或数值）时，先调用 `selectBalancedAccount()`（传入由 `tried` 中已试账号的 `id` 组成的 `excludeIds`，以及 `providerId`、`accounts`、`activeId`、`loadBalance: true`、`sessionId`、`env`）尝试选出未在 `tried` 中的候选账号；② 若未开启 `loadBalance`、无有效 `sessionId`，或均衡选号未返回可用候选（`selectBalancedAccount()` 抛错、返回空值或返回已在 `tried` 中的账号），则从当前 `ref` 之后环绕账号列表扫描并跳过 `tried` 中的已试账号（不经 `excludeIds`）；③ 最终选出候选后，只要 `loadBalance === true` 且存在有效 `sessionId`，无论该候选来自均衡选号还是列表回退扫描，都会调用 `setSessionBinding()` 更新该会话绑定。锁定的 ACP 进程账号由官方 CLI 与适配器的恢复/重试逻辑处理，不会在进程内切换到另一个账号。
@@ -117,15 +117,15 @@ DSH 原生自带的 `llm-pi-ai` 一条路由只认单条凭据（`apiKeyEnv`）�
 - **操作任务**：同一提供商同一时刻只允许一个安装、升级或接管任务，重复提交返回 HTTP 409 `JOB_IN_PROGRESS`；任务返回阶段、下载字节数、百分比与最近日志（最多 20 行），界面在任务运行期间每秒查询状态并显示进度，可 **取消**。取消会中止下载或终止子进程、清理 staging 临时目录，任务状态记为 `cancelled`（`errorCode: 'CANCELLED'`）。
 - **下载与归档边界**：官方 HTTPS 下载仅允许注册表声明的主机及 GitHub Release 重定向主机，最多 5 次重定向，单文件上限 512 MiB，下载超时 180000 ms；哈希不一致时任务失败，`job.errorCode` 为 `SHA512_MISMATCH` 或 `SHA256_MISMATCH`。下载过程同时计算 `sha256` 与 `sha512` 并写入 `active.json`、任务结果与日志。ZIP / tar.gz 解压前逐条目校验，拒绝 NUL、绝对路径、驱动器前缀、`..` 与冒号，并确认条目解析后位于目标目录内（失败时任务错误码为 `UNSAFE_ARCHIVE_ENTRY`）。Windows 上旧槽位无法删除时，任务仍可完成，旧槽位名写入 `pendingCleanupSlots` 并置 `pendingCleanup: true`，后续刷新状态或重试清理时再次删除。
 - **平台限制**：`kiro` 的官方注册表未提供 Windows 分发包，Windows 上托管安装不可用（状态带 `unsupportedReason`，`install` 返回 HTTP 400 `PLATFORM_UNSUPPORTED`），可继续使用系统 `kiro-cli` / `kiro` 或改在其他平台安装；Antigravity 的官方包覆盖 6 个平台（含 Windows 单文件与 macOS / Linux `tar.gz`）；其余二进制按注册表在支持平台提供对应包。
-- **接口**：`GET /api/provider-agent-clients` 返回 12 家提供商的状态（锁定版本、平台支持、托管与系统安装、来源偏好、`conflict`、`effectiveSource`、`systemAdopted`、`managed.sha512`、待清理槽位、任务）与 `jobs` 列表；`?refresh=1` 重新探测系统版本并重试待清理。`POST /api/provider-agent-clients` 接收 JSON `{ action, provider, ... }`，支持 `refresh`、`cancel`、`install`、`takeover`、`upgrade`、`uninstall`、`use-system`、`use-managed`；Claude ID 返回 HTTP 400 `FORBIDDEN_PROVIDER`，未知 ID 返回 HTTP 400 `UNKNOWN_PROVIDER`。状态码与响应形状见 [插件开发文档](plugin/DEVELOPMENT.md)。
+- **接口**：`GET /api/provider-agent-clients` 返回 12 家提供商的状态（锁定版本、平台支持、托管与系统安装、来源偏好、`conflict`、`effectiveSource`、`systemAdopted`、`managed.sha512`、待清理槽位、任务）与 `jobs` 列表；`?refresh=1` 重新探测系统版本并重试待清理。`POST /api/provider-agent-clients` 接收 JSON `{ action, provider, ... }`，支持 `refresh`、`cancel`、`install`、`takeover`、`upgrade`、`uninstall`、`use-system`、`use-managed`；Claude ID 返回 HTTP 400 `FORBIDDEN_PROVIDER`，未知 ID 返回 HTTP 400 `UNKNOWN_PROVIDER`。状态码与响应形状见 [插件开发文档](docs/DEVELOPMENT.md)。
 
 ## 凭据与登录模式
 
 插件不发明新的登录方式，也不做任何反代转发，按提供商类别明确凭据归属：
 
-- **Agent 提供商（官方 CLI 原生登录，免反代）** —— 适用于不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的官方 Agent CLI，当前覆盖 12 家非 Claude 官方 Agent；另可添加自定义 Agent（ACP）。登录态与令牌完全由官方 CLI 自行保存与刷新（`agy` 隔离目录、`GROK_HOME/auth.json`，以及新增 10 家各自的官方 CLI 目录或隔离目录）。本插件不读取或保存其明文令牌，只维护多账号目录索引、ACP 启动投影与本地用量归账；对新增 10 家只做标记文件存在性检查，其中仅 GitHub Copilot 另外从 `config.json` 读取公开用户名（`last_logged_in_user.login`，缺失时取 `logged_in_users[0].login`）用于展示，不读取或保存令牌。10 家外部 Agent 的账号弹窗均提供官方登录前置流程（CLI 设备码/浏览器登录、ACP `authenticate` 或 Junie 终端交互式），对新账号先使用临时隔离目录，认证成功后写入状态，并对相同公开身份 `identityKey` 拒绝重复账号；具体流程见下文「多账号登录、负载均衡与使用中保护」。旧 `GROK_BUILD_OAUTH` 与 `plugin/grok.js` 已退役；旧 `plugin/gemini.js`、`/api/provider-accounts-gemini/*` 与 `gemini-oauth` 模型路由也已彻底退役下线，历史配置中的 `gemini-oauth` 由 `retireModelProviderEntries` 清理，Google 用户使用 **Gemini API (`google`)** API Key 或 **Antigravity (`agy`)** Agent 提供商。
+- **Agent 提供商（官方 CLI 原生登录，免反代）** —— 适用于不提供外部模型 API Key、只能订阅并配合自家官方 Agent CLI 使用的官方 Agent CLI，当前覆盖 12 家非 Claude 官方 Agent；另可添加自定义 Agent（ACP）。登录态与令牌完全由官方 CLI 自行保存与刷新（`agy` 隔离目录、`GROK_HOME/auth.json`，以及新增 10 家各自的官方 CLI 目录或隔离目录）。本插件不读取或保存其明文令牌，只维护多账号目录索引、ACP 启动投影与本地用量归账；对新增 10 家只做标记文件存在性检查，其中仅 GitHub Copilot 另外从 `config.json` 读取公开用户名（`last_logged_in_user.login`，缺失时取 `logged_in_users[0].login`）用于展示，不读取或保存令牌。10 家外部 Agent 的账号弹窗均提供官方登录前置流程（CLI 设备码/浏览器登录、ACP `authenticate` 或 Junie 终端交互式），对新账号先使用临时隔离目录，认证成功后写入状态，并对相同公开身份 `identityKey` 拒绝重复账号；具体流程见下文「多账号登录、负载均衡与使用中保护」。旧 `GROK_BUILD_OAUTH` 与 `dist/grok.js` 已退役；旧 `dist/gemini.js`、`/api/provider-accounts-gemini/*` 与 `gemini-oauth` 模型路由也已彻底退役下线，历史配置中的 `gemini-oauth` 由 `retireModelProviderEntries` 清理，Google 用户使用 **Gemini API (`google`)** API Key 或 **Antigravity (`agy`)** Agent 提供商。
 - **模型提供商 · API Key（默认）** —— 目录提供商与自定义兼容端点共用。凭据保存在 DSH 的 credential store，插件配置只写引用名（如 `OPENCODE_GO_API_KEY_1`），不落明文。
-- **模型提供商 · 订阅 OAuth（ChatGPT 订阅；WorkBuddy 走本地网关）** —— ChatGPT Plus / Pro / Business / Enterprise 订阅通过设备码流程登录，令牌保存在 DSH credential store 并自动刷新，由 `plugin/chatgpt.js` 转换 Codex Responses 流式事件。WorkBuddy 走本地网关。本插件不再提供 Gemini OAuth 模型路由：`plugin/gemini.js` 与 `gemini-oauth` 已彻底退役下线，Google 用户请使用 **Gemini API (`google`)** API Key 或 **Antigravity (`agy`)** Agent 提供商。详见 [ChatGPT 订阅](plugin/DEVELOPMENT.md#chatgpt-subscription-native-oauth)。
+- **模型提供商 · 订阅 OAuth（ChatGPT 订阅；WorkBuddy 走本地网关）** —— ChatGPT Plus / Pro / Business / Enterprise 订阅通过设备码流程登录，令牌保存在 DSH credential store 并自动刷新，由 `dist/chatgpt.js` 转换 Codex Responses 流式事件。WorkBuddy 走本地网关。本插件不再提供 Gemini OAuth 模型路由：`dist/gemini.js` 与 `gemini-oauth` 已彻底退役下线，Google 用户请使用 **Gemini API (`google`)** API Key 或 **Antigravity (`agy`)** Agent 提供商。详见 [ChatGPT 订阅](docs/DEVELOPMENT.md#chatgpt-subscription-native-oauth)。
 
 ## 华为云（MaaS）
 
@@ -173,14 +173,14 @@ dsh plugin --profile desktop add @sirnple/dsh-provider-hub
 dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/releases/latest/download/dsh-provider-hub.tgz
 ```
 
-本地开发用 `link:` 指向本仓库的 `plugin/`：
+本地开发用 `link:` 指向本仓库根目录（根 `package.json` 是唯一包清单）：
 
 ```
-<profile>/package.json            "@sirnple/dsh-provider-hub": "link:C:/path/to/dsh-provider-hub/plugin"
+<profile>/package.json            "@sirnple/dsh-provider-hub": "link:C:/path/to/dsh-provider-hub"
 <profile>/dsh.profile.bundles     "@sirnple/dsh-provider-hub"
 ```
 
-`plugin/*.js`（21 个顶层 Host 入口与 `client.js`）和 `plugin/lib/`（29 个 lib 模块与 `clients/locked-registry.json`）都是 `npm run build` 的产物，已由根 `.gitignore` 的 `/plugin/*.js`、`/plugin/lib/` 忽略，不再提交到 Git。克隆仓库或切换分支后，先执行 `npm ci && npm run build`，再运行测试或用本地 DSH `link:` 加载 `plugin/`；新检出的 `plugin/` 只有 15 个静态文件，没有这些 JS 产物。CI（`.github/workflows/ci.yml`）与发布工作流（`.github/workflows/publish.yml`）都会在校验与打包前自动执行 `npm run build`。`npm pack ./plugin` 不受根 `.gitignore` 影响：`plugin/package.json` 的 `files` 白名单仍把全部 51 个 JS、`lib/clients/locked-registry.json` 与 14 个静态/清单文件打进 tarball，共 66 个文件。
+根目录是唯一的 TypeScript 单包：`dist/` 下全部 51 个 JS（21 个顶层 Host 入口、29 个 `dist/lib/` 模块与 `dist/client.js`）以及 `dist/lib/clients/locked-registry.json` 都是 `npm run build` 的产物，由根 `.gitignore` 的整目录规则 `/dist/` 忽略，不再提交到 Git；新检出的仓库没有 `dist/`，构建会自动创建。克隆仓库或切换分支后，先执行 `npm ci && npm run build`，再运行测试或用本地 DSH `link:` 加载仓库根目录。CI（`.github/workflows/ci.yml`）与发布工作流（`.github/workflows/publish.yml`）都会在校验与打包前自动执行 `npm run build`。`npm pack .` 不受 `.gitignore` 影响：根 `package.json` 的 `files` 白名单把全部 51 个 JS、`dist/lib/clients/locked-registry.json` 与 13 个静态/清单文件（含 `PLUGIN_GUIDE.md`）打进 tarball，连同 npm 自动附带的 `package.json` 与 `LICENSE` 共 67 个文件。
 
 宿主需要 `@deepseek-ai/schemastery`（peer dependency，profile 里通常已有）。设置命名空间是 Loader 行 id
 `provider-accounts`，与包名解耦，所以改包名不会丢已有配置。
@@ -194,7 +194,7 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 - 自定义 Agent（ACP）：在「＋ 添加提供商」切换至「自定义 Agent（ACP）」，仅启动命令必填，名称留空时默认取命令名；ACP 参数与静态环境变量（按行编辑变量名与值）可选。可先点击「测试 ACP 握手」验证，再保存并立即投影为 `acp-<id>` 路由；已启用行带「自定义 ACP」标签，点击「管理账号」可编辑 ACP 配置、添加隔离账号、设为当前、重命名、测试连接、切换负载均衡或移除账号/提供商。隔离账号默认采用 `home-full` 标准目录隔离。
 - 自动换号开关：错误码可勾选，显示「每个请求最多切换几次」
 - Agent 托管客户端面板：全部 12 家官方 Agent 的添加卡片、账号弹窗（含「Antigravity 账号」弹窗顶部）与 Grok 设置区提供托管客户端状态与操作按钮，包括「安装客户端（v<锁定版>）」「改用独立托管版（v<锁定版>）」「更新到锁定版」「升级到最新版」「切回系统安装」「切回托管版」「卸载托管版」「重新检查」与运行中任务的「取消」；本机已安装 CLI 且尚无托管版时，状态行显示徽标「已接管本机安装 vX.Y.Z」，下方中性信息条展示本机路径与版本并提供次级按钮「改用独立托管版（vX.Y.Z）」，不显示冲突警告；状态行还显示托管版、本机安装、自定义路径、npx 回退、未安装等来源标签、锁定版本与完整性标签（npm 锁定版、SHA-512 校验、SHA-256 校验、官方 HTTPS 下载）。详见下文「Agent 托管客户端（12 家）」
-- 自动压缩阈值：全局百分比滑块与统一的“提供商阈值”列表。DSH 原生模型提供商每行一个独立百分比开关，关闭继承全局。Antigravity 与 Grok Build 各有一个默认关闭的“覆盖默认阈值”主开关；主开关关闭时显示“使用外部 Agent 自身默认阈值”，不显示内部百分比控件，不写阈值环境变量，DSH 原生压缩 wrapper 也跳过该路由。只有打开主开关后，才发送已保存的提供商单独百分比，未设置时继承全局。外部 Agent 的新设置在下一次新会话启动或恢复新进程时生效，已运行进程保留原环境；代理在启动官方 CLI 前删除关闭状态的空标记变量，避免继承 Host 的同名设置。旧 ChatGPT `272000` 等数字配置会在加载时迁移移除。压缩阈值确实作用于实际压缩，但不代表 `dsh-context` 会显示它：上游 `dsh-context@0.97.0` 与 `0.100.1` 固定按 `window × 80%` 估算触发线，不读取 DSH 引擎的实际策略。本插件不再发布私有全局钩子、不修改 `dsh-context` 的安装文件；待上游适配 DSH 后续公开的压缩策略后再消费。外部覆盖开关（`agentProviderOverrideEnabled`）只列出并作用于 Antigravity（内部 provider ID `google-ai-plan`）与 Grok Build（`grok-build`）；10 家声明式外部 Agent 没有覆盖开关，保持各自厂商默认压缩策略。具体边界见 [插件开发文档](plugin/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](plugin/README.md)。
+- 自动压缩阈值：全局百分比滑块与统一的“提供商阈值”列表。DSH 原生模型提供商每行一个独立百分比开关，关闭继承全局。Antigravity 与 Grok Build 各有一个默认关闭的“覆盖默认阈值”主开关；主开关关闭时显示“使用外部 Agent 自身默认阈值”，不显示内部百分比控件，不写阈值环境变量，DSH 原生压缩 wrapper 也跳过该路由。只有打开主开关后，才发送已保存的提供商单独百分比，未设置时继承全局。外部 Agent 的新设置在下一次新会话启动或恢复新进程时生效，已运行进程保留原环境；代理在启动官方 CLI 前删除关闭状态的空标记变量，避免继承 Host 的同名设置。旧 ChatGPT `272000` 等数字配置会在加载时迁移移除。压缩阈值确实作用于实际压缩，但不代表 `dsh-context` 会显示它：上游 `dsh-context@0.97.0` 与 `0.100.1` 固定按 `window × 80%` 估算触发线，不读取 DSH 引擎的实际策略。本插件不再发布私有全局钩子、不修改 `dsh-context` 的安装文件；待上游适配 DSH 后续公开的压缩策略后再消费。外部覆盖开关（`agentProviderOverrideEnabled`）只列出并作用于 Antigravity（内部 provider ID `google-ai-plan`）与 Grok Build（`grok-build`）；10 家声明式外部 Agent 没有覆盖开关，保持各自厂商默认压缩策略。具体边界见 [插件开发文档](docs/DEVELOPMENT.md)。面向普通用户的使用场景和步骤见 [使用说明](PLUGIN_GUIDE.md)。
 - 目录导入：把已在 `llm-pi-ai` 里手配的路由纳管，不改动密钥与模型
 
 **设置 → 用量与余额**，与内置会话面板里的用量分栏共用同一份快照
@@ -250,21 +250,21 @@ dsh plugin --profile desktop add https://github.com/sirnple/dsh-provider-hub/rel
 
 自动化回归套件位于 `tests/`，取代旧的 `scratch/` 手工命令清单；`scratch/` 仅保留为本地 `.gitignore` 草稿区（一次性补丁脚本与日志，不承载自动化测试）。
 
-`plugin/*.js` 与 `plugin/lib/` 是构建产物，由根 `.gitignore` 忽略、不进入 Git 追踪。Git 在 `plugin/` 下只保留 15 个手写静态文件（`DEVELOPMENT.md`、`LICENSE`、`README.md`、`assets/**`、`cordis.patch.yml`、`icon.svg`、`locale/*.json`、`package.json`、`provider-catalog.json`、`screenshots.json`）。克隆仓库或切分支后先执行 `npm ci && npm run build`，再运行测试，或让本地 DSH 通过 `link:` 加载 `plugin/`。
+根目录是唯一的包：`package.json`、`cordis.patch.yml`、`provider-catalog.json`、`locale/*.json`、`icon.svg`、`screenshots.json`、`assets/**`、`README.md`、`PLUGIN_GUIDE.md`、`LICENSE` 与 `docs/DEVELOPMENT.md` 都是手写静态文件，Git 直接追踪。整个 `dist/` 目录是 `npm run build` 的产物，由根 `.gitignore` 的 `/dist/` 整目录忽略、不进入 Git 追踪。克隆仓库或切分支后先执行 `npm ci && npm run build`，再运行测试，或让本地 DSH 通过 `link:` 加载仓库根目录。
 
 在仓库根目录使用标准入口：
 
 ```sh
-# 构建：src/host 的 50 个 TS 模块 + 1 个 JSON → plugin/（21 个顶层入口 + 29 个 lib 模块 + 1 个 JSON 资源）
-#       src/client 的 42 个 TS/TSX 模块 → 单文件 plugin/client.js
+# 构建：src/host 的 50 个 TS 模块 + 1 个 JSON → dist/（21 个顶层入口 + 29 个 lib 模块 + 1 个 JSON 资源）
+#       src/client 的 42 个 TS/TSX 模块 → 单文件 dist/client.js
 npm run build             # build:host + build:client，成功后自动运行 check:syntax
-npm run build:host        # 仅 host 侧（src/host → plugin/ 顶层入口与 lib/）
+npm run build:host        # 仅 host 侧（src/host → dist/ 顶层入口与 lib/）
 npm run build:client      # 仅浏览器侧
 
 npm run typecheck         # tsc --noEmit（92 个 TS/TSX 文件，allowJs=false）
-npm run check:syntax      # 对 plugin/ 下全部 51 个 JS 执行 node --check（跳过点开头的临时/备份目录）
+npm run check:syntax      # 对 dist/ 下全部 51 个 JS 执行 node --check（跳过点开头的临时/备份目录；dist/ 缺失或 0 个 JS 时非零退出）
 npm run check:dicts       # 中英字典键、src/client/ 引用与已构建 client.js 对齐检查
-npm run check:pack        # 临时目录 npm pack ./plugin 并校验打包内容、语法、相对引用与离线导入（根 .gitignore 不会让 npm pack 漏打产物，tarball 仍为 66 个文件）
+npm run check:pack        # 临时目录 npm pack . 并校验打包内容、语法、相对引用与离线导入（根 .gitignore 不会让 npm pack 漏打产物，tarball 为 67 个条目 / 51 个 JS）
 
 # 回归测试：共 46 个套件 = 2 checks + 35 unit + 9 dom
 npm test                  # node scripts/run-tests.mjs all
@@ -274,7 +274,7 @@ node scripts/run-tests.mjs checks   # 仅 2 个 checks 套件（package.json 未
 ```
 
 - `tests/checks/`（2 个）：`check-client-dicts.cjs`（中英字典键对齐、`t()` 引用与已构建 `client.js` 校验）、`check-pu-classes.mjs`（用量页 `pu-*` 样式类定义/使用一致）。
-- `tests/unit/`（35 个）：Node 回归套件，覆盖 Host 路由/账本/契约、轮询负载均衡与 PID 租约、故障切换（`failover-test.mjs`）、ChatGPT / Antigravity / Grok / 外部 Agent / 自定义 ACP、托管客户端与归档下载、路由自愈、配置迁移与 `gemini-oauth` 等已退役模型提供商清理（`phase2-host-test.mjs`），以及构建归属不变量（`phase6-build-ownership-test.mjs`：`plugin/` 根 21 个入口与 29 个 lib 模块逐一对回 `src/host/` 源码、`tsconfig.json` 不再经 `plugin/` 解析、21 个编译入口的公开导出键集合保持完整、根 `.gitignore` 包含 `/plugin/*.js` 与 `/plugin/lib/`，且 Git 未追踪 `plugin/*.js` 或 `plugin/lib/` 下任何编译产物）。
+- `tests/unit/`（35 个）：Node 回归套件，覆盖 Host 路由/账本/契约、轮询负载均衡与 PID 租约、故障切换（`failover-test.mjs`）、ChatGPT / Antigravity / Grok / 外部 Agent / 自定义 ACP、托管客户端与归档下载、路由自愈、配置迁移与 `gemini-oauth` 等已退役模型提供商清理（`phase2-host-test.mjs`），以及构建归属不变量（`phase6-build-ownership-test.mjs`：旧 `plugin/` 目录已不存在、根 `package.json` 为唯一包清单、`dist/` 根 21 个入口与 `dist/lib/` 29 个模块及 1 个 JSON 资源逐一对回 `src/host/` 源码、`dist/` 无临时/备份残留、`tsconfig.json` 的 `rootDirs` 只含 `src/`、21 个编译入口的公开导出键集合保持完整、根 `.gitignore` 含 `/dist/` 且无 `plugin/` 规则、`git ls-files -- dist/ plugin/` 输出为空、崩溃恢复函数与 50 个 host 模块逐字节重编比对通过）。
 - `tests/dom/`（9 个）：jsdom 与 React 渲染交互套件（`smoke.mjs`、`smoke-dom.mjs`、`smoke-refs.mjs`、`client-flows.mjs`、`compaction-dom-test.mjs`、`external-agents-dom-test.mjs`、`usage-dom.mjs`、`usage-window-dom-test.mjs`、`huawei-maas-ui-test.mjs`）。
 - `tests/helpers/`：`dsh-primitives-mock.mjs` 与 `fixtures/`（`fake-agy.mjs`、`fake-agy.cs`、`fake-grok.mjs`）。
 - `tests/manual/`（2 个）：`agent-live-test.mjs`、`google-identity-test.mjs`，需真实环境手动运行，不在 `npm test` 内。
@@ -282,11 +282,11 @@ node scripts/run-tests.mjs checks   # 仅 2 个 checks 套件（package.json 未
 - 非门禁样式审计（可选）：`node scripts/audit/check-client-css.cjs`、`node scripts/audit/check-client-css2.cjs`。
 - `tests/dom/huawei-maas-ui-test.mjs` 支持场景参数，例如 `node tests/dom/huawei-maas-ui-test.mjs discover-list`、`node tests/dom/huawei-maas-ui-test.mjs edit-provider`。
 
-CI 门禁（`.github/workflows/ci.yml`，Node 24）依次执行 `npm ci`、`npm install --prefix plugin --omit=dev ...`、`npm run build`、`Verify build outputs stay gitignored`（`git ls-files 'plugin/*.js' 'plugin/lib/'` 与 `git status --porcelain plugin/` 的输出都必须为空）、`npm run typecheck`、`npm run check:syntax`、`npm run check:dicts`、`npm run check:pack` 与 `npm test`。发布工作流（`.github/workflows/publish.yml`）在安装插件生产依赖之后也先执行 `npm run build`，再运行合并的 `typecheck`、`check:syntax`、`check:dicts`、`check:pack`、`npm test` 步骤，最后 `npm pack ./plugin`。
+CI 门禁（`.github/workflows/ci.yml`，Node 24）依次执行 `npm ci`、`npm run build`、`Verify build outputs stay gitignored`（`git ls-files 'dist/' 'plugin/'` 与 `git status --porcelain` 的输出都必须为空）、`npm run typecheck`、`npm run check:syntax`、`npm run check:dicts`、`npm run check:pack` 与 `npm test`。发布工作流（`.github/workflows/publish.yml`）读取根 `package.json` 解析版本，执行 `npm ci` 与 `npm run build`，再运行合并的 `typecheck`、`check:syntax`、`check:dicts`、`check:pack`、`npm test` 步骤，最后用 `npm pack . --pack-destination .release/npm` 把 tarball 写到 `dist/` 之外的 `.release/npm/`，artifact 上传路径同为 `.release/npm/`。
 
 ### 版本与发布
 
-- `plugin/package.json` 的 `version` 是发布批次号，不是提交计数。普通修复、重构和功能提交保持版本不变，也不单独打标签或创建 Release。
+- 根 `package.json` 的 `version` 是发布批次号，不是提交计数（当前 `0.4.6`）。普通修复、重构和功能提交保持版本不变，也不单独打标签或创建 Release。
 - 先积累一批可一起验证的用户可见修改；只有维护者明确要求发布时，才为这一批选择一个下一个语义版本号，更新清单、打包并创建同一版本的标签和 Release。
 - 撤回 `0.3.5` 至 `0.3.8` 四次连续的中间发布，把 `v0.3.4` 之后的全部修改合并为唯一的 `v0.3.5`。从该版本起，一个版本对应一份安装包；需要继续修正时，把修改留到下一个发布批次，不继续递增版本号，也不为不同构建复用同一版本号。
 
@@ -298,11 +298,11 @@ CI 门禁（`.github/workflows/ci.yml`，Node 24）依次执行 `npm ci`、`npm 
   DESIGN.md                    设计说明
   README.md                    仓库总览（本文件）
   LICENSE                      许可证（MITNC-1.0）
-  package.json                 根工具链脚本与开发依赖（private workspace，type: module）
-  package-lock.json
+  package.json                 唯一包清单（type: module；dsh.bundle/dsh.client、exports 指向 dist/、files 白名单、scripts、dependencies、devDependencies）
+  package-lock.json            依赖锁文件（全部 resolved 指向 https://registry.npmjs.org/）
   tsconfig.json                tsc --noEmit 配置
   .gitattributes
-  .gitignore                   忽略 node_modules/、scratch/、asar/、*.tgz、.release/、plugin/*.js、plugin/lib/ 等
+  .gitignore                   忽略 node_modules/、scratch/、asar/、*.tgz、.release/、整个 /dist/ 等
   .github/workflows/
     ci.yml                     构建与“产物不入库”校验、类型检查、语法/字典/pack 与 46 套件门禁
     publish.yml                标签 v* 或 workflow_dispatch 触发的 npm Trusted Publishing
@@ -310,7 +310,7 @@ CI 门禁（`.github/workflows/ci.yml`，Node 24）依次执行 `npm ci`、`npm 
   scratch/                     本地 gitignore 草稿区（一次性补丁/日志，不是自动化测试）
 src/                           全部可编辑代码（src/host 50 个 .ts + 1 个 .json；src/client 42 个 .ts/.tsx）
   types/dsh-env.d.ts
-  host/                        21 个顶层 Host TS 入口 + 29 个 lib TS 模块 + 1 个 JSON（构建后即 plugin/ 中全部 Host JS）
+  host/                        21 个顶层 Host TS 入口 + 29 个 lib TS 模块 + 1 个 JSON（构建后即 dist/ 中全部 Host JS）
     index.ts                   Host 组装入口：Config、apply、路由/账本/故障切换接线与 re-export
     agent-entry.ts             可选 provider-agents 组件入口（转出 grok-agent）
     grok-agent.ts              Grok Build 子代理 Host 实现与设置页路由
@@ -353,31 +353,35 @@ src/                           全部可编辑代码（src/host 50 个 .ts + 1 �
       providers/              提供商卡片、添加/编辑/账号弹窗、模型列表/压缩/换号
       agents/                 Agent 提供商卡片、外部 Agent、托管客户端面板
       usage/                  用量与余额分屏、HoverCard、趋势条
-plugin/                       发布到 npm 的运行时包（零新增运行时依赖）
-                              Git 只追踪 15 个手写静态清单与资源；全部 51 个 .js（21 个顶层入口 + 29 个 lib 模块 + 1 个 client.js）
-                              均由 npm run build 生成，勿手改；根 .gitignore 的 /plugin/*.js 与 /plugin/lib/ 忽略这些产物，不再入库
+dist/                         npm run build 的整目录产物（Git 忽略、不提交；新克隆不存在，由构建自动创建）
+                              全部 51 个 .js（21 个顶层入口 + 29 个 lib 模块 + 1 个 client.js）与 1 个 JSON 资源均由构建生成，勿手改
   21 个顶层 .js               npm run build 从 src/host/*.ts 生成（index.js、agent-entry.js、grok-agent.js、
-                              google-agent.js、agent-accounts.js、account-balancer.js、account-leases.js、
-                              agent-clients.js、external-agents.js、agy-acp-proxy.js、grok-acp-proxy.js、
-                              external-acp-proxy.js、chatgpt.js、compaction.js、external-compaction.js、
-                              failure-classification.js、usage-hooks.js、usage-spool.js、browser-open.js、
-                              handoff-title.js、handoff-permissions.js）
+                               google-agent.js、agent-accounts.js、account-balancer.js、account-leases.js、
+                               agent-clients.js、external-agents.js、agy-acp-proxy.js、grok-acp-proxy.js、
+                               external-acp-proxy.js、chatgpt.js、compaction.js、external-compaction.js、
+                               failure-classification.js、usage-hooks.js、usage-spool.js、browser-open.js、
+                               handoff-title.js、handoff-permissions.js）
   client.js                   esbuild 单文件产物（由 src/client/ 生成，勿手改）
   lib/                        npm run build 从 src/host/lib/ 生成（Git 忽略）
     core/ proxy/ llm/ usage/ routing/ agents/ clients/   （29 个 JS + clients/locked-registry.json）
-  package.json                包清单与发布元数据（手写静态资产）
-  cordis.patch.yml            加载内置 @sirnple/dsh-acp-adapter 与本包组件（手写静态资产）
-  provider-catalog.json       模型/Agent 提供商目录（手写静态资产）
-  locale/                     en.json、zh.json（市场摘要与界面文案，手写静态资产）
-  assets/guide/               脱敏演示动图/封面（main-agent、usage-hover；手写静态资产）
-  assets/icon-180.png         市场封面位图（手写静态资产）
-  icon.svg、screenshots.json、LICENSE   手写静态资产
-  README.md                   面向最终用户的场景式使用说明（随 npm 发布，手写静态资产）
-  DEVELOPMENT.md              开发者协议、结构与验证说明（手写静态资产）
+  .host-build-tmp/、.host-build-old/、.client-build-*.js   构建临时/崩溃恢复条目（点开头，check-syntax 跳过，npm 打包排除）
+包根静态文件（手写、Git 追踪、随 npm 发布）：
+  package.json                唯一包清单与发布元数据：exports 指向 dist/，files 白名单为 dist/** 加下列静态文件
+  cordis.patch.yml            加载内置 @sirnple/dsh-acp-adapter 与本包组件
+  provider-catalog.json       模型/Agent 提供商目录
+  locale/                     en.json、zh.json（市场摘要与界面文案；meta.detail = PLUGIN_GUIDE.md）
+  assets/icon-180.png         市场封面位图
+  assets/guide/               脱敏演示动图/封面（main-agent、usage-hover）
+  icon.svg、screenshots.json   图标与市场截图清单
+  README.md                   仓库总览（本文件，npm 自动附带）
+  PLUGIN_GUIDE.md             面向最终用户的场景式使用说明（列出在 files 中，市场详情页读取它）
+  LICENSE                     许可证（npm 自动附带；不在 files 白名单中）
+  assets/icon-512.png         仓库用大图标（不随 npm 发布，check-pack 拒绝其进入 tarball）
+  docs/DEVELOPMENT.md         开发者协议、结构与验证说明（不随 npm 发布）
 scripts/
-  build.mjs                   esbuild 构建 src/host（临时目录 + 原子替换 + 回滚）与 client 单文件并收尾语法检查
-  check-syntax.mjs            递归 node --check plugin/（跳过 node_modules 与点开头的临时/备份目录）
-  check-pack.mjs              临时目录 npm pack ./plugin 并校验打包闭包
+  build.mjs                   esbuild 构建 src/host 到 dist/（临时目录 + 原子替换 + 回滚）与 dist/client.js 并收尾语法检查；冷启动自动创建 dist/
+  check-syntax.mjs            递归 node --check dist/（跳过 node_modules 与点开头的临时/备份目录；dist/ 缺失或 0 个 JS 时非零退出）
+  check-pack.mjs              临时目录 npm pack . 并校验打包闭包（67 个条目、51 个 JS、泄漏路径拒绝）
   run-tests.mjs               tests/{checks,unit,dom} 统一运行器
   audit/                      check-client-css.cjs、check-client-css2.cjs（非门禁样式审计）
   render-icon.py              图标渲染脚本
@@ -391,9 +395,9 @@ tests/
   dom/                        9 个 jsdom 回归套件
   helpers/                    测试替身 dsh-primitives-mock.mjs 与 fixtures/
   manual/                     2 个真实环境手动脚本
-docs/                         设计/迁移/市场与人工验证文档
+docs/                         设计/迁移/市场与人工验证文档；DEVELOPMENT.md 为开发者参考（不随 npm 发布）
 research/                     pi-ai/loader/remote 调查笔记与生成脚本
-assets/                       市场图标位图（icon-180.png、icon-512.png）
+assets/                       市场图标位图（icon-180.png、icon-512.png）与 assets/guide/ 演示素材
 ```
 
 ## 边界

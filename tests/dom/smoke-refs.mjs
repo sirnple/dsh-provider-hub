@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
 import { mockDshPrimitives } from '../helpers/dsh-primitives-mock.mjs'
 
-const CLIENT = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
+const CLIENT = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1:55099/' })
 const { window } = dom
 for (const key of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'Node', 'Element', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage']) {

@@ -1,5 +1,5 @@
 // Headless smoke test for the provider-accounts browser half.
-// Loads plugin/client.js the way the DSH module loader would, runs the plugin's
+// Loads dist/client.js the way the DSH module loader would, runs the plugin's
 // apply() against a stub Cordis context, then renders the registered settings
 // page with react-dom/server to catch render-time crashes and assert copy.
 import { readFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 const require = createRequire(import.meta.url)
-const CLIENT = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
+const CLIENT = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
 const NS = 'provider-accounts'
 const PI = 'llm-pi-ai'
 

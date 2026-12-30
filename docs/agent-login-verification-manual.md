@@ -1,7 +1,7 @@
 # 12 家 Agent 提供商登录实机验证手册
 
 - **用途**：供 `desktop-qa` 在真实桌面浏览器与真实官方 12 家 Agent CLI 上逐项验收登录体验；第三部分表格在实机操作后填写。
-- **代码口径（2026-12-29 快照）**：`plugin/external-agents.js`、`plugin/google-agent.js`、`plugin/grok-agent.js`、`plugin/browser-open.js`、`plugin/client.js`、`plugin/provider-catalog.json`。若实机界面与本文文案不一致，先按「1.1 生效确认」排除旧前端 bundle，再把差异记入第三部分。
+- **代码口径（2026-12-29 快照）**：`dist/external-agents.js`、`dist/google-agent.js`、`dist/grok-agent.js`、`dist/browser-open.js`、`dist/client.js`、`provider-catalog.json`。若实机界面与本文文案不一致，先按「1.1 生效确认」排除旧前端 bundle，再把差异记入第三部分。
 - **平台与路径约定**：
   - `$DSH_HOME` 未设置时为 `%USERPROFILE%\.dsh`（macOS / Linux 为 `~/.dsh`）。
   - `<H>` 表示隔离账号目录。外部 10 家新账号默认为 `$DSH_HOME\provider-agent-auth\<providerId>\<accountId>`；Grok 新账号为 `$DSH_HOME\provider-agent-auth\grok-login-<时间戳>`；Antigravity 为 `%USERPROFILE%\.dsh-provider-google-accounts\google-<时间戳>`（不在 `$DSH_HOME` 下）。
@@ -58,7 +58,7 @@ fetch('/api/provider-external-agents').then(r => r.json()).then(b =>
 
 ### 1.2 默认浏览器登录与重复账号提醒检查
 
-`plugin/browser-open.js` 始终使用系统默认浏览器打开官方 HTTPS 登录页：Windows 使用绝对路径 `%SystemRoot%\System32\rundll32.exe url.dll,FileProtocolHandler <url>`，macOS 使用 `open <url>`，Linux 使用 `xdg-open <url>`。自动化测试通过设置 `DSH_PROVIDER_HUB_NO_BROWSER=1` 抑制弹窗（`openSystemBrowser()` 返回 false）；真实登录验证不要设置该变量。插件不再强制使用 `--inprivate` / `--incognito` / `-private-window`，也不注入 `$BROWSER` preload 或 `.browser-shim\rundll32.exe`。
+`dist/browser-open.js` 始终使用系统默认浏览器打开官方 HTTPS 登录页：Windows 使用绝对路径 `%SystemRoot%\System32\rundll32.exe url.dll,FileProtocolHandler <url>`，macOS 使用 `open <url>`，Linux 使用 `xdg-open <url>`。自动化测试通过设置 `DSH_PROVIDER_HUB_NO_BROWSER=1` 抑制弹窗（`openSystemBrowser()` 返回 false）；真实登录验证不要设置该变量。插件不再强制使用 `--inprivate` / `--incognito` / `-private-window`，也不注入 `$BROWSER` preload 或 `.browser-shim\rundll32.exe`。
 
 **新增账号的重复检测与提醒**：新增账号在官方登录完成后，插件按识别到的账号公开身份与已添加账号比对。发现重复时自动拒绝重复入库，删除本次临时隔离目录（ChatGPT / Gemini OAuth 清理新槽位凭据），返回 `code: 'ACCOUNT_ALREADY_EXISTS'`（`duplicate: true`）；登录弹窗保持打开并显示以下提醒（`<身份>` 为已存在账号的显示标签或公开身份）：
 
@@ -510,9 +510,9 @@ Get-ChildItem (Join-Path $dsh 'provider-agent-auth') -Directory -Filter 'grok-lo
 | 2 | 无痕路径 | 本机探针设 `DSH_PROVIDER_HUB_NO_BROWSER=1` | browser trace `opened` 全为 `false`；插件返回 `browserOpened: true` 仅代表捕获到 URL | 另做允许实际拉起窗口的目视核验，或在手册写明未目视 | 浏览器选择与参数探针记录 | 验收缺口 |
 | 3 | CodeBuddy `selfhosted` | 临时目录启动 `methodId=selfhosted`（未传企业域名） | `authUrl` 主机为 `www.codebuddy.ai`，与 `external` 相同 | 企业域名登录应指向企业主机，或在手册写明本次未提供企业域 | `codebuddy` 4 方式实测响应 | 功能未证实 |
 | 4 | CodeBuddy / Antigravity | 取消登录流程 | 账号子目录与文件已清空，但空父容器目录（`provider-agent-auth/codebuddy`、`.dsh-provider-google-accounts`）保留 | 若口径是严格零残留，应说明空父容器目录行为 | 取消后目录检查记录 | 低 |
-| 5 | Kiro CLI | Windows 打开「＋ 添加提供商」选中 Kiro CLI | 面板显示「未安装 / 安装 v3.0.0」，但注册表无 `windows-*` 分发包、`platformSupported=false` | Windows 上不提供必败安装按钮，明确提示 Windows 暂不支持托管 | `plugin/agent-clients.js` Kiro 分发定义 | 高（Windows 不可用） |
-| 6 | Amp | 检查 Amp 规格与登录流程 | ACP 运行使用 `amp-acp`，登录却需要独立系统命令 `amp`（`amp login`） | 界面明确提示需独立安装 `amp` 二进制，仅装托管包不够 | `plugin/external-agents.js` `amp.loginCli` | 中 |
-| 7 | JetBrains Junie | 检查 Junie 规格与登录流程 | `cli-interactive` 不弹浏览器，需在终端手动运行 `junie` | 手册保持该说明，不写成自动弹页 | `plugin/external-agents.js` `junie.loginFlow` | 中（易用性） |
+| 5 | Kiro CLI | Windows 打开「＋ 添加提供商」选中 Kiro CLI | 面板显示「未安装 / 安装 v3.0.0」，但注册表无 `windows-*` 分发包、`platformSupported=false` | Windows 上不提供必败安装按钮，明确提示 Windows 暂不支持托管 | `dist/agent-clients.js` Kiro 分发定义 | 高（Windows 不可用） |
+| 6 | Amp | 检查 Amp 规格与登录流程 | ACP 运行使用 `amp-acp`，登录却需要独立系统命令 `amp`（`amp login`） | 界面明确提示需独立安装 `amp` 二进制，仅装托管包不够 | `dist/external-agents.js` `amp.loginCli` | 中 |
+| 7 | JetBrains Junie | 检查 Junie 规格与登录流程 | `cli-interactive` 不弹浏览器，需在终端手动运行 `junie` | 手册保持该说明，不写成自动弹页 | `dist/external-agents.js` `junie.loginFlow` | 中（易用性） |
 | 8 | UI 视口矩阵 | 对照手册 1.3 要求 | Chromium 几何审计仅测 `1280×820` 与 `420×740`（252/252 通过，62 audits `issueCount=0`） | `1440×900`、`1280×720`、`1024×640` 与 `125%`/`150%` 系统缩放待补测 | Playwright Chromium UI 审计结果 | 验收缺口 |
 | 9 | 输入框权限按钮防闪烁 | 活跃窗口输入验证 | 仅 vitest 单测通过（`architecture.spec.ts` 6/6 + `agent-control-flicker.spec.ts` 1/1），未在活跃 `:58976` 输入框实机键入 | 手册写明「单测与构建产物通过，活跃桌面打字待人工实测」 | `dsh-acp-adapter` vitest 与 `lib/client.js` 核验 | 验收缺口 |
-| 10 | `llm-pi-ai` 模型提供商 | 检查 `account-balancer.js` 与 `client.js` `LLM_NS` | 多账号新会话负载均衡覆盖 12 家 Agent 与 ChatGPT 订阅（OAuth），不覆盖 `llm-pi-ai` API Key 模型路由 | 手册写清适用范围边界，不表述为已覆盖全部模型提供商 | `plugin/account-balancer.js`、`plugin/client.js` | 说明项 |
+| 10 | `llm-pi-ai` 模型提供商 | 检查 `account-balancer.js` 与 `client.js` `LLM_NS` | 多账号新会话负载均衡覆盖 12 家 Agent 与 ChatGPT 订阅（OAuth），不覆盖 `llm-pi-ai` API Key 模型路由 | 手册写清适用范围边界，不表述为已覆盖全部模型提供商 | `dist/account-balancer.js`、`dist/client.js` | 说明项 |

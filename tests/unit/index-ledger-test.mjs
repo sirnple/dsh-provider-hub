@@ -1,10 +1,10 @@
-// Ledger/failover/ACP-poll regression against the real plugin/index.js host entry.
+// Ledger/failover/ACP-poll regression against the real dist/index.js host entry.
 // Only fake ctx services and temp DSH_HOME stores are used; no network calls.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Config, MAX_MODELS_PER_ACCOUNT, apply } from '../../plugin/index.js'
-import { writeUsageEvent } from '../../plugin/usage-spool.js'
+import { Config, MAX_MODELS_PER_ACCOUNT, apply } from '../../dist/index.js'
+import { writeUsageEvent } from '../../dist/usage-spool.js'
 
 let passed = 0
 const failures = []

@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import { JSDOM } from 'jsdom'
 import { mockDshPrimitives } from '../helpers/dsh-primitives-mock.mjs'
 
-const CLIENT = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
+const CLIENT = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
 const NS = 'provider-accounts'
 const PI = 'llm-pi-ai'
 const failures = []

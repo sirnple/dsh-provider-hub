@@ -13,7 +13,7 @@ process.env.LOCALAPPDATA = join(ROOT, 'no-host-apps')
 process.env.USERPROFILE = join(ROOT, 'no-host-home')
 process.env.HOME = join(ROOT, 'no-host-home')
 process.env.PATH = join(ROOT, 'no-host-path')
-const moduleUrl = new URL('../../plugin/index.js', import.meta.url).href
+const moduleUrl = new URL('../../dist/index.js', import.meta.url).href
 let sequence = 0
 
 /** A fresh copy of the plugin module, so its in-memory ledger starts empty. */

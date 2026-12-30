@@ -4,7 +4,7 @@ import {
   handoffSourceForStep,
   installHandoffPermissions,
   permissionKnobsFromEvents,
-} from '../../plugin/handoff-permissions.js'
+} from '../../dist/handoff-permissions.js'
 
 function fakeSession(id, events = []) {
   return {

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Zero-network, temp-isolated regression suite for the managed Agent CLI
- * installer (`plugin/agent-clients.js`) and its launch/route integrations in
- * `plugin/external-agents.js` and `plugin/grok-agent.js`.
+ * installer (`dist/agent-clients.js`) and its launch/route integrations in
+ * `dist/external-agents.js` and `dist/grok-agent.js`.
  *
  * Run: node scratch/agent-clients-test.mjs
  *
@@ -31,16 +31,16 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import * as clients from '../../plugin/agent-clients.js'
+import * as clients from '../../dist/agent-clients.js'
 import {
   buildManagedGrokNodeUpstreamConfig,
   grokSpawnSpec,
   resolveGrokCommand,
   resolveGrokLaunch,
   apply as applyGrokAgent,
-} from '../../plugin/grok-agent.js'
-import { externalAgentSpec, resolveExternalAgentLaunch } from '../../plugin/external-agents.js'
-import { resolveAgy } from '../../plugin/google-agent.js'
+} from '../../dist/grok-agent.js'
+import { externalAgentSpec, resolveExternalAgentLaunch } from '../../dist/external-agents.js'
+import { resolveAgy } from '../../dist/google-agent.js'
 
 const {
   MANAGED_CLIENT_IDS,
@@ -1810,7 +1810,7 @@ async function main() {
     same(projected.agents.grok.catalogId, 'grok-build')
     same(projected.agents.grok.runtime, 'grok')
     same(projected.agents.grok.command, process.execPath)
-    const proxyPath = fileURLToPath(new URL('../../plugin/grok-acp-proxy.js', import.meta.url))
+    const proxyPath = fileURLToPath(new URL('../../dist/grok-acp-proxy.js', import.meta.url))
     eq(projected.agents.grok.args, [proxyPath, process.execPath, grokNodeEntry, '--allow', projected.agents.grok.args[4], 'agent', '--no-leader', 'stdio'])
     same(projected.agents.grok.args[1], process.execPath)
     same(projected.agents.grok.args[2], grokNodeEntry)
@@ -2678,7 +2678,7 @@ async function main() {
       same(googleProfile.catalogId, 'antigravity-acp')
       same(googleProfile.runtime, 'antigravity')
       same(googleProfile.command, process.execPath)
-      same(googleProfile.args[0], fileURLToPath(new URL('../../plugin/agy-acp-proxy.js', import.meta.url)))
+      same(googleProfile.args[0], fileURLToPath(new URL('../../dist/agy-acp-proxy.js', import.meta.url)))
       same(googleProfile.args[1], routeSystemAgy, 'use-system projects the system agy.exe path')
       eq(googleProfile.args.slice(2), [
         'acp', '--disable-telemetry', '--include-default-customizations=false',

@@ -1,14 +1,14 @@
 // Flow test for the redesigned provider-accounts settings page: add a catalog
 // provider, add a custom endpoint with discovery, manage accounts (add,
 // activate, edit, remove), edit a provider, delete it with its keys, failover
-// conflict reporting and the read-only state. Mounts plugin/client.js in jsdom
+// conflict reporting and the read-only state. Mounts dist/client.js in jsdom
 // with the official primitives replaced by their role-preserving mock.
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
 import { mockDshPrimitives } from '../helpers/dsh-primitives-mock.mjs'
 
-const CLIENT = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
+const CLIENT = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
 const NS = 'provider-accounts'
 const PI = 'llm-pi-ai'
 

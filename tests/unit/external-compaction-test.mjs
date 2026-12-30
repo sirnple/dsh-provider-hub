@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { buildUpstreamConfig } from '../../plugin/agent-accounts.js'
+import { buildUpstreamConfig } from '../../dist/agent-accounts.js'
 import {
   AGY_COMPACTION_ENV, GROK_COMPACTION_ENV, antigravityCompactionValue,
   bindExternalCompactionPolicy, childCompactionEnv, grokCompactionValue,
   normalizeAgentProviderOverrides, notifyExternalCompactionChanged,
   scheduleOutsideHotReload, subscribeExternalCompaction, withExternalCompaction,
-} from '../../plugin/external-compaction.js'
+} from '../../dist/external-compaction.js'
 
 let checks = 0
 const check = (condition, label, detail) => { assert.ok(condition, detail === undefined ? label : `${label}: ${String(detail)}`); checks += 1; console.log(`PASS  ${label}`) }

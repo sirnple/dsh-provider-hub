@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { classifyHttpFailure, isAccountFailoverCode } from '../../plugin/failure-classification.js'
-import agentPlugin, { Config, apply, inject, name, resolveGrokCommand } from '../../plugin/agent-entry.js'
-import { RETIRED_MODEL_PROVIDERS, retireModelProviderEntries } from '../../plugin/index.js'
+import { classifyHttpFailure, isAccountFailoverCode } from '../../dist/failure-classification.js'
+import agentPlugin, { Config, apply, inject, name, resolveGrokCommand } from '../../dist/agent-entry.js'
+import { RETIRED_MODEL_PROVIDERS, retireModelProviderEntries } from '../../dist/index.js'
 
 let passed = 0
 async function check(label, fn) {
@@ -82,7 +82,7 @@ await check('disabled AgentProvider registers no provider', () => {
   assert.equal(providers.size, 0)
 })
 await check('model Host no longer imports/registers Grok or Antigravity adapters', () => {
-  const host = readFileSync(new URL('../../plugin/index.js', import.meta.url), 'utf8')
+  const host = readFileSync(new URL('../../dist/index.js', import.meta.url), 'utf8')
   for (const forbidden of ['./grok.js', './antigravity.js', 'createGrokAdapter', 'bindGrokAdapter', 'createAntigravityRuntime', 'provider-accounts-grok']) {
     assert.equal(host.includes(forbidden), false, `stale Host reference: ${forbidden}`)
   }
@@ -92,17 +92,20 @@ await check('model Host no longer imports/registers Grok or Antigravity adapters
   assert.deepEqual([...RETIRED_MODEL_PROVIDERS], ['grok-build', 'antigravity-acp', 'gemini-oauth'])
   assert.equal(host.includes("CHATGPT_PROVIDER], bindChatGptAdapter"), true)
   assert.equal(host.includes("GEMINI_PROVIDER], bindGeminiAdapter"), false)
-  const pkg = JSON.parse(readFileSync(new URL('../../plugin/package.json', import.meta.url), 'utf8'))
-  assert.match(pkg.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/, `plugin/package.json version is valid SemVer: ${pkg.version}`)
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+  assert.match(pkg.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/, `package.json version is valid SemVer: ${pkg.version}`)
   assert.deepEqual(Object.keys(pkg.dependencies ?? {}), ['@sirnple/dsh-acp-adapter'], 'plugin runtime depends only on the ACP adapter')
   assert.ok(!pkg.files.includes('grok.js'))
   assert.ok(!pkg.files.includes('antigravity.js'))
-  assert.ok(pkg.files.includes('grok-agent.js'))
-  assert.ok(pkg.files.includes('google-agent.js'))
-  assert.ok(statSync(new URL('../../plugin/grok-agent.js', import.meta.url)).isFile())
+  assert.ok(pkg.files.includes('dist/**'), 'package.json files whitelist ships the whole compiled dist/ tree')
+  assert.ok(pkg.files.includes('PLUGIN_GUIDE.md'), 'package.json files whitelist ships PLUGIN_GUIDE.md')
+  assert.equal(pkg.exports?.['.'], './dist/index.js', 'package.json main export points at dist/index.js')
+  assert.equal(pkg.exports?.['./agent'], './dist/agent-entry.js', 'package.json agent export points at dist/agent-entry.js')
+  assert.ok(statSync(new URL('../../dist/grok-agent.js', import.meta.url)).isFile())
+  assert.ok(statSync(new URL('../../dist/google-agent.js', import.meta.url)).isFile())
 })
 await check('bundle ships two enabled Agent rows pointing to the same provider and tool', () => {
-  const patch = readFileSync(new URL('../../plugin/cordis.patch.yml', import.meta.url), 'utf8')
+  const patch = readFileSync(new URL('../../cordis.patch.yml', import.meta.url), 'utf8')
   assert.ok(patch.includes('id: provider-agents'))
   assert.ok(patch.includes('name: "@sirnple/dsh-provider-hub/agent"'))
   assert.ok(patch.includes('id: tool-provider-agents-grok'))
@@ -112,7 +115,7 @@ await check('bundle ships two enabled Agent rows pointing to the same provider a
   assert.equal((patch.match(/disabled: true/g) ?? []).length, 0)
 })
 await check('settings page renders an Agent provider catalog and status card with live test control', () => {
-  const client = readFileSync(new URL('../../plugin/client.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../../dist/client.js', import.meta.url), 'utf8')
   for (const marker of [
     'AgentProvidersCard',
     '/api/provider-agents-status',

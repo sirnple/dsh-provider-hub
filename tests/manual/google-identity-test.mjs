@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { listGoogleUsageAccounts, refreshGoogleSystemIdentity, resolveAgy } from '../../plugin/google-agent.js'
+import { listGoogleUsageAccounts, refreshGoogleSystemIdentity, resolveAgy } from '../../dist/google-agent.js'
 
 const email = await refreshGoogleSystemIdentity(resolveAgy(''))
 assert.match(email, /^[^\s@]+@[^\s@]+$/)

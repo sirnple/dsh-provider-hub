@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { registerGoogleAgent } from '../../plugin/google-agent.js'
+import { registerGoogleAgent } from '../../dist/google-agent.js'
 
 const previousNoBrowser = process.env.DSH_PROVIDER_HUB_NO_BROWSER
 process.env.DSH_PROVIDER_HUB_NO_BROWSER = '1'
@@ -25,7 +25,7 @@ if (process.platform === 'win32') {
 } else {
   writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, { mode: 0o755 })
 }
-const proxy = fileURLToPath(new URL('../../plugin/agy-acp-proxy.js', import.meta.url))
+const proxy = fileURLToPath(new URL('../../dist/agy-acp-proxy.js', import.meta.url))
 process.env.FAKE_AGY_NODE = process.execPath
 process.env.FAKE_AGY_SCRIPT = fixture
 try {

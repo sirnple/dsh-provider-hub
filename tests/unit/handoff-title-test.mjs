@@ -4,7 +4,7 @@ import {
   handoffTitleFromDocument,
   handoffTitleFromEvent,
   installHandoffTitles,
-} from '../../plugin/handoff-title.js'
+} from '../../dist/handoff-title.js'
 
 const fresh = {
   type: 'user/message',

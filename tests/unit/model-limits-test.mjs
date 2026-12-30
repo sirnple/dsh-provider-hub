@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { modelLimitsFromInfo } from '../../plugin/index.js'
+import { modelLimitsFromInfo } from '../../dist/index.js'
 
 const limits = (info) => modelLimitsFromInfo('chatgpt', 'gpt-6.2-astra', info)
 assert.deepEqual(limits({ context: { contextWindow: 400_000 }, defaultMaxTokens: 128_000 }), {

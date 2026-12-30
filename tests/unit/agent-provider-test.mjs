@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import plugin, { apply, Config, name, inject } from '../../plugin/agent-entry.js'
+import plugin, { apply, Config, name, inject } from '../../dist/agent-entry.js'
 
 const fixture = fileURLToPath(new URL('../helpers/fixtures/fake-grok.mjs', import.meta.url))
 const workdir = fileURLToPath(new URL('../helpers/fixtures/', import.meta.url))

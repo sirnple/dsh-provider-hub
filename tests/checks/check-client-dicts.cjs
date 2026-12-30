@@ -6,7 +6,7 @@
 // - Every dictionary key must be reachable from source: either as a `t('key')`
 //   argument or as a quoted string literal (a lookup-table value, for example
 //   GAUGE_LABEL_KEYS) in a non-locale source file. Otherwise it is dead copy.
-// - The built plugin/client.js must exist and carry every current key, so the
+// - The built dist/client.js must exist and carry every current key, so the
 //   check never validates a stale bundle.
 const fs = require('node:fs')
 const path = require('node:path')
@@ -15,7 +15,7 @@ const ts = require('typescript')
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const CLIENT_ROOT = path.join(REPO_ROOT, 'src', 'client')
 const LOCALES = ['en.ts', 'zh.ts'].map((name) => path.join(CLIENT_ROOT, 'locales', name))
-const BUILT_CLIENT = path.join(REPO_ROOT, 'plugin', 'client.js')
+const BUILT_CLIENT = path.join(REPO_ROOT, 'dist', 'client.js')
 
 function collectSourceFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

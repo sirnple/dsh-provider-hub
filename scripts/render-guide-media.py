@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "plugin" / "assets" / "guide"
+OUT = ROOT / "assets" / "guide"
 OUT.mkdir(parents=True, exist_ok=True)
 
 S = 2

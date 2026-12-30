@@ -3,7 +3,7 @@
 // - public export surface and shared login constants stay stable
 // - login-runner owns TTL timers, cleanup callbacks and registry disposal
 // - acp-projection owns editor-context tracking, HMR retry and no-op detection
-// - external profiles point at the real plugin/external-acp-proxy.js
+// - external profiles point at the real dist/external-acp-proxy.js
 // - index.js no longer performs the duplicate external startup projection
 // - Grok managed Node mode mutations project one active route with Node args
 import assert from 'node:assert/strict'
@@ -12,28 +12,28 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import * as externalAgents from '../../plugin/external-agents.js'
-import * as googleAgent from '../../plugin/google-agent.js'
-import * as grokAgent from '../../plugin/grok-agent.js'
-import { apply as applyGrokAgent } from '../../plugin/grok-agent.js'
+import * as externalAgents from '../../dist/external-agents.js'
+import * as googleAgent from '../../dist/google-agent.js'
+import * as grokAgent from '../../dist/grok-agent.js'
+import { apply as applyGrokAgent } from '../../dist/grok-agent.js'
 import {
   EXTERNAL_AGENT_PROVIDERS,
   applyExternalLoadBalance,
   balanceStatePath,
   externalUsageRef,
   readExternalBalanceState,
-} from '../../plugin/account-balancer.js'
-import { GROK_DSH_ALLOW_RULE } from '../../plugin/agent-accounts.js'
-import { resolveManagedClientLaunch } from '../../plugin/agent-clients.js'
-import { leaseDir } from '../../plugin/account-leases.js'
-import { USAGE_ENV, usageSpoolDir } from '../../plugin/usage-spool.js'
+} from '../../dist/account-balancer.js'
+import { GROK_DSH_ALLOW_RULE } from '../../dist/agent-accounts.js'
+import { resolveManagedClientLaunch } from '../../dist/agent-clients.js'
+import { leaseDir } from '../../dist/account-leases.js'
+import { USAGE_ENV, usageSpoolDir } from '../../dist/usage-spool.js'
 import {
   externalAgentStatePath,
   loadExternalAgentStore,
   saveExternalAgentStore,
-} from '../../plugin/lib/agents/external-store.js'
-import { resolveExternalLeaseAccountId } from '../../plugin/lib/proxy/external-store-lite.js'
-import { resolveHostDshHome } from '../../plugin/lib/core/paths.js'
+} from '../../dist/lib/agents/external-store.js'
+import { resolveExternalLeaseAccountId } from '../../dist/lib/proxy/external-store-lite.js'
+import { resolveHostDshHome } from '../../dist/lib/core/paths.js'
 import {
   LOGIN_JOB_TTL_MS as RUNNER_LOGIN_JOB_TTL_MS,
   appendBoundedOutput,
@@ -41,14 +41,14 @@ import {
   extractDeviceCodeFromText,
   extractUrlFromText,
   stripAnsi,
-} from '../../plugin/lib/agents/login-runner.js'
+} from '../../dist/lib/agents/login-runner.js'
 import {
   createEditorContextTracker,
   findAcpAdapterEntry,
   projectAcpAgentsConfig,
   resolveConfigEditor,
   scheduleAcpProjectionWithRetry,
-} from '../../plugin/lib/agents/acp-projection.js'
+} from '../../dist/lib/agents/acp-projection.js'
 
 let passed = 0
 const failures = []
@@ -106,12 +106,12 @@ try {
     const specifiers = [...specsSource.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((match) => match[1])
     deepSame([...new Set(specifiers)], ['node:path'], 'specs.ts imports only node:path')
     check(!/\bimport\s*\(/.test(specsSource), 'specs.ts has no dynamic import')
-    const compiledSpecs = readFileSync(new URL('../../plugin/lib/agents/specs.js', import.meta.url), 'utf8')
+    const compiledSpecs = readFileSync(new URL('../../dist/lib/agents/specs.js', import.meta.url), 'utf8')
     const compiledSpecifiers = [...compiledSpecs.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((match) => match[1])
     check(compiledSpecifiers.every((specifier) => specifier.startsWith('node:')), 'compiled specs.js imports only node:*')
 
     // Structural checks target the editable TypeScript source (the compiled
-    // plugin/*.js output may normalize quote style); the export contract below
+    // dist/*.js output may normalize quote style); the export contract below
     // proves the balancer shares the same frozen spec list and lookup.
     const balancerSource = readFileSync(new URL('../../src/host/account-balancer.ts', import.meta.url), 'utf8')
     check(!balancerSource.includes('EXTERNAL_SPEC_RULES'), 'account-balancer no longer mirrors external specs')
@@ -342,7 +342,7 @@ try {
   // 4. External ACP profiles and index startup ownership
   // -------------------------------------------------------------------------
   {
-    const proxyPath = fileURLToPath(new URL('../../plugin/external-acp-proxy.js', import.meta.url))
+    const proxyPath = fileURLToPath(new URL('../../dist/external-acp-proxy.js', import.meta.url))
     const env = {
       DSH_HOME: join(ROOT, 'external-dsh'),
       HOME: join(ROOT, 'external-home'),
@@ -363,15 +363,15 @@ try {
     }
     const built = externalAgents.buildExternalAgentsUpstreamConfig({ agents: { handwritten: { name: 'Handwritten' } } }, store, env, process.platform)
     const profile = built.config.agents['github-copilot']
-    same(profile?.args?.[0], proxyPath, 'external profile args[0] is the real plugin/external-acp-proxy.js')
+    same(profile?.args?.[0], proxyPath, 'external profile args[0] is the real dist/external-acp-proxy.js')
     same(externalAgents.isExternalAgentProjectedProfile(profile), true, 'external profile is recognized as projected')
     same(built.config.agents.handwritten.name, 'Handwritten', 'external projection preserves hand-written routes')
     deepSame(built.managedRouteKeys, ['github-copilot'], 'external projection records the managed route key')
 
-    const indexSource = readFileSync(new URL('../../plugin/index.js', import.meta.url), 'utf8')
+    const indexSource = readFileSync(new URL('../../dist/index.js', import.meta.url), 'utf8')
     check(!indexSource.includes('projectExternalAgentsAcp'), 'index.js does not import or call projectExternalAgentsAcp')
     check(indexSource.includes('projectGoogleAcp(child'), 'index.js keeps its Google startup projection')
-    const externalSource = readFileSync(new URL('../../plugin/external-agents.js', import.meta.url), 'utf8')
+    const externalSource = readFileSync(new URL('../../dist/external-agents.js', import.meta.url), 'utf8')
     includes(externalSource, 'scheduleAcpProjectionWithRetry(child', 'external registration owns startup projection scheduling')
   }
 
@@ -497,7 +497,7 @@ try {
       same(config.agents.grok.runtime, 'grok', `${label}: runtime is grok`)
       same(config.agents.grok.command, process.execPath, `${label}: node mode uses the current node executable`)
       deepSame(config.agents.grok.args, [
-        fileURLToPath(new URL('../../plugin/grok-acp-proxy.js', import.meta.url)),
+        fileURLToPath(new URL('../../dist/grok-acp-proxy.js', import.meta.url)),
         process.execPath,
         entryPath,
         '--allow',
@@ -566,12 +566,12 @@ try {
   }
 
   // -------------------------------------------------------------------------
-  // 6. No runtime bridge: static plugin-root imports, no dynamic import()
+  // 6. No runtime bridge: static dist-root imports, no dynamic import()
   // -------------------------------------------------------------------------
   {
-    const libRoot = fileURLToPath(new URL('../../plugin/lib/', import.meta.url))
+    const libRoot = fileURLToPath(new URL('../../dist/lib/', import.meta.url))
     const srcRoot = fileURLToPath(new URL('../../src/host/lib/', import.meta.url))
-    same(existsSync(join(libRoot, 'core', 'plugin-runtime.js')), false, 'plugin/lib/core/plugin-runtime.js no longer exists after build')
+    same(existsSync(join(libRoot, 'core', 'plugin-runtime.js')), false, 'dist/lib/core/plugin-runtime.js no longer exists after build')
     const collect = (root, extension) => {
       const files = []
       const walk = (dir) => {
@@ -585,11 +585,11 @@ try {
       return files.sort()
     }
     const libJsFiles = collect(libRoot, /\.(?:js|mjs|cjs)$/)
-    check(libJsFiles.length > 0, 'plugin/lib contains compiled JS modules')
+    check(libJsFiles.length > 0, 'dist/lib contains compiled JS modules')
     const dynamicImportFiles = libJsFiles
       .filter((file) => /\bimport\s*\(/.test(readFileSync(file, 'utf8')))
       .map((file) => file.slice(libRoot.length))
-    deepSame(dynamicImportFiles, [], 'no plugin/lib/**/*.js file contains dynamic import()')
+    deepSame(dynamicImportFiles, [], 'no dist/lib/**/*.js file contains dynamic import()')
     const srcFiles = collect(srcRoot, /\.ts$/)
     const bridgeUsers = srcFiles
       .filter((file) => readFileSync(file, 'utf8').includes('plugin-runtime'))
@@ -620,7 +620,7 @@ try {
     same(usageSpoolDir(homeOnly), join(hostBase, 'storages', 'provider-accounts', 'acp-pending'), 'usage-spool uses the same host base directory')
     same(externalAgentStatePath({ DSH_HOME: '   ', ...homeOnly }), join(hostBase, 'provider-external-agents.json'), 'blank DSH_HOME falls back to the host base, not HOME')
 
-    const liteSource = readFileSync(new URL('../../plugin/lib/proxy/external-store-lite.js', import.meta.url), 'utf8')
+    const liteSource = readFileSync(new URL('../../dist/lib/proxy/external-store-lite.js', import.meta.url), 'utf8')
     includes(liteSource, 'resolveHostDshHome(env)', 'external-store-lite reads provider-external-agents.json via resolveHostDshHome')
     includes(liteSource, '"provider-external-agents.json"', 'external-store-lite targets provider-external-agents.json')
 

@@ -1,15 +1,16 @@
-// Recursively run `node --check` over every JavaScript module shipped in plugin/.
+// Recursively run `node --check` over every JavaScript module shipped in dist/.
 // Dot-prefixed staging and backup entries (.host-build-tmp, .host-build-old,
 // .client-build-tmp.js, .client-build-old.js) are skipped so the count covers
 // only the shipped artifacts, both inside `npm run build` and standalone.
-// Exits non-zero at the first failure and prints the offending file name.
-import { readdirSync } from 'node:fs'
+// Exits non-zero when dist/ is missing or holds no JavaScript file, and at the
+// first syntax failure, printing the offending file name.
+import { existsSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const PLUGIN_DIR = join(REPO_ROOT, 'plugin')
+const DIST_DIR = join(REPO_ROOT, 'dist')
 const EXTENSIONS = new Set(['.js', '.mjs', '.cjs'])
 
 /** @param {string} dir */
@@ -28,7 +29,16 @@ function collect(dir) {
   return out
 }
 
-const files = collect(PLUGIN_DIR).sort()
+if (!existsSync(DIST_DIR)) {
+  console.error('[check-syntax] FAIL dist/ does not exist; run `npm run build` first')
+  process.exit(1)
+}
+
+const files = collect(DIST_DIR).sort()
+if (files.length === 0) {
+  console.error('[check-syntax] FAIL no JavaScript file found under dist/')
+  process.exit(1)
+}
 let failed = 0
 for (const file of files) {
   const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' })

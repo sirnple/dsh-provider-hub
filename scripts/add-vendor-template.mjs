@@ -2,7 +2,7 @@
 // Huawei Cloud MaaS (OpenAI-compatible endpoint + API key).
 import fs from 'node:fs'
 
-const FILE = 'C:/Users/Administrator/repos/dsh-provider-hub/plugin/client.js'
+const FILE = 'C:/Users/Administrator/repos/dsh-provider-hub/dist/client.js'
 let source = fs.readFileSync(FILE, 'utf8')
 const done = []
 function once(search, replacement, label) {

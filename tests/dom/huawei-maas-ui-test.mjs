@@ -7,8 +7,8 @@ import { JSDOM } from 'jsdom'
 import { mockDshPrimitives } from '../helpers/dsh-primitives-mock.mjs'
 
 const scenario = process.argv[2] ?? 'skip'
-const CLIENT = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
-const CATALOG = fileURLToPath(new URL('../../plugin/provider-catalog.json', import.meta.url))
+const CLIENT = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
+const CATALOG = fileURLToPath(new URL('../../provider-catalog.json', import.meta.url))
 const NS = 'provider-accounts'
 const PI = 'llm-pi-ai'
 const CHINA_ENDPOINT = 'https://api.modelarts-maas.com/openai/v1'

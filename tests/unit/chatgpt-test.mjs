@@ -16,7 +16,7 @@ import {
   queryChatGptUsage,
   readChatGptTokens,
   startChatGptDevice,
-} from '../../plugin/chatgpt.js'
+} from '../../dist/chatgpt.js'
 
 const realFetch = globalThis.fetch
 const jwt = (claims) => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.y`
@@ -331,7 +331,7 @@ try {
     const home = mkdtempSync(join(tmpdir(), 'dsh-provider-hub-chatgpt-'))
     rmSync(home, { recursive: true, force: true })
     process.env.DSH_HOME = home
-    const { apply, Config } = await import(`../../plugin/index.js?chatgpt=${Date.now()}`)
+    const { apply, Config } = await import(`../../dist/index.js?chatgpt=${Date.now()}`)
     const { readFileSync } = await import('node:fs')
     let usageGets = 0
     globalThis.fetch = async (url) => {

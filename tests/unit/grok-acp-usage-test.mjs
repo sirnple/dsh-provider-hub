@@ -20,10 +20,10 @@ import {
   usageSpoolDir,
   USAGE_ENV,
   writeUsageEvent,
-} from '../../plugin/usage-spool.js'
-import { normalizedTokenUsage } from '../../plugin/usage-hooks.js'
-import { buildUpstreamConfig, GROK_DSH_ALLOW_RULE, loadStore } from '../../plugin/agent-accounts.js'
-import { grokUsageRef, sanitizeAcpRequest } from '../../plugin/grok-acp-proxy.js'
+} from '../../dist/usage-spool.js'
+import { normalizedTokenUsage } from '../../dist/usage-hooks.js'
+import { buildUpstreamConfig, GROK_DSH_ALLOW_RULE, loadStore } from '../../dist/agent-accounts.js'
+import { grokUsageRef, sanitizeAcpRequest } from '../../dist/grok-acp-proxy.js'
 
 let checks = 0
 const ok = (value, message) => { checks += 1; assert.ok(value, message) }
@@ -31,7 +31,7 @@ const eq = (actual, expected, message) => { checks += 1; assert.equal(actual, ex
 const deep = (actual, expected, message) => { checks += 1; assert.deepEqual(actual, expected, message) }
 
 const root = mkdtempSync(join(tmpdir(), 'provider-hub-grok-usage-'))
-const proxyPath = fileURLToPath(new URL('../../plugin/grok-acp-proxy.js', import.meta.url))
+const proxyPath = fileURLToPath(new URL('../../dist/grok-acp-proxy.js', import.meta.url))
 const previousDshHome = process.env.DSH_HOME
 
 // Observed raw Grok 1.0.116 readings, with the extra _meta/modelUsage fields.

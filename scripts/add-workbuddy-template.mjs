@@ -2,7 +2,7 @@
 // per-template hint layout (one hint per vendor, not one for all of them).
 import fs from 'node:fs'
 
-const FILE = 'C:/Users/Administrator/repos/dsh-provider-hub/plugin/client.js'
+const FILE = 'C:/Users/Administrator/repos/dsh-provider-hub/dist/client.js'
 let source = fs.readFileSync(FILE, 'utf8')
 const done = []
 function once(search, replacement, label) {

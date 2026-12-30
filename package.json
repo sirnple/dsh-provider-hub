@@ -1,8 +1,51 @@
 {
-  "name": "dsh-provider-hub-workspace",
-  "private": true,
+  "name": "@sirnple/dsh-provider-hub",
+  "version": "0.4.6",
   "type": "module",
-  "description": "Development toolchain for @sirnple/dsh-provider-hub: typecheck, build, checks and tests.",
+  "description": "Provider hub for DeepSeek Harness with account management, failover, usage tracking, native ACP Agents and the required ACP adapter dependency.",
+  "icon": "./assets/icon-180.png",
+  "exports": {
+    ".": "./dist/index.js",
+    "./agent": "./dist/agent-entry.js",
+    "./client": "./dist/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/**",
+    "!dist/.host-build-tmp/**",
+    "!dist/.host-build-old/**",
+    "!dist/.client-build-*.js",
+    "provider-catalog.json",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "PLUGIN_GUIDE.md",
+    "assets/icon-180.png",
+    "assets/guide/main-agent.gif",
+    "assets/guide/main-agent.png",
+    "assets/guide/usage-hover.gif",
+    "assets/guide/usage-hover.png",
+    "screenshots.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
@@ -15,13 +58,59 @@
     "test:dom": "node scripts/run-tests.mjs dom",
     "test": "node scripts/run-tests.mjs all"
   },
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "sirnple",
+  "homepage": "https://github.com/sirnple/dsh-provider-hub#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sirnple/dsh-provider-hub.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sirnple/dsh-provider-hub/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "provider",
+    "accounts",
+    "usage",
+    "oauth",
+    "grok",
+    "chatgpt",
+    "gemini",
+    "google",
+    "antigravity",
+    "acp"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.2"
+  },
+  "dependencies": {
+    "@sirnple/dsh-acp-adapter": "0.4.0-rc.2.1-sirnple.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-compaction-basic": "^0.4.0-rc.2",
+    "@deepseek-ai/schemastery": "^3.18.5"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-compaction-basic": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
   "devDependencies": {
-    "@deepseek-ai/schemastery": "^3.18.5",
+    "@deepseek-ai/schemastery": "^3.21.0",
     "@types/node": "^24.0.0",
     "esbuild": "^0.25.0",
     "jsdom": "^29.1.1",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "^5.7.0"
   }
 }

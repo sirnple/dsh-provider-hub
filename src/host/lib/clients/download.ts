@@ -17,7 +17,7 @@ import {
 
 function resolveAgentClientsUserAgent(): string {
   try {
-    const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8'))
+    const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf8'))
     const version = typeof pkg?.version === 'string' ? pkg.version.trim() : ''
     if (version.length > 0) return `dsh-provider-hub-agent-clients/${version}`
   } catch {}

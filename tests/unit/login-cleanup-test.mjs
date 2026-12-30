@@ -9,10 +9,10 @@ import { join } from 'node:path'
 import {
   LOGIN_JOB_TTL_MS as GOOGLE_LOGIN_JOB_TTL_MS,
   registerGoogleAgent,
-} from '../../plugin/google-agent.js'
-import { LOGIN_JOB_TTL_MS as GROK_LOGIN_JOB_TTL_MS, apply as applyGrokAgent } from '../../plugin/grok-agent.js'
-import { loadStore as loadGrokAccountStore } from '../../plugin/agent-accounts.js'
-import { LOGIN_JOB_TTL_MS as EXTERNAL_LOGIN_JOB_TTL_MS, registerExternalAgents } from '../../plugin/external-agents.js'
+} from '../../dist/google-agent.js'
+import { LOGIN_JOB_TTL_MS as GROK_LOGIN_JOB_TTL_MS, apply as applyGrokAgent } from '../../dist/grok-agent.js'
+import { loadStore as loadGrokAccountStore } from '../../dist/agent-accounts.js'
+import { LOGIN_JOB_TTL_MS as EXTERNAL_LOGIN_JOB_TTL_MS, registerExternalAgents } from '../../dist/external-agents.js'
 
 let passed = 0
 const failures = []

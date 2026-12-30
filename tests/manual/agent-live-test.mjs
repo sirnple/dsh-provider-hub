@@ -1,7 +1,7 @@
 // Real Grok Build AgentProvider check. It invokes our owned Host module with a
 // tiny ctx that captures the registered out-of-process provider, then runs the
 // official CLI once. This does not print or inspect credentials.
-import { apply } from '../../plugin/agent-entry.js'
+import { apply } from '../../dist/agent-entry.js'
 
 const registered = new Map()
 const logs = []

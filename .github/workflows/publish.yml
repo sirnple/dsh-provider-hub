@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   pack:
-    name: Verify and pack plugin tarball
+    name: Verify and pack npm tarball
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.resolve.outputs.version }}
@@ -55,13 +55,13 @@ jobs:
         run: |
           node -e '
             const fs = require("node:fs");
-            const pkg = JSON.parse(fs.readFileSync("plugin/package.json", "utf8"));
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
             if (pkg.name !== "@sirnple/dsh-provider-hub") throw new Error(`Unexpected package name: ${pkg.name}`);
             const version = String(pkg.version ?? "");
             if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`Invalid SemVer: ${version}`);
             const ref = String(process.env.INPUT_REF || "").replace(/^refs\/tags\//, "");
             if (ref.startsWith("v") && ref !== `v${version}`) {
-              throw new Error(`Tag ${ref} does not match plugin/package.json version v${version}`);
+              throw new Error(`Tag ${ref} does not match package.json version v${version}`);
             }
             const override = process.env.INPUT_DIST_TAG || "auto";
             const distTag = override !== "auto" ? override : version.includes("-") ? "next" : "latest";
@@ -71,8 +71,6 @@ jobs:
           '
       - name: Install root toolchain
         run: npm ci
-      - name: Install plugin production dependencies
-        run: npm install --prefix plugin --omit=dev --ignore-scripts --no-package-lock --registry=https://registry.npmjs.org/
       - name: Build host and client
         run: npm run build
       - name: Typecheck, syntax, dictionary, pack and regression checks
@@ -82,15 +80,15 @@ jobs:
           npm run check:dicts
           npm run check:pack
           npm test
-      - name: Pack plugin tarball
+      - name: Pack npm tarball outside dist/
         run: |
-          mkdir -p dist/npm
-          npm pack ./plugin --pack-destination dist/npm
-          test -f "dist/npm/${{ steps.resolve.outputs.tarball }}"
+          mkdir -p .release/npm
+          npm pack . --pack-destination .release/npm
+          test -f ".release/npm/${{ steps.resolve.outputs.tarball }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-provider-hub-tarball
-          path: dist/npm/${{ steps.resolve.outputs.tarball }}
+          path: .release/npm/${{ steps.resolve.outputs.tarball }}
           if-no-files-found: error
           retention-days: 7
 
@@ -110,7 +108,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-provider-hub-tarball
-          path: dist/npm
+          path: .release/npm
       - name: Ensure npm >= 11.5.1 for Trusted Publishing OIDC
         run: |
           node -e '
@@ -120,4 +118,4 @@ jobs:
             if (M < 11 || (M === 11 && (m < 5 || (m === 5 && p < 1)))) process.exit(1);
           ' || npm install -g npm@latest
       - name: Publish with OIDC
-        run: npm publish "dist/npm/${{ needs.pack.outputs.tarball }}" --access public --tag "${{ needs.pack.outputs.dist-tag }}"
+        run: npm publish ".release/npm/${{ needs.pack.outputs.tarball }}" --access public --tag "${{ needs.pack.outputs.dist-tag }}"

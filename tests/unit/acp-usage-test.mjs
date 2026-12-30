@@ -10,8 +10,8 @@ import {
   USAGE_ENV,
   usageSpoolDir,
   writeUsageEvent,
-} from '../../plugin/usage-spool.js'
-import { normalizedTokenUsage } from '../../plugin/usage-hooks.js'
+} from '../../dist/usage-spool.js'
+import { normalizedTokenUsage } from '../../dist/usage-hooks.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'provider-hub-acp-usage-'))
 try {
@@ -305,7 +305,7 @@ try {
     '})',
   ].join('\n'))
   const spool = join(dir, 'live')
-  const proxyPath = fileURLToPath(new URL('../../plugin/agy-acp-proxy.js', import.meta.url))
+  const proxyPath = fileURLToPath(new URL('../../dist/agy-acp-proxy.js', import.meta.url))
   const proxy = spawnSync(process.execPath, [proxyPath, process.execPath, fake], {
     env: {
       ...process.env,

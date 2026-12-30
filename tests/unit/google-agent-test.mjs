@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GoogleAiPlanProvider, registerGoogleAgent, resolveAgy } from '../../plugin/google-agent.js'
+import { GoogleAiPlanProvider, registerGoogleAgent, resolveAgy } from '../../dist/google-agent.js'
 
 const previousNoBrowser = process.env.DSH_PROVIDER_HUB_NO_BROWSER
 process.env.DSH_PROVIDER_HUB_NO_BROWSER = '1'

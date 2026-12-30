@@ -5,7 +5,7 @@
 //
 // globalThis.fetch is intercepted for the four HTTP routes named in the
 // regression contract. POST /api/provider-external-agents delegates to the real
-// plugin/external-agents.js store + snapshot functions, all rooted in one
+// dist/external-agents.js store + snapshot functions, all rooted in one
 // mkdtemp() directory removed in finally.
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -19,11 +19,11 @@ import {
   mutateExternalAgentStore,
   saveExternalAgentStore,
   snapshotExternalAgents,
-} from '../../plugin/external-agents.js'
-import { acquireAccountLease, checkAccountInUse } from '../../plugin/account-leases.js'
+} from '../../dist/external-agents.js'
+import { acquireAccountLease, checkAccountInUse } from '../../dist/account-leases.js'
 
-const CLIENT = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
-const CATALOG_PATH = fileURLToPath(new URL('../../plugin/provider-catalog.json', import.meta.url))
+const CLIENT = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
+const CATALOG_PATH = fileURLToPath(new URL('../../provider-catalog.json', import.meta.url))
 const CATALOG_ENDPOINT = '/api/provider-agents-catalog'
 const EXTERNAL_ENDPOINT = '/api/provider-external-agents'
 const GROK_STATUS_ENDPOINT = '/api/provider-agents-status'

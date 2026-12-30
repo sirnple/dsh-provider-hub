@@ -1,5 +1,5 @@
 // Phase 5 unit checks: the pure TypeScript client modules import directly in
-// Node, and the bundled plugin/client.js honors the page module-loader contract.
+// Node, and the bundled dist/client.js honors the page module-loader contract.
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -42,7 +42,7 @@ import {
 import { createOperations } from '../../src/client/operations/index.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
-const CLIENT_PATH = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
+const CLIENT_PATH = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
 const CLIENT_TEXT = readFileSync(CLIENT_PATH, 'utf8')
 const realRequire = createRequire(import.meta.url)
 
@@ -426,7 +426,7 @@ await check('createOperations.testKey returns the rejected-key message through i
 })
 
 // ----------------------------------------------------------- built bundle
-await check('plugin/client.js carries the module loader wrapper and only allowed externals', () => {
+await check('dist/client.js carries the module loader wrapper and only allowed externals', () => {
   assert.equal(CLIENT_TEXT.includes('window.__ModuleLoader__.load({'), true)
   assert.equal(CLIENT_TEXT.includes("id: '@sirnple/dsh-provider-hub'"), true)
   assert.equal(CLIENT_TEXT.includes('factory(require)'), true)
@@ -453,7 +453,7 @@ await check('plugin/client.js carries the module loader wrapper and only allowed
   assert.equal(guarded.includes('require("react-dom")'), true)
 })
 
-await check('plugin/client.js omits retired Gemini and dead legacy client code', () => {
+await check('dist/client.js omits retired Gemini and dead legacy client code', () => {
   for (const marker of [
     'function AccountRow', 'function ProviderCard', 'function EmptyState', 'MODEL_LIMITS_URL',
     'GEMINI_URL', 'GEMINI_PROVIDER', 'GEMINI_REF', 'geminiAccount', 'geminiOauthExplain', 'geminiLoginFailed',

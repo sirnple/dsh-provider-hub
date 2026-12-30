@@ -48,14 +48,14 @@ import {
   selectBalancedAccount,
   sessionBindingCount,
   setSessionBinding,
-} from '../../plugin/account-balancer.js'
-import { USAGE_ENV } from '../../plugin/usage-spool.js'
+} from '../../dist/account-balancer.js'
+import { USAGE_ENV } from '../../dist/usage-spool.js'
 
 const here = (relative) => fileURLToPath(new URL(relative, import.meta.url))
-const moduleUrl = pathToFileURL(here('../../plugin/account-balancer.js')).href
-const AGY_PROXY = here('../../plugin/agy-acp-proxy.js')
-const GROK_PROXY = here('../../plugin/grok-acp-proxy.js')
-const EXTERNAL_PROXY = here('../../plugin/external-acp-proxy.js')
+const moduleUrl = pathToFileURL(here('../../dist/account-balancer.js')).href
+const AGY_PROXY = here('../../dist/agy-acp-proxy.js')
+const GROK_PROXY = here('../../dist/grok-acp-proxy.js')
+const EXTERNAL_PROXY = here('../../dist/external-acp-proxy.js')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 let checks = 0

@@ -3,7 +3,7 @@
 // declared route — no separate "vendor template" relay.
 import fs from 'node:fs'
 
-const FILE = 'C:/Users/Administrator/repos/dsh-provider-hub/plugin/client.js'
+const FILE = 'C:/Users/Administrator/repos/dsh-provider-hub/dist/client.js'
 let source = fs.readFileSync(FILE, 'utf8')
 const log = []
 const write = () => fs.writeFileSync(FILE, source)

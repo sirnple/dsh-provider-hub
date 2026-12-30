@@ -1,12 +1,12 @@
 // DOM smoke test for the redesigned provider-accounts settings page: mounts
-// plugin/client.js in jsdom, lets its effects load fixture data, then drives
+// dist/client.js in jsdom, lets its effects load fixture data, then drives
 // the real rows and dialogs to prove the account write and OAuth flows.
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
 import { mockDshPrimitives } from '../helpers/dsh-primitives-mock.mjs'
 
-const CLIENT = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
+const CLIENT = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
 const NS = 'provider-accounts'
 const PI = 'llm-pi-ai'
 

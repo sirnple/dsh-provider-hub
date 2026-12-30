@@ -3,7 +3,7 @@ import {
   COMPACTION_DEFAULTS, EXTERNAL_AGENT_PROVIDER_IDS, MAX_PROVIDER_OVERRIDES, attachCompaction, controlledConfig, detachCompaction,
   externalAgentKeyForProvider, externalAgentOverrideEnabled, hasLegacyCompactionFields, normalizeCompaction,
   normalizeExternalAgentOverrideEnabled, normalizeProviderOverrides, validatePercent,
-} from '../../plugin/compaction.js'
+} from '../../dist/compaction.js'
 
 let checks = 0
 const check = (condition, label) => { assert.ok(condition, label); checks += 1; console.log(`PASS  ${label}`) }

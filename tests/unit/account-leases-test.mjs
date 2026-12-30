@@ -15,17 +15,17 @@ import {
   isPidAlive,
   leaseDir,
   listActiveAccountLeases,
-} from '../../plugin/account-leases.js'
-import { registerGoogleAgent } from '../../plugin/google-agent.js'
-import { apply as applyGrokAgent } from '../../plugin/grok-agent.js'
+} from '../../dist/account-leases.js'
+import { registerGoogleAgent } from '../../dist/google-agent.js'
+import { apply as applyGrokAgent } from '../../dist/grok-agent.js'
 import {
   defaultExternalAgentStore,
   loadExternalAgentStore,
   registerExternalAgents,
   saveExternalAgentStore,
-} from '../../plugin/external-agents.js'
-import { apply as applyProviderHub, Config as HubConfig } from '../../plugin/index.js'
-import { USAGE_ENV } from '../../plugin/usage-spool.js'
+} from '../../dist/external-agents.js'
+import { apply as applyProviderHub, Config as HubConfig } from '../../dist/index.js'
+import { USAGE_ENV } from '../../dist/usage-spool.js'
 
 const ROOT = mkdtempSync(join(tmpdir(), 'dsh-account-leases-test-'))
 const originalEnv = new Map(['HOME', 'USERPROFILE', 'DSH_HOME', 'FAKE_AGY_NODE', 'FAKE_AGY_SCRIPT', 'DSH_PROVIDER_HUB_NO_BROWSER'].map((key) => [key, process.env[key]]))
@@ -246,9 +246,9 @@ try {
   // =========================================================================
   // 2. Real ACP proxy process lifecycles (normal active + balanced selection)
   // =========================================================================
-  const AGY_PROXY = fileURLToPath(new URL('../../plugin/agy-acp-proxy.js', import.meta.url))
-  const GROK_PROXY = fileURLToPath(new URL('../../plugin/grok-acp-proxy.js', import.meta.url))
-  const EXTERNAL_PROXY = fileURLToPath(new URL('../../plugin/external-acp-proxy.js', import.meta.url))
+  const AGY_PROXY = fileURLToPath(new URL('../../dist/agy-acp-proxy.js', import.meta.url))
+  const GROK_PROXY = fileURLToPath(new URL('../../dist/grok-acp-proxy.js', import.meta.url))
+  const EXTERNAL_PROXY = fileURLToPath(new URL('../../dist/external-acp-proxy.js', import.meta.url))
 
   // 2a. agy-acp-proxy.js
   const agyBase = mkdir(ROOT, 'proxy-agy')
@@ -708,7 +708,7 @@ try {
     failover: { enabled: false },
   }))
   const inUseRoute = hubRoutes.get('/api/provider-accounts-in-use')
-  ok(inUseRoute !== undefined, 'provider-accounts-in-use route registered by plugin/index.js')
+  ok(inUseRoute !== undefined, 'provider-accounts-in-use route registered by dist/index.js')
   const streamListeners = hubListeners.filter((entry) => entry.event === 'llm/stream')
   ok(streamListeners.length >= 2, 'llm/stream accounting listener is registered')
   const probeInUse = async (providerId, ref) => {

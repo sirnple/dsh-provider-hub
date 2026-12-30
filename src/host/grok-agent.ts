@@ -730,7 +730,7 @@ export function apply(ctx: any, config: any) {
 			path: '/api/provider-agents-catalog',
 			methods: ['GET'],
 			requestBody: 'buffered',
-			fetch: async () => jsonReply(JSON.parse(readFileSync(new URL('./provider-catalog.json', import.meta.url), 'utf8'))),
+			fetch: async () => jsonReply(JSON.parse(readFileSync(new URL('../provider-catalog.json', import.meta.url), 'utf8'))),
 		}), 'provider-agents: unified provider catalog')
 		child.effect(() => child.connection.fetch.register({
 			path: '/api/provider-agent-accounts',

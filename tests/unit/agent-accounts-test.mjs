@@ -12,8 +12,8 @@ import {
   mutateAccounts,
   readAuthIdentity,
   saveStore,
-} from '../../plugin/agent-accounts.js'
-import { apply as applyGrokAgent } from '../../plugin/grok-agent.js'
+} from '../../dist/agent-accounts.js'
+import { apply as applyGrokAgent } from '../../dist/grok-agent.js'
 
 const settings = { command: '/opt/grok/bin/grok' }
 const originalHome = process.env.DSH_HOME

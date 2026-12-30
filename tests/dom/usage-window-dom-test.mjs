@@ -1,6 +1,6 @@
 // DOM regression for the Session usage panel's time-window picker
 // (Today / 7d / All): cross-day totals, hover details, persistence, zero states
-// and sparse day buckets. Self-contained: only plugin/client.js is loaded.
+// and sparse day buckets. Self-contained: only dist/client.js is loaded.
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
@@ -13,7 +13,7 @@ import {
   resetPinyinCache,
 } from '../../src/client/lib/pinyin.ts'
 
-const CLIENT = fileURLToPath(new URL('../../plugin/client.js', import.meta.url))
+const CLIENT = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
 const WINDOW_KEY = 'dsh-provider-hub:usage-window'
 const USAGE = '/api/provider-accounts-usage'
 

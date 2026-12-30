@@ -17,7 +17,7 @@ process.env.HOME = join(ROOT, 'no-host-home')
 process.env.PATH = join(ROOT, 'no-host-path')
 process.env.DSH_HOME = `${ROOT}/tmp-home-contract`
 rmSync(process.env.DSH_HOME, { recursive: true, force: true })
-const moduleUrl = new URL('../../plugin/index.js', import.meta.url).href + `?case=${Date.now()}`
+const moduleUrl = new URL('../../dist/index.js', import.meta.url).href + `?case=${Date.now()}`
 const { apply, Config } = await import(moduleUrl)
 
 // ---- stub the provider console the balance adapter calls -------------------
