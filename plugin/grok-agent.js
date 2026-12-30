@@ -1,35 +1,24 @@
 
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import z from '@deepseek-ai/schemastery'
 import { checkAccountInUse, decrementInFlight, incrementInFlight } from './account-leases.js'
-import { applyAccountStore, GROK_DSH_ALLOW_RULE, grokIdentityKey, listAccounts, loadStore, mutateAccounts, readAuthIdentity, routeOf, saveStore } from './agent-accounts.js'
+import { applyAccountStore, buildGrokUpstreamConfig, grokIdentityKey, listAccounts, loadStore, mutateAccounts, readAuthIdentity, routeOf, saveStore } from './agent-accounts.js'
 import { projectGoogleAcp, registerGoogleAgent, resolveAgy } from './google-agent.js'
-import { extractDeviceCodeFromText, loadExternalAgentStore, projectExternalAgentsAcp, registerExternalAgents } from './external-agents.js'
+import { loadExternalAgentStore, projectExternalAgentsAcp, registerExternalAgents } from './external-agents.js'
 import { openSystemBrowser } from './browser-open.js'
 import { normalizedTokenUsage, usageAttempt, usageOutcome } from './usage-hooks.js'
-import { scheduleOutsideHotReload, subscribeExternalCompaction, withExternalCompaction } from './external-compaction.js'
+import { subscribeExternalCompaction } from './external-compaction.js'
 import { cleanupStaleClientStaging, getClientSourcePreference, handleAgentClientAction, listAgentClientsStatus, resolveManagedClientLaunch } from './agent-clients.js'
+import { resolveConfigEditor, findAcpAdapterEntry, createEditorContextTracker, scheduleAcpProjectionWithRetry } from './lib/agents/acp-projection.js'
+import { LOGIN_JOB_TTL_MS, appendBoundedOutput, createLoginJobRegistry, extractDeviceCodeFromText, extractUrlFromText, stripAnsi } from './lib/agents/login-runner.js'
+import { removeDirIfEmpty } from './lib/core/fs-atomic.js'
 
-const GROK_ACP_PROXY_PATH = fileURLToPath(new URL('./grok-acp-proxy.js', import.meta.url))
-export const LOGIN_JOB_TTL_MS = 15 * 60_000
-
-function removeDirIfEmpty(dir) {
-  try {
-    if (readdirSync(dir).length === 0) rmdirSync(dir)
-  } catch {}
-}
-function clearLoginTimeout(job) {
-  if (job && job.timeoutTimer !== undefined) {
-    clearTimeout(job.timeoutTimer)
-    job.timeoutTimer = undefined
-  }
-}
+export { LOGIN_JOB_TTL_MS }
 
 /** Cordis 插件名（cordis.patch.yml 里条目的 name）。 */
 export const name = 'providerAgentsGrok'
@@ -180,45 +169,16 @@ export function grokSpawnSpec(settings, argv) {
 
 /** ACP profile projection for a managed node-mode Grok client (no shell, no .cmd). */
 export function buildManagedGrokNodeUpstreamConfig(current, store, compaction, launch) {
-	const base = current !== null && typeof current === 'object' ? current : {}
-	const active = store.accounts.find(a => a.active) ?? store.accounts[0]
-	const agents = {}
-	for (const [id, raw] of Object.entries(base.agents ?? {})) {
-		if (id !== 'grok' && !id.startsWith('grok-')) agents[id] = raw
-	}
-	const makeProfile = (account, name) => ({
-		name,
-		catalogId: 'grok-build',
-		runtime: 'grok',
-		command: process.execPath,
-		args: [GROK_ACP_PROXY_PATH, launch.command, ...launch.argsPrefix, '--allow', GROK_DSH_ALLOW_RULE, 'agent', '--no-leader', 'stdio'],
-		env: withExternalCompaction({ GROK_HOME: account.home, GROK_SUBAGENTS: '0' }, compaction),
-		loginHint: `set GROK_HOME=${account.home} && grok login`,
-	})
-	if (active !== undefined) {
-		agents.grok = makeProfile(active, `Grok Build · ${active.label}（当前）`)
-		for (const account of store.accounts) {
-			if (account.id === active.id) continue
-			agents[account.id] = makeProfile(account, `Grok Build · ${account.label}`)
-		}
-	}
-	return {
-		...base,
-		agents,
-		aiApproval: base.aiApproval ?? false,
-		createAgentSessionTool: base.createAgentSessionTool ?? false,
-		handoffHistoryTool: true,
-		highRiskAction: base.highRiskAction ?? 'deny',
-	}
+	return buildGrokUpstreamConfig(current, store, compaction, [launch.command, ...launch.argsPrefix])
 }
 
 async function applyManagedGrokNodeAccounts(ctx, store, compaction, launch) {
-	const editor = ctx.get?.('configEditor') ?? ctx.configEditor
+	const editor = resolveConfigEditor(ctx)
 	if (typeof editor?.edit !== 'function' || typeof editor?.entries !== 'function') throw new Error('profile configEditor is unavailable')
-	const entry = editor.entries().find(row => row?.options?.id === 'dsh-acp-adapter' || row?.options?.id === 'include:dsh-acp-adapter')
+	const entry = findAcpAdapterEntry(editor)
 	if (!entry) throw new Error('dsh-acp-adapter profile row is missing')
-	saveStore(store)
 	await editor.edit(entry, current => buildManagedGrokNodeUpstreamConfig(current, store, compaction, launch))
+	saveStore(store)
 }
 
 /** Route to applyAccountStore, or the node-mode projection when a managed npm client is active. */
@@ -686,6 +646,7 @@ export function apply(ctx, config) {
 	try { cleanupStaleClientStaging({ env: process.env }) } catch {}
 	registerGoogleAgent(ctx, { enabled: settings.enabled !== false, command: '', model: '' })
 	registerExternalAgents(ctx)
+	const editorContext = createEditorContextTracker()
 	const provider = new GrokSubagentProvider(settings, 'provider-agents/grok-build')
 	const registered = settings.enabled !== false
 	/** Re-read managed/system selection after a client-manager state change. */
@@ -705,11 +666,11 @@ export function apply(ctx, config) {
 			if (event?.providerId === 'grok-build') {
 				refreshGrokSelection()
 				const store = loadStore()
-				if (store.accounts.length > 0) await projectGrokAccounts(editorCtx ?? ctx, settings, store)
+				if (store.accounts.length > 0) await projectGrokAccounts(editorContext.getCtx() ?? ctx, settings, store)
 			} else if (event?.providerId === 'google-ai-plan') {
-				await projectGoogleAcp(editorCtx ?? ctx, resolveAgy())
+				await projectGoogleAcp(editorContext.getCtx() ?? ctx, resolveAgy())
 			} else {
-				await projectExternalAgentsAcp(editorCtx ?? ctx, loadExternalAgentStore(), process.env)
+				await projectExternalAgentsAcp(editorContext.getCtx() ?? ctx, loadExternalAgentStore(), process.env)
 			}
 		} catch (error) {
 			ctx.logger?.warn?.(`provider-agents: failed to reproject after client change: ${String(error?.message ?? error)}`)
@@ -722,41 +683,27 @@ export function apply(ctx, config) {
 	// Re-project saved Grok accounts through configEditor on startup or plugin
 	// reload. This upgrades previously written ACP profiles (for example from
 	// --always-approve) without anyone editing the DSH profile by hand.
-	let editorCtx
 	if (typeof ctx.inject === 'function') ctx.inject(['configEditor'], (child) => {
-		editorCtx = child
-		let timer
-		let disposed = false
-		let attempts = 0
-		const project = () => {
-			timer = scheduleOutsideHotReload(child, async () => {
-				if (disposed) return
-				const store = loadStore()
-				if (store.accounts.length === 0) return
-				try {
-					await projectGrokAccounts(child, settings, store)
-				} catch (error) {
-					if (!disposed && /HMR transactions cannot be nested/i.test(String(error?.message ?? error)) && attempts < 20) {
-						attempts += 1
-						project()
-						return
-					}
-					ctx.logger?.warn?.(`provider-agents: failed to project saved Grok accounts: ${String(error?.message ?? error)}`)
-				}
-			}, attempts === 0 ? 700 : 1000)
-		}
-		project()
+		editorContext.attach(child, 'provider-agents: cache Grok configEditor sub-context')
+		const scheduler = scheduleAcpProjectionWithRetry(child, async () => {
+			const store = loadStore()
+			if (store.accounts.length === 0) return
+			await projectGrokAccounts(child, settings, store)
+		}, {
+			initialDelayMs: 700,
+			retryDelayMs: 1000,
+			maxAttempts: 20,
+			effectLabel: 'provider-agents: project saved Grok ACP profiles',
+			onError: (error) => {
+				ctx.logger?.warn?.(`provider-agents: failed to project saved Grok accounts: ${String(error?.message ?? error)}`)
+			},
+		})
 		const unsubscribe = subscribeExternalCompaction(() => {
-			if (disposed) return
-			clearTimeout(timer)
-			project()
+			scheduler.reschedule()
 		})
 		child.effect(() => () => {
-			disposed = true
 			unsubscribe()
-			clearTimeout(timer)
-			if (editorCtx === child) editorCtx = undefined
-		}, 'provider-agents: project saved Grok ACP profiles')
+		}, 'provider-agents: Grok compaction projection subscription')
 	})
 
 	// Settings surface for the provider-agents component. It reports only
@@ -765,17 +712,17 @@ export function apply(ctx, config) {
 		if (typeof child.connection?.fetch?.register !== 'function') return
 		let testing = false
 		let accountTesting = false
-		const loginJobs = new Map()
-		child.effect(() => () => {
-			for (const job of loginJobs.values()) {
-				clearLoginTimeout(job)
-				try { job.child?.kill() } catch {}
+		const loginJobs = createLoginJobRegistry({
+			terminate: (job) => { try { job.child?.kill() } catch {} },
+			cleanup: (job) => {
 				if (job.home && !job.committed) {
 					try { rmSync(job.home, { recursive: true, force: true }) } catch {}
 				}
 				if (job.home) removeDirIfEmpty(dirname(job.home))
-			}
-			loginJobs.clear()
+			},
+		})
+		child.effect(() => () => {
+			loginJobs.disposeAll()
 		}, 'provider-agents: Grok login cleanup')
 		child.effect(() => child.connection.fetch.register({
 			path: '/api/provider-agents-catalog',
@@ -799,54 +746,35 @@ export function apply(ctx, config) {
 					}
 				}
 				if (input?.action === 'login-start') {
-					for (const prev of loginJobs.values()) {
-						clearLoginTimeout(prev)
-						try { prev.child?.kill() } catch {}
-						if (prev.home && !prev.committed) {
-							try { rmSync(prev.home, { recursive: true, force: true }) } catch {}
-							removeDirIfEmpty(dirname(prev.home))
-						}
-					}
-					loginJobs.clear()
+					loginJobs.disposeAll()
 					const id = `grok-login-${Date.now().toString(36)}`
 					const home = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'provider-agent-auth', id)
 					mkdirSync(home, { recursive: true })
 					const loginSpawn = grokSpawnSpec(settings, ['login', '--device-auth'])
 					const child = spawn(loginSpawn.command, loginSpawn.args, { env: { ...process.env, ...settings.env, GROK_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: loginSpawn.shell })
 					const job = { child, home, id, output: '', exitCode: null, authUrl: '', deviceCode: '', browserOpened: false, committed: false }
-					const parseLoginOutput = () => {
+					const parseLoginOutput = (text = job.output) => {
 						if (!job.authUrl) {
-							const match = /https?:\/\/[^\s"'<>]+/i.exec(job.output)
-							if (match) {
-								job.authUrl = match[0]
+							const url = extractUrlFromText(text)
+							if (url) {
+								job.authUrl = url
 								if (!job.browserOpened) job.browserOpened = openSystemBrowser(job.authUrl)
 							}
 						}
 						if (!job.deviceCode) {
-							const code = extractDeviceCodeFromText(job.output)
+							const code = extractDeviceCodeFromText(text)
 							if (code) job.deviceCode = code
 						}
 					}
 					const collect = (chunk) => {
-						job.output = (job.output + String(chunk)).replace(/\x1b\[[0-9;]*m/g, '').slice(-2500)
-						parseLoginOutput()
+						parseLoginOutput(`${job.output}${stripAnsi(chunk)}`)
+						job.output = appendBoundedOutput(job.output, chunk, 2500)
 					}
 					child.stdout.on('data', collect)
 					child.stderr.on('data', collect)
 					child.on('error', (error) => { job.exitCode = -1; job.output = `官方登录进程启动失败：${error.message}` })
 					child.on('exit', (code) => { job.exitCode = code ?? -1 })
-					loginJobs.set(id, job)
-					job.timeoutTimer = setTimeout(() => {
-						job.timeoutTimer = undefined
-						if (loginJobs.get(id) !== job) return
-						loginJobs.delete(id)
-						try { job.child?.kill() } catch {}
-						if (job.home && !job.committed) {
-							try { rmSync(job.home, { recursive: true, force: true }) } catch {}
-							removeDirIfEmpty(dirname(job.home))
-						}
-					}, LOGIN_JOB_TTL_MS)
-					job.timeoutTimer.unref?.()
+					loginJobs.set(id, job, { ttlMs: LOGIN_JOB_TTL_MS })
 					for (let n = 0; n < 15 && job.exitCode === null && !(job.authUrl && job.deviceCode); n += 1) {
 						await new Promise((resolve) => setTimeout(resolve, 100))
 					}
@@ -868,15 +796,7 @@ export function apply(ctx, config) {
 				}
 				if (input?.action === 'login-cancel') {
 					const job = [...loginJobs.values()].at(-1)
-					if (job) {
-						loginJobs.delete(job.id)
-						clearLoginTimeout(job)
-						try { job.child?.kill() } catch {}
-						if (job.home && !job.committed) {
-							try { rmSync(job.home, { recursive: true, force: true }) } catch {}
-							removeDirIfEmpty(dirname(job.home))
-						}
-					}
+					if (job) loginJobs.remove(job.id)
 					return jsonReply({ ok: true, login: { status: 'cancelled', message: '已取消官方登录。' } })
 				}
 				if (input?.action === 'login-status') {
@@ -900,10 +820,7 @@ export function apply(ctx, config) {
 						})
 					}
 					if (!authReady) {
-						loginJobs.delete(job.id)
-						clearLoginTimeout(job)
-						try { rmSync(job.home, { recursive: true, force: true }) } catch {}
-						removeDirIfEmpty(dirname(job.home))
+						loginJobs.remove(job.id)
 						return jsonReply({ ok: false, error: `官方登录未生成 auth.json（exit ${job.exitCode}）。${job.output.trim().slice(-900)}` })
 					}
 					const newIdentity = readAuthIdentity(job.home)
@@ -915,10 +832,7 @@ export function apply(ctx, config) {
 							return accountKey.length > 0 && accountKey === newKey
 						})
 						if (existing) {
-							try { rmSync(job.home, { recursive: true, force: true }) } catch {}
-							removeDirIfEmpty(dirname(job.home))
-							loginJobs.delete(job.id)
-							clearLoginTimeout(job)
+							loginJobs.remove(job.id)
 							const msg = `账号「${existing.label}」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。`
 							return jsonReply({
 								ok: false,
@@ -935,12 +849,15 @@ export function apply(ctx, config) {
 					const label = newIdentity?.name || `Grok 账号 ${current.accounts.length + 1}`
 					const next = { version: 1, accounts: [...current.accounts, { id: job.id, label, home: job.home, active: current.accounts.length === 0, autoLabel: true, ...(newKey ? { identityKey: newKey } : {}) }], loadBalance: current.loadBalance === true }
 					try {
+						await projectGrokAccounts(editorContext.getCtx() ?? ctx, settings, next)
 						job.committed = true
-						await projectGrokAccounts(editorCtx ?? ctx, settings, next)
-						loginJobs.delete(job.id)
-						clearLoginTimeout(job)
+						loginJobs.remove(job.id, { terminate: false, cleanup: false })
 						return jsonReply({ ok: true, added: true, accounts: listAccounts(next), loadBalance: next.loadBalance === true, login: { id: job.id, status: 'authenticated', message: `已完成登录并添加账号「${label}」。` } })
-					} catch (error) { return jsonReply({ ok: false, error: String(error?.message ?? error).slice(0, 500) }) }
+					} catch (error) {
+						job.committed = false
+						loginJobs.remove(job.id, { terminate: true, cleanup: true })
+						return jsonReply({ ok: false, error: String(error?.message ?? error).slice(0, 500) })
+					}
 				}
 				if (input?.action === 'test') {
 					if (!account) return jsonReply({ ok: false, error: '账号不存在' })
@@ -965,7 +882,7 @@ export function apply(ctx, config) {
 				}
 				try {
 					const next = mutateAccounts(current, input)
-					await applyAccountStore(editorCtx ?? ctx, settings, next)
+					await projectGrokAccounts(editorContext.getCtx() ?? ctx, settings, next)
 					return jsonReply({ ok: true, accounts: listAccounts(next), loadBalance: next.loadBalance === true })
 				} catch (error) {
 					return jsonReply({ ok: false, error: String(error?.message ?? error).slice(0, 500) })

@@ -28,6 +28,7 @@ const OFFLINE_IMPORT_FILES = [
   'grok-acp-proxy.js',
   'agy-acp-proxy.js',
   'external-acp-proxy.js',
+  'external-agents.js',
 ]
 const RELATIVE_REFERENCE_PATTERNS = [
   // `import ... from './x.js'`, `export ... from './x.js'`, `export * from './x.js'`

@@ -3,12 +3,14 @@
  * official CLI GROK_HOME/auth.json; this module stores only labels, paths,
  * active account and generated ACP route mapping.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkAccountInUse } from './account-leases.js'
 import { withExternalCompaction } from './external-compaction.js'
+import { atomicWriteJsonSync } from './lib/core/fs-atomic.js'
+import { findAcpAdapterEntry, resolveConfigEditor } from './lib/agents/acp-projection.js'
 
 export const ACCOUNT_ID = /^[a-z][a-z0-9-]{0,31}$/
 const PROXY_PATH = fileURLToPath(new URL('./grok-acp-proxy.js', import.meta.url))
@@ -82,16 +84,12 @@ export function loadStore() {
 }
 
 export function saveStore(store) {
-  const file = statePath()
-  mkdirSync(dirname(file), { recursive: true })
-  const temp = `${file}.${process.pid}.tmp`
-  writeFileSync(temp, `${JSON.stringify(store, null, 2)}\n`, 'utf8')
-  renameSync(temp, file)
+  atomicWriteJsonSync(statePath(), store, { throwOnError: true })
 }
 
 export function routeOf(id) { return `acp-${id}` }
 
-function profile(settings, route, account, name, compaction) {
+function profile(account, name, launchArgs, compaction) {
   return {
     name,
     catalogId: 'grok-build',
@@ -99,7 +97,7 @@ function profile(settings, route, account, name, compaction) {
     command: process.execPath,
     // Only server-qualified tools on the DSH bridge server prefix are allowed
     // at launch. Grok's own tools and other MCP servers keep their own rules.
-    args: [PROXY_PATH, settings.command, '--allow', GROK_DSH_ALLOW_RULE, 'agent', '--no-leader', 'stdio'],
+    args: [PROXY_PATH, ...launchArgs, '--allow', GROK_DSH_ALLOW_RULE, 'agent', '--no-leader', 'stdio'],
     env: withExternalCompaction({
       GROK_HOME: account.home,
       GROK_SUBAGENTS: '0',
@@ -108,8 +106,12 @@ function profile(settings, route, account, name, compaction) {
   }
 }
 
-/** Build upstream agents map while preserving any non-Grok ACP profiles. */
-export function buildUpstreamConfig(current, settings, store, compaction) {
+/**
+ * Single active-account Grok projection shared by the native and managed
+ * node-mode launchers. Removes every `grok` / `grok-*` legacy route and
+ * projects only `agents.grok` while preserving all non-Grok ACP profiles.
+ */
+export function buildGrokUpstreamConfig(current, store, compaction, launchArgs = []) {
   const base = current !== null && typeof current === 'object' ? current : {}
   const active = store.accounts.find(a => a.active) ?? store.accounts[0]
   const agents = {}
@@ -119,7 +121,7 @@ export function buildUpstreamConfig(current, settings, store, compaction) {
   if (active !== undefined) {
     // Match Antigravity: project only the active account to the single
     // provider route (`acp-grok`); switching accounts updates that profile.
-    agents.grok = profile(settings, 'acp-grok', active, `Grok Build · ${active.label}`, compaction)
+    agents.grok = profile(active, `Grok Build · ${active.label}`, launchArgs, compaction)
   }
   return {
     ...base,
@@ -131,13 +133,18 @@ export function buildUpstreamConfig(current, settings, store, compaction) {
   }
 }
 
+/** Build upstream agents map while preserving any non-Grok ACP profiles. */
+export function buildUpstreamConfig(current, settings, store, compaction) {
+  return buildGrokUpstreamConfig(current, store, compaction, [settings.command])
+}
+
 export async function applyAccountStore(ctx, settings, store, compaction) {
-  const editor = ctx.get?.('configEditor') ?? ctx.configEditor
+  const editor = resolveConfigEditor(ctx)
   if (typeof editor?.edit !== 'function' || typeof editor?.entries !== 'function') throw new Error('profile configEditor is unavailable')
-  const entry = editor.entries().find(row => row?.options?.id === 'dsh-acp-adapter' || row?.options?.id === 'include:dsh-acp-adapter')
+  const entry = findAcpAdapterEntry(editor)
   if (!entry) throw new Error('dsh-acp-adapter profile row is missing')
-  saveStore(store)
   await editor.edit(entry, current => buildUpstreamConfig(current, settings, store, compaction))
+  saveStore(store)
 }
 
 export function listAccounts(store) {

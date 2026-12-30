@@ -2217,6 +2217,30 @@ async function main() {
     same(extractDeviceCodeFromText('Enter code QWER-TYUI at https://auth.meta.com/oauth/device/'), 'QWER-TYUI')
     same(extractDeviceCodeFromText('no code here 2026-12-28'), '')
 
+    // 12d-2. An auth URL split across stderr chunks is extracted from the full
+    // accumulated text before the bounded stderr buffer truncates it.
+    const mockStderrSplit = join(ROOT, 'mock-codebuddy-acp-stderr-split.mjs')
+    writeFileSync(
+      mockStderrSplit,
+      [
+        "process.stderr.write('Open htt')",
+        "setTimeout(() => { process.stderr.write('ps://codebuddy.test/oauth?split=1\\n'); process.stderr.write('X'.repeat(2000)) }, 60)",
+        'setInterval(() => {}, 1000)',
+        '',
+      ].join('\n'),
+    )
+    const splitJob = startExternalAcpLoginJob({
+      spec: cbSpec,
+      entry: { enabled: true, command: '', active: '', accounts: [] },
+      label: 'Split Stderr',
+      methodId: 'external',
+      env: loginEnv,
+      launchOverride: { command: process.execPath, args: [mockStderrSplit], source: 'custom', cliPresent: true },
+    })
+    const splitInitial = await splitJob.waitInitial(2000)
+    same(splitInitial.authUrl, 'https://codebuddy.test/oauth?split=1', 'stderr auth URL split across chunks is extracted from the full accumulated text')
+    splitJob.cancel()
+
     // 12e. startExternalLoginFlowJob cli-device (GitHub Copilot): captures deviceCode + authUrl, commits only after exit 0.
     const mockCliDevice = join(ROOT, 'mock-cli-device.mjs')
     writeFileSync(

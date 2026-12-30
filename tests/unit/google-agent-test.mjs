@@ -168,8 +168,14 @@ try {
       "const appData = process.env.ANTIGRAVITY_APP_DATA_DIR || ''",
       "const isolated = process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === '1'",
       "if (args[0] === 'login' && args[1] === '--status') {",
-      "  if (isolated && appData && existsSync(join(appData, 'logged-in'))) { console.log('Signed in as existing@example.test'); process.exit(0) }",
-      "  console.log('Not signed in'); process.exit(1)",
+      "  const statusMarker = process.env.MOCK_AGY_STATUS_MARKER || ''",
+      "  if (statusMarker) writeFileSync(statusMarker, '1')",
+      "  const delay = Number(process.env.MOCK_AGY_STATUS_DELAY_MS || 0)",
+      '  const answer = () => {',
+      "    if (isolated && appData && existsSync(join(appData, 'logged-in'))) { console.log('Signed in as existing@example.test'); process.exit(0) }",
+      "    console.log('Not signed in'); process.exit(1)",
+      '  }',
+      '  if (delay > 0) setTimeout(answer, delay); else answer()',
       '}',
       "if (args[0] === 'login' && args[1] === '--no-browser') {",
       "  console.log('Open https://accounts.google.com/o/oauth2/v2/auth?client_id=dup-fixture&scope=openid')",
@@ -219,7 +225,7 @@ try {
       loadBalance: false,
     }),
   )
-  const savedMockEnv = new Map(['HOME', 'USERPROFILE', 'DSH_HOME', 'FAKE_AGY_NODE', 'FAKE_AGY_SCRIPT', 'MOCK_AGY_DUP_MODE', 'DSH_PROVIDER_HUB_NO_BROWSER'].map((key) => [key, process.env[key]]))
+  const savedMockEnv = new Map(['HOME', 'USERPROFILE', 'DSH_HOME', 'FAKE_AGY_NODE', 'FAKE_AGY_SCRIPT', 'MOCK_AGY_DUP_MODE', 'MOCK_AGY_STATUS_MARKER', 'MOCK_AGY_STATUS_DELAY_MS', 'DSH_PROVIDER_HUB_NO_BROWSER'].map((key) => [key, process.env[key]]))
   Object.assign(process.env, {
     HOME: mockHome,
     USERPROFILE: mockHome,
@@ -414,6 +420,84 @@ try {
     assert.equal(emptyCancelResult.body.ok, true)
     assert.equal(emptyCancelResult.body.auth.phase, 'idle')
     assert.equal(existsSync(emptyCancel.root), false, 'cancel cleanup removes the now-empty .dsh-provider-google-accounts root')
+
+    // login-submit detaches the job before the delayed status/save, so a
+    // concurrent login-cancel must not delete the directory being committed.
+    {
+      const race = switchMockHome('race-submit-home', { version: 1, accounts: [], active: '', dismissedHostEmails: [], loadBalance: false })
+      process.env.MOCK_AGY_DUP_MODE = 'manual'
+      const statusMarker = join(mockRoot, 'race-submit-status.marker')
+      process.env.MOCK_AGY_STATUS_MARKER = statusMarker
+      process.env.MOCK_AGY_STATUS_DELAY_MS = '700'
+      const raceStart = await mockPost({ action: 'login-start', mode: 'manual', alias: 'Race Submit' })
+      assert.equal(raceStart.body.ok, true, JSON.stringify(raceStart.body))
+      assert.equal(raceStart.body.auth.phase, 'waiting')
+      const raceDirs = readdirSync(race.root)
+      assert.equal(raceDirs.length, 1)
+      const raceDir = join(race.root, raceDirs[0])
+      const submitPromise = mockPost({ action: 'login-submit', code: 'race-auth-code', alias: 'Race Submit' })
+      const markerDeadline = Date.now() + 5000
+      while (!existsSync(statusMarker) && Date.now() < markerDeadline) await new Promise((resolve) => setTimeout(resolve, 20))
+      assert.equal(existsSync(statusMarker), true, 'login-submit race: submit reached the delayed status check')
+      const cancelDuringSubmit = await mockPost({ action: 'login-cancel' })
+      assert.equal(cancelDuringSubmit.body.ok, true, JSON.stringify(cancelDuringSubmit.body))
+      assert.equal(cancelDuringSubmit.body.auth.phase, 'idle', 'login-submit race: cancel finds no job once submit detached it')
+      assert.equal(existsSync(raceDir), true, 'login-submit race: login-cancel does not delete the submit-in-flight directory')
+      const submittedRace = await submitPromise
+      assert.equal(submittedRace.body.ok, true, JSON.stringify(submittedRace.body))
+      assert.equal(submittedRace.body.accounts.length, 1)
+      const raceAccount = submittedRace.body.accounts[0]
+      assert.equal(raceAccount.alias, 'Race Submit')
+      assert.equal(raceAccount.email, 'existing@example.test')
+      assert.equal(raceAccount.id, raceDirs[0])
+      assert.equal(existsSync(raceDir), true, 'login-submit race: submitted account directory survives the concurrent cancel')
+      const raceStore = JSON.parse(readFileSync(join(race.dsh, 'provider-google-accounts.json'), 'utf8'))
+      assert.equal(raceStore.accounts.length, 1)
+      assert.equal(raceStore.accounts[0].dir, raceDir)
+      assert.deepEqual(readdirSync(race.root), [raceDirs[0]], 'login-submit race: only the committed account directory remains')
+      const cancelAfterCommit = await mockPost({ action: 'login-cancel' })
+      assert.equal(cancelAfterCommit.body.ok, true)
+      assert.equal(existsSync(raceDir), true, 'login-submit race: login-cancel after commit never deletes a committed directory')
+      delete process.env.MOCK_AGY_STATUS_MARKER
+      delete process.env.MOCK_AGY_STATUS_DELAY_MS
+    }
+
+    // login-status detaches the job before the delayed finalizing status/save,
+    // so a concurrent login-cancel must not delete the directory being committed.
+    {
+      const race = switchMockHome('race-status-home', { version: 1, accounts: [], active: '', dismissedHostEmails: [], loadBalance: false })
+      process.env.MOCK_AGY_DUP_MODE = 'auto-exit'
+      const statusMarker = join(mockRoot, 'race-status-status.marker')
+      process.env.MOCK_AGY_STATUS_MARKER = statusMarker
+      process.env.MOCK_AGY_STATUS_DELAY_MS = '700'
+      const raceStart = await mockPost({ action: 'login-start', mode: 'browser', alias: 'Race Status' })
+      assert.equal(raceStart.body.ok, true, JSON.stringify(raceStart.body))
+      assert.equal(raceStart.body.auth.phase, 'waiting')
+      const raceDirs = readdirSync(race.root)
+      assert.equal(raceDirs.length, 1)
+      const raceDir = join(race.root, raceDirs[0])
+      const statusPromises = []
+      const pollDeadline = Date.now() + 5000
+      while (!existsSync(statusMarker) && Date.now() < pollDeadline) {
+        statusPromises.push(mockPost({ action: 'login-status' }))
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      }
+      assert.equal(existsSync(statusMarker), true, 'login-status race: finalizing reached the delayed status check')
+      const cancelDuringStatus = await mockPost({ action: 'login-cancel' })
+      assert.equal(cancelDuringStatus.body.ok, true, JSON.stringify(cancelDuringStatus.body))
+      assert.equal(existsSync(raceDir), true, 'login-status race: login-cancel does not delete the finalizing directory')
+      const results = await Promise.all(statusPromises)
+      const authenticated = results.find((entry) => entry.body.ok === true && entry.body.authenticated === true)
+      assert.ok(authenticated, `login-status race: one status call commits the account: ${JSON.stringify(results.map((entry) => entry.body))}`)
+      assert.equal(authenticated.body.accounts.length, 1)
+      assert.equal(authenticated.body.accounts[0].id, raceDirs[0])
+      assert.equal(existsSync(raceDir), true, 'login-status race: committed directory survives the concurrent cancel')
+      const raceStore = JSON.parse(readFileSync(join(race.dsh, 'provider-google-accounts.json'), 'utf8'))
+      assert.equal(raceStore.accounts.length, 1)
+      assert.equal(raceStore.accounts[0].dir, raceDir)
+      delete process.env.MOCK_AGY_STATUS_MARKER
+      delete process.env.MOCK_AGY_STATUS_DELAY_MS
+    }
   } finally {
     try { await mockPost({ action: 'login-cancel' }) } catch {}
     for (const [key, value] of savedMockEnv) {

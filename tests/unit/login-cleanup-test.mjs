@@ -11,6 +11,7 @@ import {
   registerGoogleAgent,
 } from '../../plugin/google-agent.js'
 import { LOGIN_JOB_TTL_MS as GROK_LOGIN_JOB_TTL_MS, apply as applyGrokAgent } from '../../plugin/grok-agent.js'
+import { loadStore as loadGrokAccountStore } from '../../plugin/agent-accounts.js'
 import { LOGIN_JOB_TTL_MS as EXTERNAL_LOGIN_JOB_TTL_MS, registerExternalAgents } from '../../plugin/external-agents.js'
 
 let passed = 0
@@ -235,6 +236,103 @@ try {
     } finally {
       for (const entry of [...disposers].reverse()) { try { entry.dispose() } catch {} }
       delete process.env.FAKE_LOGIN_PID_FILE
+    }
+  }
+
+  // ---------------- Grok commit failure: projection throws after auth exists
+  {
+    const cwd = join(ROOT, 'grok-projection-fail-cwd')
+    writeScript(cwd, [
+      "const fs = require('node:fs')",
+      "const path = require('node:path')",
+      'const args = process.argv.slice(2)',
+      "if (args[0] !== '--device-auth') process.exit(4)",
+      "fs.mkdirSync(process.env.GROK_HOME, { recursive: true })",
+      "fs.writeFileSync(path.join(process.env.GROK_HOME, 'auth.json'), JSON.stringify({ account: { email: 'grok-projection-fail@example.test', user_id: 'grok-projection-fail-uid' } }))",
+      "console.log('Open https://grok.test/device-auth')",
+      'setTimeout(() => process.exit(0), 80)',
+    ])
+    const routes = new Map()
+    const disposers = []
+    const editorEntry = { options: { id: 'include:dsh-acp-adapter', config: {} } }
+    let projectionFails = true
+    const failingEditor = {
+      entries: () => [editorEntry],
+      edit: async (entry, change) => {
+        if (projectionFails) throw new Error('projection boom')
+        entry.options.config = change(entry.options.config)
+      },
+    }
+    const child = {
+      connection: { fetch: { register(route) { routes.set(route.path, route); return () => {} } } },
+      effect(fn, label) { const dispose = fn(); if (typeof dispose === 'function') disposers.push({ label, dispose }); return () => {} },
+      logger: { info() {}, warn() {}, error() {} },
+    }
+    const ctx = {
+      subagents: { registerProvider() {} },
+      get(service) { return service === 'configEditor' ? failingEditor : undefined },
+      configEditor: failingEditor,
+      logger: { info() {}, warn() {}, error() {} },
+      effect(fn, label) { const dispose = fn(); if (typeof dispose === 'function') disposers.push({ label, dispose }); return () => {} },
+      inject(deps, cb) { if (Array.isArray(deps) && deps.includes('connection')) cb(child) },
+    }
+    try {
+      applyGrokAgent(ctx, { enabled: true, command: fakeNodeExe })
+      const route = routes.get('/api/provider-agent-accounts')
+      const post = async (body) => {
+        const response = await route.fetch(new Request('http://local/api/provider-agent-accounts', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+        }))
+        return { status: response.status, body: await response.json() }
+      }
+      const timerMark = trackedTtlTimers.length
+      const started = await inDir(cwd, () => post({ action: 'login-start' }))
+      same(started.status, 200, 'Grok projection-failure login-start HTTP 200')
+      same(started.body.ok, true, 'Grok projection-failure login-start ok=true')
+      const loginId = started.body.login?.id
+      const tempHome = join(dsh, 'provider-agent-auth', String(loginId))
+      check(existsSync(tempHome), 'Grok projection-failure login-start creates temporary home')
+      let failedStatus
+      const deadline = Date.now() + 5000
+      do {
+        await sleep(60)
+        failedStatus = await post({ action: 'login-status' })
+      } while (failedStatus.body.ok === true && Date.now() < deadline)
+      same(failedStatus.body.ok, false, 'Grok projection failure reports ok=false')
+      check(String(failedStatus.body.error ?? '').includes('projection boom'), 'Grok projection failure surfaces the projection error', JSON.stringify(failedStatus.body))
+      check(!existsSync(tempHome), 'Grok projection failure deletes the uncommitted temporary home')
+      const accountStateFile = join(dsh, 'provider-agent-accounts.json')
+      const persistedAccounts = existsSync(accountStateFile)
+        ? JSON.parse(readFileSync(accountStateFile, 'utf8')).accounts
+        : []
+      same(persistedAccounts.length, 0, 'Grok projection failure leaves no ghost account in provider-agent-accounts.json')
+      same(loadGrokAccountStore().accounts.length, 0, 'Grok projection failure leaves loadStore().accounts empty')
+      const timers = trackedTtlTimers.slice(timerMark)
+      check(timers.length >= 1 && timers.every((record) => record.cleared === true), 'Grok projection failure clears the login TTL timer')
+      const afterFailure = await post({ action: 'login-status' })
+      same(afterFailure.body.login?.status, 'idle', 'Grok projection failure removes the job from loginJobs')
+
+      // The projection editor recovers; the same identity must be addable again
+      // instead of being rejected as a duplicate of a never-committed account.
+      projectionFails = false
+      const restarted = await inDir(cwd, () => post({ action: 'login-start' }))
+      same(restarted.status, 200, 'Grok retry login-start HTTP 200')
+      same(restarted.body.ok, true, 'Grok retry login-start ok=true')
+      let retried
+      const retryDeadline = Date.now() + 5000
+      do {
+        await sleep(60)
+        retried = await post({ action: 'login-status' })
+      } while (retried.body.ok === true && retried.body.added !== true && Date.now() < retryDeadline)
+      same(retried.body.ok, true, 'Grok retry after projection failure succeeds', JSON.stringify(retried.body))
+      same(retried.body.added, true, 'Grok retry adds the account instead of reporting duplicate')
+      same(retried.body.duplicate, undefined, 'Grok retry does not report duplicate=true')
+      same(retried.body.accounts?.length, 1, 'Grok retry leaves exactly one account')
+      const addedHome = retried.body.accounts?.[0]?.home
+      check(typeof addedHome === 'string' && existsSync(addedHome), 'Grok retry keeps the committed account home directory', String(addedHome))
+      same(loadGrokAccountStore().accounts.length, 1, 'Grok retry persists exactly one account in loadStore()')
+    } finally {
+      for (const entry of [...disposers].reverse()) { try { entry.dispose() } catch {} }
     }
   }
 

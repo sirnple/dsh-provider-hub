@@ -53,7 +53,6 @@ import {
 import {
   EXTERNAL_AGENT_IDS,
   listExternalAgentUsageProviders,
-  projectExternalAgentsAcp,
 } from './external-agents.js'
 import { installUsageHooks } from './usage-hooks.js'
 import { dispatchAcpUsageEvent, drainUsageEvents } from './usage-spool.js'
@@ -220,7 +219,6 @@ export function apply(ctx, config) {
           if (await migrateLegacyCompactionPolicy(child)) return
           await retireModelProviderEntries(child)
           await projectGoogleAcp(child, undefined, config.compaction)
-          await projectExternalAgentsAcp(child)
         } catch (error) {
           if (!disposed && /HMR transactions cannot be nested/i.test(String(error?.message ?? error)) && attempts < 20) {
             attempts += 1

@@ -26,23 +26,13 @@ import { dirname, join } from 'node:path'
 import { atomicWriteJsonSync, sleepSync } from './lib/core/fs-atomic.js'
 import { resolveHostDshHome, resolveHostHome } from './lib/core/paths.js'
 import { isPidAlive } from './lib/core/process.js'
+import { EXTERNAL_AGENT_IDS, accountIsolationEnv, externalAgentSpec, usageRefForExternalAccount } from './lib/agents/specs.js'
 import { USAGE_ENV } from './usage-spool.js'
 
 export const BALANCE_STATE_FILE = 'provider-load-balance.json'
 export const GOOGLE_AGENT_PROVIDER = 'google-ai-plan'
 export const GROK_AGENT_PROVIDER = 'grok-build'
-export const EXTERNAL_AGENT_PROVIDERS = Object.freeze([
-  'github-copilot',
-  'codebuddy',
-  'kiro',
-  'devin',
-  'qoder',
-  'auggie',
-  'amp',
-  'factory-droid',
-  'junie',
-  'muse-code',
-])
+export const EXTERNAL_AGENT_PROVIDERS = EXTERNAL_AGENT_IDS
 export const GOOGLE_SYSTEM_USAGE_REF = 'GOOGLE_AI_PLAN_SYSTEM'
 export const GROK_USAGE_REF = 'GROK_BUILD_OAUTH'
 /** Upper bound of session -> account bindings kept in memory (LRU eviction). */
@@ -55,61 +45,6 @@ const PROVIDER_STORE_FILES = Object.freeze({
 })
 
 const GOOGLE_STORE_PROVIDER = GOOGLE_AGENT_PROVIDER
-
-/** Minimal mirror of `external-agents.js` EXTERNAL_AGENT_SPECS isolation/auth data. */
-const EXTERNAL_SPEC_RULES = Object.freeze({
-  'github-copilot': Object.freeze({
-    isolation: Object.freeze({ mode: 'env', envVar: 'COPILOT_HOME', defaultSubdir: '.copilot' }),
-    authMarkers: Object.freeze(['config.json', 'hosts.json', 'auth.json']),
-    identityKind: 'copilot',
-  }),
-  codebuddy: Object.freeze({
-    isolation: Object.freeze({ mode: 'env-home', envVar: 'CODEBUDDY_CONFIG_DIR', defaultSubdir: '.codebuddy' }),
-    authMarkers: Object.freeze(['settings.json', 'auth.json']),
-    identityKind: 'generic',
-    codebuddyAuth: true,
-  }),
-  kiro: Object.freeze({
-    isolation: Object.freeze({ mode: 'env', envVar: 'KIRO_HOME', defaultSubdir: '.kiro' }),
-    authMarkers: Object.freeze(['auth.db', 'data.sqlite3']),
-    identityKind: 'generic',
-  }),
-  devin: Object.freeze({
-    isolation: Object.freeze({ mode: 'xdg-data', envVar: 'XDG_DATA_HOME', winEnvVar: 'APPDATA', defaultSubdir: '.local/share/devin', markerPrefix: 'devin' }),
-    authMarkers: Object.freeze(['credentials.toml']),
-    identityKind: 'generic',
-  }),
-  qoder: Object.freeze({
-    isolation: Object.freeze({ mode: 'home', defaultSubdir: '.qoder' }),
-    authMarkers: Object.freeze(['.qoder/auth.json', 'auth.json']),
-    identityKind: 'generic',
-  }),
-  auggie: Object.freeze({
-    isolation: Object.freeze({ mode: 'home', defaultSubdir: '.augment' }),
-    authMarkers: Object.freeze(['.augment/session.json', '.augment/auth.json']),
-    identityKind: 'generic',
-  }),
-  amp: Object.freeze({
-    isolation: Object.freeze({ mode: 'xdg-data', envVar: 'XDG_DATA_HOME', defaultSubdir: '.local/share/amp', markerPrefix: 'amp' }),
-    authMarkers: Object.freeze(['secrets.json']),
-    identityKind: 'generic',
-  }),
-  'factory-droid': Object.freeze({
-    isolation: Object.freeze({ mode: 'home', defaultSubdir: '.factory' }),
-    authMarkers: Object.freeze(['.factory/auth.json', '.factory/config.json']),
-    identityKind: 'generic',
-  }),
-  junie: Object.freeze({
-    isolation: Object.freeze({ mode: 'home', defaultSubdir: '.junie' }),
-    authMarkers: Object.freeze(['.junie/auth.json', '.junie/config.json']),
-    identityKind: 'generic',
-  }),
-  'muse-code': Object.freeze({
-    isolation: Object.freeze({ mode: 'home-xdg-config', defaultSubdir: '.config/muse' }),
-    authMarkers: Object.freeze(['.config/muse/auth.json', 'muse/auth.json', '.muse/auth.json', '.muse/config.json']),
-    identityKind: 'generic',
-  }),
-})
 
 // ---------------------------------------------------------------------------
 // Host-visible home and DSH_HOME resolution
@@ -748,42 +683,10 @@ function isSyncedExternalAccount(account) {
 
 function externalIsolationEnv(rule, account, platform = process.platform) {
   if (!account || isSyncedExternalAccount(account)) return {}
-  const home = account.home.trim()
-  const iso = rule.isolation
-  if (!iso) return {}
-  if (iso.mode === 'env' && iso.envVar) return { [iso.envVar]: home }
-  if (iso.mode === 'home-full') {
-    const out = {
-      HOME: home,
-      USERPROFILE: home,
-      XDG_CONFIG_HOME: join(home, '.config'),
-      XDG_DATA_HOME: join(home, '.local', 'share'),
-      XDG_CACHE_HOME: join(home, '.cache'),
-    }
-    if (platform === 'win32') {
-      out.APPDATA = join(home, 'AppData', 'Roaming')
-      out.LOCALAPPDATA = join(home, 'AppData', 'Local')
-    }
-    return out
-  }
-  if (iso.mode === 'env-home' && iso.envVar) {
-    const out = { [iso.envVar]: home, HOME: home, USERPROFILE: home }
-    if (platform === 'win32') {
-      // CodeBuddy derives its auth dir from os.homedir()/AppData/Local and writes
-      // caches/logs through LOCALAPPDATA & APPDATA; isolate both on Windows.
-      out.LOCALAPPDATA = join(home, 'AppData', 'Local')
-      out.APPDATA = join(home, 'AppData', 'Roaming')
-    }
-    return out
-  }
-  if (iso.mode === 'xdg-data') {
-    const out = { XDG_DATA_HOME: home }
-    if (platform === 'win32' && iso.winEnvVar) out[iso.winEnvVar] = home
-    return out
-  }
-  if (iso.mode === 'home') return { HOME: home, USERPROFILE: home }
-  if (iso.mode === 'home-xdg-config') return { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config') }
-  return {}
+  return accountIsolationEnv(rule, {
+    ...account,
+    home: typeof account.home === 'string' ? account.home.trim() : account.home,
+  }, platform)
 }
 
 function defaultExternalAccountDirectory(rule, hostEnv, platform) {
@@ -841,7 +744,7 @@ function isExternalAccountReady(rule, account, hostEnv, platform) {
       }
     } catch {}
   }
-  if (!authPresent && rule.codebuddyAuth === true) {
+  if (!authPresent && (rule.codebuddyAuth === true || rule.id === 'codebuddy')) {
     // CodeBuddy stores its login session outside the config dir; same check as external-agents.js.
     const authDir = codebuddyAuthDirectory(account, hostEnv, platform)
     if (authDir) {
@@ -881,13 +784,11 @@ function isExternalAccountReady(rule, account, hostEnv, platform) {
   return authPresent
 }
 
-/** Ledger ref of one external account (mirrors external-agents.js usageRefForExternalAccount). */
+/** Ledger ref of one external account (shared with external-agents specs). */
 export function externalUsageRef(providerId, account) {
   if (typeof account?.usageRef === 'string' && account.usageRef.length > 0) return account.usageRef
   const accountId = isSyncedExternalAccount(account) ? 'system' : account.id
-  const prefix = String(providerId).replace(/[^a-z0-9]+/gi, '_').toUpperCase()
-  const suffix = String(accountId ?? 'system').replace(/[^a-z0-9]+/gi, '_').toUpperCase()
-  return `${prefix}_AGENT_${suffix}`
+  return usageRefForExternalAccount(providerId, accountId)
 }
 
 /** Host environment reconstructed from the active isolated account's profile env. */
@@ -917,7 +818,7 @@ export function applyExternalLoadBalance({ providerId, args = [], env = process.
   const baseArgs = Array.isArray(args) ? args : []
   const baseEnv = env ?? process.env
   const id = typeof providerId === 'string' ? providerId.trim().toLowerCase() : ''
-  let rule = EXTERNAL_AGENT_PROVIDERS.includes(id) ? EXTERNAL_SPEC_RULES[id] : undefined
+  let rule = EXTERNAL_AGENT_IDS.includes(id) ? externalAgentSpec(id) : undefined
   if (rule === undefined && id.length > 0) {
     // Dynamic isolation rule for a stored custom ACP Agent provider.
     const raw = readRawStore(PROVIDER_STORE_FILES.external, baseEnv)
