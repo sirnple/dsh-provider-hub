@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Git tag or branch to publish (e.g. v0.4.8)'
+        description: 'Git tag or branch to publish (e.g. v0.4.9)'
         required: false
-        default: 'v0.4.8'
+        default: 'v0.4.9'
         type: string
       dist_tag:
         description: 'npm dist-tag (auto: prerelease -> next, stable -> latest)'

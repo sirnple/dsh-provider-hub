@@ -38,7 +38,24 @@
 - **已核对 npm 记录（2026-12-31 核对）**：`@sirnple/dsh-provider-hub@0.4.6` 为 `latest` dist-tag，发布时间 `2026-12-29T23:57:25.377Z`，`dist.integrity`: `sha512-iGNATw3hvLtqZ8lR0Ym8levttu++ZgkKOEA9dHeRqlAU7R4d9aLW7y47xamNPjh1+KdVrI6wv/26UmAxqdZKFQ==`。`npm view` 未返回 `gitHead` 字段，标签指向提交以本地 `git rev-parse v0.4.6^{}` 为准。
 - **已核对 GitHub Release（2026-12-31 核对）**：`v0.4.6` 于 `2026-12-29T23:58:12Z` 发布（非草稿），附件 `dsh-provider-hub.tgz` 大小 `1,429,775` 字节，`sha256:3536adf190e494180c8f3becd0095bd4d8735ce96fbb909a63a75a8cc32e9859`，下载地址 `https://github.com/sirnple/dsh-provider-hub/releases/download/v0.4.6/dsh-provider-hub.tgz`。
 
-## 0.4.8 架构重构与文档精简发布批次（取代未发布的 0.4.7）
+## 0.4.9 组件精简与用量配额修复发布批次
+
+在已发布的 `0.4.8`（npm `latest`、GitHub Release `v0.4.8`、Sigstore provenance `logIndex=4660186139`，`dsh-provider-hub.tgz` 大小 `1,361,781` 字节、`sha1=0ea134f497b2854033d53f149ff18114d6e6660d`）之上，`0.4.9` 包含三项修复与收敛：
+
+1. **Bundle 组件精简（`8194f8f`）**：从 `cordis.patch.yml` 移除两条已废弃的 `@deepseek-ai/dsh-tool-subagent` 条目（`tool-provider-agents-grok`、`tool-provider-agents-google`），包内组件从 5 个收敛为 3 个（`dsh-acp-adapter`、`provider-accounts`、`provider-agents`），并同步更新客户端文案。
+2. **Grok Build 与无配额接口 Agent 修复（`6762015`）**：移除 `balance-probes.ts` 中针对 `grok-build` 与 10 家外部 CLI Agent 的固定抛错假适配器，启动加载账本时调用 `UsageLedger.purgeUnsupportedBalances()` 自动清理历史遗留的过期 `grok-build` 等余额缓存（完整保留本机 Token/请求统计），客户端 `visibleUsageMeters()` 与 `CompactRow.tsx` 不再把过期 `stale` 配额条归零渲染成永久假 `0%`，同时恢复 5 分钟正常后台余额轮询间隔；同步更新 `README.md` 与 `PLUGIN_GUIDE.md` 的配额边界说明。
+3. **测试套件加固（`e93d7fa`）**：清理并替换 26 个测试文件中的弱断言与空转场景，并将 `huawei-maas-ui-test.mjs` 默认改为跑满全部 8 个场景。
+
+| 文件 | 0.4.9 修改 | 何时对外可见 |
+|---|---|---|
+| 根 `package.json` | `version` 从 `0.4.8` 改为 `0.4.9`；`engines.dsh` 与 `@sirnple/dsh-acp-adapter` 不变 | 推 `v0.4.9` 经 OIDC 发布后成为 npm 元数据 |
+| `package-lock.json` | 仅顶层 `version` 与 `packages[""].version` 同步为 `0.4.9` | 随仓库推送可见，不进入 npm tarball |
+| `.github/workflows/publish.yml` | `workflow_dispatch` 的 `ref` 示例与默认值从 `v0.4.8` 改为 `v0.4.9` | 推送 `main` 后在 Actions 页面生效 |
+| `README.md` / `PLUGIN_GUIDE.md` | 更新无配额接口 Agent 的用量面板提示文案（已在 `6762015` 落地） | 随 `0.4.9` 进入 npm 与插件市场详情页 |
+| `docs/DEVELOPMENT.md` / `docs/marketplace-guide.md` | 记录 `0.4.9` 发布范围、已核对的 `0.4.8` 状态与卡片 PR `#28468` 状态 | 仓库维护文档，不进入 npm |
+| `.release/release-notes-v0.4.9.md` | 本地中英文 GitHub Release 说明（被 `.gitignore` 忽略） | 创建 `v0.4.9` GitHub Release 时使用 |
+
+## 0.4.8 架构重构与文档精简发布批次（已发布，取代未发布的 0.4.7）
 
 在 `0.4.6` 已发布版本之上，`0.4.8` 打包 Phase 0–6 的 TypeScript 模块化重构、根目录单包布局与精简后的中英文文档和简介，并包含 `0.4.7` 之后修复 Linux CI 的两个提交。`0.4.8` 不新增协议或配置字段，已安装的用户按原方式升级，无需改动配置。
 
@@ -71,7 +88,10 @@
   - 分支：`sirnple:update-provider-hub-card-045`
   - Head SHA：`af72ab5484c650a09067be3621824c28ecd9663d`
   - 改动范围：仅修改 `data/plugins/sirnple__dsh-provider-hub--plugin.yml` 的 `description.en` 与 `description.zh`，未改动生成 README 或其他条目。合并后卡片摘要更新为 `0.4.6` 时期的长文案；实际展示时间以上游目录重建为准。
-- **0.4.7 之后的卡片后续（可选，尚未提交新 PR）**：2026-12-31 读取上游 `data/plugins/sirnple__dsh-provider-hub--plugin.yml`，`url` 仍为 `https://github.com/sirnple/dsh-provider-hub/tree/main/plugin`，`name` 仍为 `sirnple/dsh-provider-hub#plugin`，`description.en` / `description.zh` 仍是 `0.4.6` 时期的长文案。`0.4.8` 把包迁到仓库根目录并精简了 `locale/{zh,en}.json` 的中英文简介，而 `plugin/` 目录在默认分支已不存在，因此后续可按需向 `awesome-dsh-plugin` 提新 PR：把 `url` 从 `.../tree/main/plugin` 更新为仓库根目录 `https://github.com/sirnple/dsh-provider-hub`（`name` 按上游格式一并对齐），并把 `description.en` / `description.zh` 同步为精简后的卡片描述。该 PR 与本次 npm `0.4.8` 发布相互独立：不提交它不影响 `0.4.8` 的安装与升级，也不影响市场详情页读取 npm 包内的 `PLUGIN_GUIDE.md` 与 `locale/*.json`；提交后以实际审核与合并状态为准，不提前计为已更新。
+- **卡片更新 PR #28468（状态：`OPEN`，可合并，PR check 通过）**：
+  - URL：[awesome-dsh-plugin/awesome-dsh-plugin#28468](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/28468)
+  - 改动范围：将 `data/plugins/sirnple__dsh-provider-hub--plugin.yml` 的 `url` 更新为仓库根目录 `https://github.com/sirnple/dsh-provider-hub`，并把 `description.en` / `description.zh` 同步为精简后的中英文卡片摘要。
+  - **0.4.9 核对结论**：`0.4.9` 属于组件精简与用量面板缺陷修复，不改变核心能力范围、默认值或卡片摘要，因此无需新提卡片 PR，继续等待 `#28468` 上游合并即可。该 PR 与 npm `0.4.9` 发布相互独立。
 
 ## 通过 OIDC 发布明确版本的步骤
 
@@ -112,5 +132,8 @@
 - [x] 根 `package.json` 版本为 `0.4.8`，`package-lock.json` 顶层与 `packages[""].version` 同步为 `0.4.8`；`engines.dsh` 为 `^0.4.0-rc.2`，唯一依赖为 `@sirnple/dsh-acp-adapter@0.4.0-rc.2.1-sirnple.1`。
 - [x] `README.md`、`PLUGIN_GUIDE.md`、`locale/{zh,en}.json`（`meta.detail: "PLUGIN_GUIDE.md"`）已在 `f94bebd` 完成精简重写；`docs/DEVELOPMENT.md` 的 `0.4.8 release scope (supersedes unpublished 0.4.7)` 与发版校验示例 `0.4.8` / `v0.4.8`、`docs/marketplace-guide.md` 与 `.release/release-notes-v0.4.8.md` 已更新。
 - [x] `npm pack . --dry-run --json --registry=https://registry.npmjs.org/` 验证 `0.4.8` 文件清单为 67 个条目（51 个 JS），含 `PLUGIN_GUIDE.md`、`locale/zh.json`、`locale/en.json`、`dist/index.js`；`npm run build`、`typecheck`、`check:syntax`、`check:dicts`、`check:pack` 与 `npm test`（46/46）全部通过。
-- [ ] 提交并推送 `main` 与 annotated tag `v0.4.8`，确认 `.github/workflows/publish.yml` OIDC 发布成功且 `npm view @sirnple/dsh-provider-hub version dist-tags --json --registry=https://registry.npmjs.org/` 返回 `latest: 0.4.8`。
-- [ ] 创建 `v0.4.8` GitHub Release（附与 npm `0.4.8` 一致的 `dsh-provider-hub.tgz`，说明使用 `.release/release-notes-v0.4.8.md`）。
+- [x] `0.4.8` 已发布并核对：npm `latest` 为 `0.4.8`（Sigstore provenance `logIndex=4660186139`），GitHub Release `v0.4.8` 已附 `dsh-provider-hub.tgz`（`1,361,781` 字节）。
+- [x] 发现页卡片更新 PR [#28468](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/28468) 已提交（`OPEN`），覆盖根目录 URL 与精简摘要，`0.4.9` 无需新增卡片 PR。
+- [x] `0.4.9` 准备就绪：根 `package.json` 与 `package-lock.json` 版本同步为 `0.4.9`，`.github/workflows/publish.yml`、`README.md`、`PLUGIN_GUIDE.md`、`docs/DEVELOPMENT.md`、`docs/marketplace-guide.md` 与 `.release/release-notes-v0.4.9.md` 已更新。
+- [ ] 提交并推送 `main` 与 annotated tag `v0.4.9`，确认 `.github/workflows/publish.yml` OIDC 发布成功且 `npm view @sirnple/dsh-provider-hub version dist-tags --json --registry=https://registry.npmjs.org/` 返回 `latest: 0.4.9`。
+- [ ] 创建 `v0.4.9` GitHub Release（附与 npm `0.4.9` 一致的 `dsh-provider-hub.tgz`，说明使用 `.release/release-notes-v0.4.9.md`）。
