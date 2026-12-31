@@ -51,7 +51,6 @@ import {
   refreshGoogleSystemIdentity,
 } from './google-agent.js'
 import {
-  EXTERNAL_AGENT_IDS,
   listExternalAgentUsageProviders,
 } from './external-agents.js'
 import { installUsageHooks } from './usage-hooks.js'
@@ -172,7 +171,6 @@ export function apply(ctx: any, config: any) {
     queryGoogleUsage,
     chatgptProvider: CHATGPT_PROVIDER,
     googleAgentProvider: GOOGLE_AGENT_PROVIDER,
-    externalAgentIds: EXTERNAL_AGENT_IDS,
   })
   const snapshotDeps = {
     ledger,
@@ -241,6 +239,7 @@ export function apply(ctx: any, config: any) {
   }), 'provider-accounts: automatic compaction thresholds')
 
   ledger.load()
+  if (ledger.purgeUnsupportedBalances((kind) => balanceService.hasAdapter(kind)) > 0) ledger.save()
   ledger.drainAcpEvents(drainUsageEvents, dispatchAcpUsageEvent)
   ctx.effect(() => {
     const timer = setInterval(() => {

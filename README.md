@@ -55,7 +55,7 @@ ChatGPT 订阅与 Agent 提供商可按新会话轮换账号，模型请求在�
 
 - API Key 模型路由始终使用当前账号，不参与新会话轮询。ChatGPT 订阅与 Agent 提供商在至少 2 个就绪账号时可开启负载均衡。
 - 自动换号只处理模型请求在输出任何内容之前遇到的额度或凭据错误，默认单次请求最多切换 2 次。
-- 仅 Antigravity 通过 `agy usage --json` 显示官方配额窗口。Grok Build 与其余 10 家外部官方 Agent 均无配额查询接口，配额区显示「余额不可用」；全部 12 家官方 Agent 的本机 Token、请求与失败数均照常记录与显示。
+- 仅 Antigravity 通过 `agy usage --json` 显示官方配额窗口。Grok Build 与其余 10 家外部官方 Agent 均无配额查询接口，面板显示无配额接口提示（不展示配额条）；全部 12 家官方 Agent 的本机 Token、请求与失败数均照常记录与显示。
 - 自定义 ACP Agent 的提示与 Token 暂不记入本机用量，其启动命令由你提供并执行。
 - 自动压缩百分比覆盖只对 Antigravity 与 Grok Build 开放，其余 10 家外部 Agent 沿用各自厂商的默认策略。
 

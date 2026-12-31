@@ -456,6 +456,20 @@ export class UsageLedger {
     this.dirty = true
   }
 
+  /** Drop cached balances whose probe kind is no longer supported (for example retired CLI quota probes). */
+  purgeUnsupportedBalances(isSupportedKind: (kind: string) => boolean): number {
+    let removed = 0
+    for (const [key, entry] of Object.entries(this.balances)) {
+      const kind = typeof entry?.kind === 'string' ? entry.kind : ''
+      if (!isSupportedKind(kind)) {
+        delete this.balances[key]
+        removed += 1
+      }
+    }
+    if (removed > 0) this.dirty = true
+    return removed
+  }
+
   getState(): { accounts: Record<string, any>; balances: Record<string, any>; updatedAt: number } {
     return { accounts: this.accounts, balances: this.balances, updatedAt: this.updatedAt }
   }

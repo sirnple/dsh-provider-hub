@@ -77,7 +77,7 @@ Kiro CLI 的托管安装暂不支持 Windows，请直接使用本机已安装的
 
 ### 为什么有些 Agent 没有配额条？
 
-只有 Antigravity 通过官方 CLI 的 `agy usage --json` 显示官方配额窗口。Grok Build 与其余 10 家外部官方 Agent 均无配额查询接口，配额区会显示「余额不可用」，但全部 12 家官方 Agent 的本机 Token、请求数与失败数均照常记录与显示。
+只有 Antigravity 通过官方 CLI 的 `agy usage --json` 显示官方配额窗口。Grok Build 与其余 10 家外部官方 Agent 均无配额查询接口，面板会显示无配额接口提示（不展示配额条），但全部 12 家官方 Agent 的本机 Token、请求数与失败数均照常记录与显示。
 
 ### 为什么不包含 Claude、Codex 或 Cursor？
 

@@ -9,7 +9,7 @@ import { CompactSpark } from './CompactSpark.tsx'
 import { HoverDetails } from './HoverDetails.tsx'
 import { copy, formatCount, formatTokens, meterDetailSegments, splitMetricUnit } from '../../lib/format.ts'
 import { DshHoverCard, h } from '../../lib/react-env.ts'
-import { balanceFieldLabel, balanceFieldValue, currentAccountError, effectiveUsageMeter } from '../../lib/usage.ts'
+import { balanceFieldLabel, balanceFieldValue, currentAccountError, visibleUsageMeters } from '../../lib/usage.ts'
 import { accountModelsForWindow, accountUsageForWindow, partitionModelRows } from '../../stores/usage-aggregation.ts'
 export function requestErrorText(t: any, error: any) {
 	const code = typeof error?.code === 'string' ? error.code.trim().toUpperCase() : ''
@@ -52,10 +52,12 @@ export function CompactRow({ t, account, providerName, at, balance, id, collapse
 	const restModelRequests = restModelRows.reduce((sum: any, entry: any) => sum + entry.requests, 0)
 	const windowLabel = activeWindow === '7d' ? t('usageWindow7d') : activeWindow === 'all' ? t('usageWindowAll') : t('usageWindowToday')
 	const rawMeters = balance === undefined ? [] : balance.meters
-	const meters = rawMeters.map((meter: any) => effectiveUsageMeter(meter, at))
+	const meters = visibleUsageMeters(balance, at)
 	const quota = meters.length === 0 ? undefined : quotaSummary(t, meters)
 	const prepaid = balance === undefined ? undefined : balance.fields.find((field: any) => field.key === 'balance' && field.value.length > 0)
-	const fields = balance === undefined || meters.length > 0 ? [] : balance.fields.slice(0, 3)
+	const fields = balance === undefined || meters.length > 0 || (balance.stale === true && rawMeters.length > 0)
+		? []
+		: balance.fields.slice(0, 3)
 	const error = currentAccountError(account, balance, rawMeters, meters, at)
 	const problem = accountErrorText(t, account, balance, error)
 	// The trailing icon is always present and states whether this account

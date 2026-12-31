@@ -2,7 +2,7 @@
 // Every scenario imports a fresh module instance (module-level ledger state) so
 // assertions stay independent; persistence scenarios share one temporary home.
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -371,6 +371,157 @@ async function readSnapshot(host) {
     host.disposers.forEach((dispose) => dispose())
     console.log('ok 8 a refused probe is recorded locally, projected without raw text, and not thrown')
   } finally {
+    globalThis.fetch = realFetch
+  }
+}
+
+// --- 9. Retired CLI quota probes are purged without touching local accounting -
+{
+  const home = `${ROOT}/tmp-home-usage-9`
+  const grokKey = 'grok-build::GROK_BUILD_OAUTH'
+  const copilotKey = 'github-copilot::GITHUB_COPILOT_AGENT_SYSTEM'
+  const opencodeKey = 'opencode-go::OPENCODE_GO_API_KEY'
+  rmSync(home, { recursive: true, force: true })
+  mkdirSync(join(home, 'storages', 'provider-accounts'), { recursive: true })
+  const now = Date.now()
+  const todayStamp = new Date(now)
+  const today = `${todayStamp.getFullYear()}-${String(todayStamp.getMonth() + 1).padStart(2, '0')}-${String(todayStamp.getDate()).padStart(2, '0')}`
+  // A Grok Build account that has been serving requests locally for a while.
+  writeFileSync(join(home, 'provider-agent-accounts.json'), JSON.stringify({
+    version: 1,
+    accounts: [{
+      id: 'grok-1',
+      label: 'grok@example.test',
+      home: join(home, 'grok-home'),
+      active: true,
+      usageRef: 'GROK_BUILD_OAUTH',
+    }],
+    loadBalance: false,
+  }, null, 2))
+  // The ledger from the previous release still carries fake cached readings for
+  // Grok Build and an orphaned external agent whose probe never existed.
+  writeFileSync(join(home, 'storages', 'provider-accounts', 'usage.json'), JSON.stringify({
+    version: 1,
+    updatedAt: now - 60_000,
+    accounts: {
+      [grokKey]: {
+        providerId: 'grok-build',
+        ref: 'GROK_BUILD_OAUTH',
+        requests: 12,
+        failures: 1,
+        switches: 0,
+        input: 5000,
+        output: 1200,
+        cacheRead: 20000,
+        cacheWrite: 0,
+        reasoning: 300,
+        lastUsedAt: now - 60_000,
+        days: {
+          [today]: { requests: 4, failures: 1, input: 900, output: 300, cacheRead: 4000, cacheWrite: 0 },
+        },
+        models: {},
+      },
+    },
+    balances: {
+      [grokKey]: {
+        kind: 'grok-build',
+        ok: false,
+        version: 2,
+        fetchedAt: now,
+        fields: [
+          { key: 'plan', value: 'GrokPro' },
+          { key: 'weeklyReset', value: '2026-12-29T15:54:34Z' },
+        ],
+        meters: [{ id: 'weekly', percent: 5, resetsAt: '2026-12-29T15:54:34Z', status: 'ok' }],
+        stale: true,
+        lastOkAt: now - 86_400_000,
+        error: 'grok usage: this CLI route cannot read the plan limit; retained the last cached reading',
+      },
+      [copilotKey]: {
+        kind: 'github-copilot',
+        ok: false,
+        version: 2,
+        fetchedAt: now,
+        fields: [],
+        meters: [],
+        error: 'github-copilot usage: this CLI route cannot read the plan limit; local prompt/token accounting remains active',
+      },
+    },
+  }, null, 2))
+
+  const realFetch = globalThis.fetch
+  const probedUrls = []
+  globalThis.fetch = async (url, init) => {
+    const target = String(url)
+    probedUrls.push(target)
+    if (target.includes('/zen/go/v1/usage')) {
+      return new Response(JSON.stringify({
+        usage: {
+          rolling: { status: 'ok', percent: 0, resetsAt: '2026-10-20T06:41:32.000Z' },
+          weekly: { status: 'ok', percent: 12.5, resetsAt: '2026-10-27T00:00:00.000Z' },
+          monthly: { status: 'ok', percent: 40, resetsAt: '2026-11-20T17:36:16.000Z' },
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (target.includes('/console/api/billing/status')) {
+      return new Response(JSON.stringify({ availableMicroCents: 1230000000, mode: 'prepaid' }), { status: 200 })
+    }
+    if (target.includes('/console/api/go/status')) {
+      return new Response(JSON.stringify({
+        access: {
+          meters: {
+            fiveHour: { usedMicroCents: 405, limitMicroCents: 1200000000, resetsAt: '2026-10-20T06:41:32Z' },
+            week: { usedMicroCents: 405, limitMicroCents: 3000000000 },
+            month: { usedMicroCents: 405, limitMicroCents: 6000000000 },
+          },
+        },
+      }), { status: 200 })
+    }
+    return new Response('not found', { status: 404 })
+  }
+  let host
+  try {
+    host = await makeHost(home, { clean: false, balanceKind: 'opencode-zen' })
+
+    const snapshot = await readSnapshot(host)
+    assert.equal(snapshot.balances[grokKey], undefined, 'the cached grok-build balance is not exposed to the page')
+    assert.equal(snapshot.balances[copilotKey], undefined, 'the orphaned github-copilot balance is not exposed to the page')
+    const grokRow = snapshot.accounts.find((account) => account.providerId === 'grok-build' && account.ref === 'GROK_BUILD_OAUTH')
+    assert.ok(grokRow, 'the grok-build account row stays visible')
+    assert.equal(grokRow.requests, 12, 'grok-build request count survives the purge')
+    assert.equal(grokRow.input, 5000, 'grok-build input tokens survive the purge')
+    assert.equal(grokRow.output, 1200, 'grok-build output tokens survive the purge')
+    assert.equal(grokRow.cacheRead, 20000, 'grok-build cache reads survive the purge')
+    assert.equal(grokRow.reasoning, 300, 'grok-build reasoning tokens survive the purge')
+    assert.equal(grokRow.days[today]?.requests, 4, 'the today bucket survives the purge')
+
+    const onDisk = JSON.parse(readFileSync(join(home, 'storages', 'provider-accounts', 'usage.json'), 'utf8'))
+    assert.equal(onDisk.balances[grokKey], undefined, 'the purged grok-build balance is removed from the persisted ledger')
+    assert.equal(onDisk.balances[copilotKey], undefined, 'the purged orphaned balance is removed from the persisted ledger')
+    assert.ok(onDisk.accounts[grokKey], 'the local grok-build accounting row stays persisted')
+
+    const route = host.routes.get('/api/provider-accounts-balance')
+    assert.equal(typeof route?.fetch, 'function', 'POST balance route registered')
+    const response = await route.fetch(new Request('http://127.0.0.1:55099/api/provider-accounts-balance', { method: 'POST' }))
+    assert.equal(response.status, 200, 'balance refresh route answers')
+    const refreshed = await response.json()
+    assert.equal(refreshed.balances[grokKey], undefined, 'a balance refresh does not recreate a grok-build entry')
+    assert.equal(refreshed.balances[copilotKey], undefined, 'a balance refresh does not recreate the orphaned entry')
+    assert.ok(refreshed.balances[opencodeKey], 'the supported opencode-go account is refreshed')
+    assert.equal(refreshed.balances[opencodeKey].ok, true, 'the opencode-go reading is a real successful probe')
+    assert.ok(Object.keys(refreshed.balances).length > 0, 'the refresh produced at least one balance entry')
+    assert.ok(Object.values(refreshed.balances).every((entry) => entry.ok === true), 'every surviving balance entry is a successful live reading')
+    assert.ok(probedUrls.some((target) => target.includes('/zen/go/v1/usage')), 'the supported provider probe actually ran')
+
+    const afterRefresh = JSON.parse(readFileSync(join(home, 'storages', 'provider-accounts', 'usage.json'), 'utf8'))
+    assert.equal(afterRefresh.balances[grokKey], undefined, 'the refresh never persists a grok-build balance')
+    assert.equal(afterRefresh.balances[copilotKey], undefined, 'the refresh never persists the orphaned balance')
+    assert.ok(afterRefresh.accounts[grokKey], 'the refresh keeps local grok-build accounting on disk')
+    console.log('ok 9 retired CLI quota probes are purged and never recreated while local accounting is retained')
+  } finally {
+    // Let the cold-start balance refresh settle against the mock before restoring fetch.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    host?.disposers.forEach((dispose) => dispose())
     globalThis.fetch = realFetch
   }
 }

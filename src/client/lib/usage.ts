@@ -13,6 +13,25 @@ export function effectiveUsageMeter(meter: any, at: any) {
 	return { ...meter, percent: 0, usedUSD: undefined, status: 'ok', resetsAt: '' }
 }
 
+/**
+ * Quota meters safe to render at timestamp `at`.
+ * A fresh reading (`ok === true`) rolls past-reset windows to an empty `0%`
+ * bucket until the next poll lands. A stale reading (`ok !== true`, `stale === true`)
+ * drops windows whose reset instant already passed rather than drawing an
+ * unverified `0%` bar.
+ */
+export function visibleUsageMeters(balance: any, at: any) {
+	if (balance === undefined || !Array.isArray(balance.meters)) return []
+	if (balance.ok === true) {
+		return balance.meters.map((meter: any) => effectiveUsageMeter(meter, at))
+	}
+	if (balance.stale !== true) return []
+	return balance.meters.filter((meter: any) => {
+		const reset = Date.parse(meter.resetsAt)
+		return !Number.isFinite(reset) || reset > at
+	})
+}
+
 /** Whether normalized meters contain positive evidence that no window is exhausted. */
 export function metersShowHealthyQuota(meters: any) {
 	if (!Array.isArray(meters) || meters.length === 0) return false

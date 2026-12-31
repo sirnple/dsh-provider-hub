@@ -174,7 +174,6 @@ export interface BalanceProbeDeps {
   queryGoogleUsage(input: any, ref: any): Promise<any>
   chatgptProvider?: string
   googleAgentProvider?: string
-  externalAgentIds?: readonly string[]
 }
 
 export interface BalanceProbeService {
@@ -189,7 +188,6 @@ export interface BalanceProbeService {
 export function createBalanceProbeService(deps: BalanceProbeDeps): BalanceProbeService {
   const chatgptProvider = deps.chatgptProvider ?? 'chatgpt'
   const googleAgentProvider = deps.googleAgentProvider ?? 'google-ai-plan'
-  const externalAgentIds = deps.externalAgentIds ?? []
   const adapters = new Map<string, (input: any) => Promise<any>>()
 
   adapters.set('opencode-zen', async ({ key }: any) => {
@@ -350,17 +348,8 @@ export function createBalanceProbeService(deps: BalanceProbeDeps): BalanceProbeS
   // Google AI Plan subscription quota: official `agy usage --json`, no API key required.
   adapters.set(googleAgentProvider, async ({ account }: any) => deps.queryGoogleUsage(undefined, account?.ref))
 
-  adapters.set('grok-build', async () => {
-    throw new Error('grok usage: this CLI route cannot read the plan limit; retained the last cached reading')
-  })
-  for (const agentId of externalAgentIds) {
-    adapters.set(agentId, async () => {
-      throw new Error(`${agentId} usage: this CLI route cannot read the plan limit; local prompt/token accounting remains active`)
-    })
-  }
-
   /** Agent adapters authenticate through their own official CLI, not a stored key. */
-  const KEYLESS_BALANCE_KINDS = new Set<string>([googleAgentProvider, 'grok-build', ...externalAgentIds])
+  const KEYLESS_BALANCE_KINDS = new Set<string>([googleAgentProvider])
 
   const probeProviderBalance = async (input: { key: string; provider: any; account: any; ctx: any }): Promise<any> => {
     const adapter = adapters.get(balanceKindFor(input.provider))

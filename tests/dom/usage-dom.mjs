@@ -479,6 +479,86 @@ async function mount(locale = 'en', options = {}) {
   await page.unmount()
 }
 
+// ------------------------------------------- 2c3. expired stale meters never render as 0%
+{
+  // Case A: every cached meter crossed its reset before the refresh failed.
+  // The stale account is the only row on the page so the zero counts below are page-wide.
+  const base = snapshot()
+  const stale = snapshot({ providers: [base.providers[0]], accounts: [base.accounts[0]], balances: { 'opencode-go::OPENCODE_GO_API_KEY': base.balances['opencode-go::OPENCODE_GO_API_KEY'] } })
+  stale.accounts[0].lastError = null
+  const reading = stale.balances['opencode-go::OPENCODE_GO_API_KEY']
+  reading.ok = false
+  reading.stale = true
+  reading.lastOkAt = NOW - 86_400_000
+  reading.error = 'grok usage: this CLI route cannot read the plan limit; retained the last cached reading'
+  reading.fields = [
+    { key: 'plan', value: 'GrokPro' },
+    { key: 'weeklyReset', value: new Date(NOW - 86_400_000).toISOString() },
+  ]
+  reading.meters = structuredClone(METERS).map((meter) => ({ ...meter, resetsAt: new Date(NOW - 86_400_000).toISOString() }))
+  usageResponder = () => jsonResponse(200, stale)
+  const page = await mount('en')
+  const row = page.container.querySelector('.pu-block[data-provider="opencode-go"] .pu-row')
+  const card = globalThis.__dshHoverCards.findLast((entry) => entry.title === '主账号' && entry.caption === 'OpenCode Go')
+  check(row !== null && page.container.querySelectorAll('[role="progressbar"]').length === 0, 'a stale reading whose windows all expired draws no quota bars at all', String(page.container.querySelectorAll('[role="progressbar"]').length))
+  check(row?.querySelectorAll('.pu-fields').length === 0 && page.container.querySelectorAll('.pu-fields').length === 0, 'expired stale meters suppress the cached field fallback instead of printing stale plan fields', page.container.querySelector('.pu-fields')?.textContent)
+  const status = row?.querySelector('.pu-rowStatus > .pu-statusIcon')
+  check(status?.getAttribute('data-tone') === 'warn' && status?.getAttribute('aria-label') === 'Balance unavailable', 'only the amber balance-unavailable status icon remains for an all-expired stale reading', status?.outerHTML.slice(0, 160))
+  const labels = (card?.rows ?? []).map(([label]) => label)
+  const values = (card?.rows ?? []).map(([, value]) => String(value))
+  check(card !== undefined && card.tone === 'warn' && card.status === 'Balance unavailable' && labels.every((label) => label !== '5-hour' && label !== 'Weekly' && label !== 'Monthly') && values.every((value) => !value.includes('0%')), 'the account HoverCard shows no 0% weekly or 5-hour row for an expired stale reading', JSON.stringify(card))
+  await page.unmount()
+}
+{
+  // Case B: only the 5-hour window expired; weekly and monthly are still in the future.
+  const stale = snapshot()
+  stale.accounts[0].lastError = null
+  const reading = stale.balances['opencode-go::OPENCODE_GO_API_KEY']
+  reading.ok = false
+  reading.stale = true
+  reading.lastOkAt = NOW - 60_000
+  reading.error = 'TypeError: upstream socket reset at /srv/provider/stream.js:42'
+  const meters = structuredClone(METERS)
+  meters[0].resetsAt = new Date(NOW - 1_000).toISOString()
+  meters[1].resetsAt = new Date(NOW + 3 * 86_400_000).toISOString()
+  meters[2].resetsAt = new Date(NOW + 20 * 86_400_000).toISOString()
+  reading.meters = meters
+  usageResponder = () => jsonResponse(200, stale)
+  const page = await mount('en')
+  const row = page.container.querySelectorAll('.pu-row')[1]
+  const bars = [...page.container.querySelectorAll('[role="progressbar"]')]
+  check(bars.length === 2 && bars.map((node) => node.getAttribute('aria-valuenow')).join(',') === '21,100', 'a stale reading drops only its expired 5-hour window and keeps the two unexpired bars at 21 and 100', bars.map((node) => node.getAttribute('aria-valuenow')).join(','))
+  check(bars.map((node) => node.getAttribute('aria-label')).join(',') === 'Weekly,Monthly' && row?.querySelector('.pu-quotaSummary')?.textContent === 'Rate limited' && row?.querySelector('.pu-quotaSummary')?.getAttribute('data-tone') === 'danger', 'the surviving stale meters keep their original window identity, percent and throttled status', JSON.stringify({ labels: bars.map((node) => node.getAttribute('aria-label')), summary: row?.querySelector('.pu-quotaSummary')?.textContent }))
+  await page.unmount()
+}
+{
+  // Case C: Grok Build has no quota probe; local token and request counts still show.
+  const grok = snapshot({
+    providers: [{ id: 'grok-build', name: 'Grok Build', catalog: false, balanceKind: 'grok-build', activeRef: 'GROK_BUILD_OAUTH' }],
+    accounts: [{
+      providerId: 'grok-build', providerName: 'Grok Build', ref: 'GROK_BUILD_OAUTH', label: 'grok@example.test', active: true,
+      requests: 12, failures: 1, switches: 0, input: 5000, output: 1200, cacheRead: 20000, cacheWrite: 0, reasoning: 300,
+      lastUsedAt: NOW - 60_000, lastError: null,
+      days: { [day()]: { requests: 4, failures: 0, input: 1000, output: 250, cacheRead: 2000, cacheWrite: 0 } },
+    }],
+    balances: {},
+  })
+  usageResponder = () => jsonResponse(200, grok)
+  const page = await mount('en')
+  const block = page.container.querySelector('.pu-block[data-provider="grok-build"]')
+  const info = block?.querySelector('.pu-blockHead .pu-statusIcon')
+  check(info?.getAttribute('data-tone') === 'info' && (info?.getAttribute('aria-label') ?? '').includes('No quota API'), 'a grok-build provider without a quota probe shows the blue info no-quota hint in its header', info?.outerHTML.slice(0, 200))
+  check(page.container.querySelectorAll('[role="progressbar"]').length === 0 && page.container.querySelector('.pu-fields') === null, 'grok-build draws no quota bars and no fallback balance fields', page.container.querySelector('.pu-quota')?.textContent)
+  const row = block?.querySelector('.pu-row')
+  const status = row?.querySelector('.pu-rowStatus > .pu-statusIcon')
+  check(row !== null && status?.getAttribute('data-tone') === 'ok' && status?.getAttribute('aria-label') === 'Available' && status?.querySelector('svg path')?.getAttribute('d') === 'm5.2 8.2 1.9 1.9 3.7-4.1', 'the grok-build account keeps the green Available check icon without a balance reading', status?.outerHTML.slice(0, 180))
+  const metrics = [...(row?.querySelectorAll('.pu-metric') ?? [])]
+  const metricValues = metrics.map((node) => node.querySelector('.pu-metricValue')?.textContent)
+  check(metrics.length === 5 && metricValues.join(',') === [exact(3250), exact(3000), exact(250), exact(4), '0'].join(','), 'the grok-build row renders real today token and request metrics (3250 tokens, 3000 input, 250 output, 4 requests)', metricValues.join(','))
+  check(metrics.filter((node) => !node.hasAttribute('data-zero')).map((node) => node.getAttribute('data-kind')).join(',') === 'tokens,input,output,requests' && metrics[3]?.getAttribute('aria-label') === 'Requests today: 4' && metrics.every((node) => (node.querySelector('.pu-metricValue')?.textContent ?? '').length > 0), 'the non-zero token and request metrics stay visible and accessible', metrics.map((node) => node.getAttribute('aria-label')).join(' | '))
+  await page.unmount()
+}
+
 // ------------------------------------------- 2d. every request failure class is sanitized
 {
   const cases = [

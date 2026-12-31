@@ -30,6 +30,7 @@ import {
   splitMetricUnit,
 } from '../../src/client/lib/format.ts'
 import { apiRequest, fetchJson, readJsonRoute } from '../../src/client/lib/api.ts'
+import { visibleUsageMeters } from '../../src/client/lib/usage.ts'
 import {
   USAGE_MODEL_ROWS_VISIBLE,
   accountModelsForWindow,
@@ -357,6 +358,54 @@ await check('partitionModelRows folds rows after the visible limit', () => {
   assert.deepEqual([none.visible.length, none.rest.length], [0, 8])
   const negative = partitionModelRows(rows, -3)
   assert.deepEqual([negative.visible.length, negative.rest.length], [0, 8])
+})
+
+// ------------------------------------------------- visible usage meters
+const meterPast = new Date(AT - 86_400_000).toISOString()
+const meterFuture = new Date(AT + 3 * 86_400_000).toISOString()
+
+await check('visibleUsageMeters rolls an expired window of a fresh reading to an empty 0% bucket', () => {
+  const expired = { id: 'weekly', percent: 87, usedUSD: 3, limitUSD: 10, resetsAt: meterPast, status: 'rate-limited' }
+  const fresh = { id: 'monthly', percent: 21, usedUSD: 1, limitUSD: 20, resetsAt: meterFuture, status: 'ok' }
+  const meters = visibleUsageMeters({ ok: true, stale: false, meters: [expired, fresh] }, AT)
+  assert.equal(meters.length, 2)
+  assert.deepEqual(meters[0], { ...expired, percent: 0, usedUSD: undefined, status: 'ok', resetsAt: '' })
+  assert.deepEqual(meters[1], fresh)
+  assert.equal(expired.percent, 87, 'the stored meter is not mutated')
+})
+
+await check('visibleUsageMeters drops every expired window of a stale reading', () => {
+  const reading = {
+    ok: false,
+    stale: true,
+    meters: [
+      { id: 'fiveHour', percent: 4, resetsAt: new Date(AT - 3_600_000).toISOString(), status: 'ok' },
+      { id: 'weekly', percent: 21, resetsAt: new Date(AT - 1_000).toISOString(), status: 'ok' },
+    ],
+  }
+  assert.deepEqual(visibleUsageMeters(reading, AT), [])
+})
+
+await check('visibleUsageMeters keeps only unexpired windows of a stale reading unchanged', () => {
+  const expired = { id: 'fiveHour', percent: 4, resetsAt: new Date(AT - 1_000).toISOString(), status: 'ok' }
+  const weekly = { id: 'weekly', percent: 21, usedUSD: 0, limitUSD: 30, resetsAt: new Date(AT + 3 * 86_400_000).toISOString(), status: 'ok' }
+  const monthly = { id: 'monthly', percent: 100, usedUSD: 40, limitUSD: 60, resetsAt: new Date(AT + 20 * 86_400_000).toISOString(), status: 'rate-limited' }
+  const meters = visibleUsageMeters({ ok: false, stale: true, meters: [expired, weekly, monthly] }, AT)
+  assert.deepEqual(meters, [weekly, monthly])
+  assert.equal(meters[0].percent, 21, 'unexpired percent is unchanged')
+  assert.equal(meters[0].status, 'ok', 'unexpired status is unchanged')
+  assert.equal(meters[1].percent, 100, 'a throttled unexpired window keeps its percent')
+  assert.equal(meters[1].status, 'rate-limited', 'a throttled unexpired window keeps its status')
+})
+
+await check('visibleUsageMeters hides a failed reading that is not marked stale', () => {
+  const reading = {
+    ok: false,
+    stale: false,
+    meters: [{ id: 'weekly', percent: 5, resetsAt: meterFuture, status: 'ok' }],
+  }
+  assert.deepEqual(visibleUsageMeters(reading, AT), [])
+  assert.deepEqual(visibleUsageMeters({ ok: false, meters: [{ id: 'weekly', percent: 5, resetsAt: meterFuture, status: 'ok' }] }, AT), [])
 })
 
 // ------------------------------------------------------------ operations t()
