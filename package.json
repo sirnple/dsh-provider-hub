@@ -1,6 +1,6 @@
 {
   "name": "@sirnple/dsh-provider-hub",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "type": "module",
   "description": "Provider hub for DeepSeek Harness with account management, failover, usage tracking, native ACP Agents and the required ACP adapter dependency.",
   "icon": "./assets/icon-180.png",
