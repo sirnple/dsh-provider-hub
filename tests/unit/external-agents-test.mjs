@@ -2068,16 +2068,24 @@ async function main() {
     eq(googleCurrent, googleBaseline, 'projectGoogleAcp does not mutate its input current config')
     eq(googleCurrent.agents['google-ai-plan'], undefined)
 
-    // 11c. All 12 projected Agent Provider catalogIds hit dsh-acp-adapter icons.json.
+    // 11c. All 12 projected Agent Provider catalogIds hit the icon manifest
+    // shipped by dsh-acp-adapter: icons.json in a local checkout, or the
+    // published package's sources.json provenance map (no inline SVGs).
     const packageRoot = here('../../')
-    const iconCandidates = [
-      join(packageRoot, 'node_modules', '@sirnple', 'dsh-acp-adapter', 'assets', 'agent-icons', 'icons.json'),
-      join(packageRoot, '..', 'dsh-acp-adapter', 'assets', 'agent-icons', 'icons.json'),
+    const iconDirs = [
+      join(packageRoot, 'node_modules', '@sirnple', 'dsh-acp-adapter', 'assets', 'agent-icons'),
+      join(packageRoot, '..', 'dsh-acp-adapter', 'assets', 'agent-icons'),
     ]
-    const iconsPath = iconCandidates.find((candidate) => existsSync(candidate))
-    ok(iconsPath !== undefined, `dsh-acp-adapter icons.json exists (checked ${iconCandidates.join(' | ')})`)
-    const iconKeys = iconsPath === undefined ? {} : JSON.parse(readFileSync(iconsPath, 'utf8'))
-    ok(iconKeys !== null && typeof iconKeys === 'object' && !Array.isArray(iconKeys), 'icons.json is a key -> SVG map')
+    const iconManifestCandidates = [
+      ...iconDirs.map((dir) => ({ kind: 'icons', file: join(dir, 'icons.json') })),
+      ...iconDirs.map((dir) => ({ kind: 'sources', file: join(dir, 'sources.json') })),
+    ]
+    const iconManifestMatch = iconManifestCandidates.find((candidate) => existsSync(candidate.file))
+    ok(iconManifestMatch !== undefined, `dsh-acp-adapter icon manifest exists (checked ${iconManifestCandidates.map((candidate) => candidate.file).join(' | ')})`)
+    const usesSourcesManifest = iconManifestMatch?.kind === 'sources'
+    const iconManifestName = usesSourcesManifest ? 'sources.json' : 'icons.json'
+    const iconKeys = iconManifestMatch === undefined ? {} : JSON.parse(readFileSync(iconManifestMatch.file, 'utf8'))
+    ok(iconKeys !== null && typeof iconKeys === 'object' && !Array.isArray(iconKeys), `${iconManifestName} is a key -> entry map`)
     const expectedIconCatalogIds = [
       'grok-build',
       'antigravity-acp',
@@ -2100,16 +2108,24 @@ async function main() {
     same(new Set(projectedCatalogIds).size, 12, 'exactly 12 distinct projected Agent Provider catalogIds')
     eq([...new Set(projectedCatalogIds)].sort(), [...expectedIconCatalogIds].sort(), 'projected catalogIds match the expected 12 (grok-build, antigravity-acp + 10 external specs)')
     for (const catalogId of new Set(projectedCatalogIds)) {
-      ok(Object.prototype.hasOwnProperty.call(iconKeys, catalogId), `icons.json contains key "${catalogId}"`)
-      ok(typeof iconKeys[catalogId] === 'string' && iconKeys[catalogId].trim().startsWith('<svg'), `icons.json["${catalogId}"] is inline SVG source`)
-      includes(iconKeys[catalogId], '</svg>', `icons.json["${catalogId}"] closes its svg`)
+      ok(Object.prototype.hasOwnProperty.call(iconKeys, catalogId), `${iconManifestName} contains key "${catalogId}"`)
+      const entry = iconKeys[catalogId]
+      if (usesSourcesManifest) {
+        ok(entry !== null && typeof entry === 'object' && !Array.isArray(entry), `sources.json["${catalogId}"] is an icon source object`)
+        ok(typeof entry?.source === 'string' && entry.source.trim().length > 0, `sources.json["${catalogId}"].source is a non-empty string`)
+        ok(typeof entry?.sha256 === 'string' && /^[0-9a-f]{64}$/.test(entry.sha256), `sources.json["${catalogId}"].sha256 is a 64-hex digest`)
+      } else {
+        ok(typeof entry === 'string' && entry.trim().startsWith('<svg'), `icons.json["${catalogId}"] is inline SVG source`)
+        includes(entry, '</svg>', `icons.json["${catalogId}"] closes its svg`)
+      }
     }
-    same(iconKeys['grok-acp'], undefined, 'icons.json has no legacy grok-acp key used by Grok profiles')
+    same(iconKeys['grok-acp'], undefined, `${iconManifestName} has no legacy grok-acp key used by Grok profiles`)
     for (const spec of EXTERNAL_AGENT_SPECS) {
       ok(expectedIconCatalogIds.includes(spec.catalogId), `${spec.id} catalogId ${spec.catalogId} included in icon expectations`)
     }
     evidence.icons = {
-      iconsPath,
+      iconsPath: iconManifestMatch?.file,
+      manifestKind: usesSourcesManifest ? 'sources' : 'icons',
       distinctCatalogIds: new Set(projectedCatalogIds).size,
       catalogIds: [...new Set(projectedCatalogIds)],
       iconMapKeyCount: Object.keys(iconKeys).length,

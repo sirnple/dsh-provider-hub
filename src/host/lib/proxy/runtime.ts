@@ -120,18 +120,11 @@ export function runAcpProxy(options: RunAcpProxyOptions): ChildProcessWithoutNul
     process.platform === 'win32' &&
     /\.(?:cmd|bat)$/i.test(command)
 
-  let child: ChildProcessWithoutNullStreams
-  try {
-    child = spawnPipedChild(command, args, {
-      cwd: process.cwd(),
-      env: options.env ?? process.env,
-      shell: useShell,
-    })
-  } catch (error) {
-    releaseLease()
-    throw error
-  }
-
+  // The lease file is written before runAcpProxy() starts, so an owner that
+  // watches it can signal this process while spawnPipedChild() is still
+  // running. Install the lifecycle hooks first: without a SIGTERM listener
+  // Node applies the default disposition and exits without releasing it.
+  let child: ChildProcessWithoutNullStreams | undefined
   let cleaned = false
   const cleanups = new Set<() => void>()
   const runCleanup = (): void => {
@@ -155,12 +148,12 @@ export function runAcpProxy(options: RunAcpProxyOptions): ChildProcessWithoutNul
 
   const onSigint = (): void => {
     runCleanup()
-    try { child.kill('SIGINT') } catch {}
+    try { child?.kill('SIGINT') } catch {}
     process.exit(130)
   }
   const onSigterm = (): void => {
     runCleanup()
-    try { child.kill('SIGTERM') } catch {}
+    try { child?.kill('SIGTERM') } catch {}
     process.exit(143)
   }
   const onProcessExit = (): void => {
@@ -174,6 +167,17 @@ export function runAcpProxy(options: RunAcpProxyOptions): ChildProcessWithoutNul
   process.on('exit', onProcessExit)
   process.on('SIGINT', onSigint)
   process.on('SIGTERM', onSigterm)
+
+  try {
+    child = spawnPipedChild(command, args, {
+      cwd: process.cwd(),
+      env: options.env ?? process.env,
+      shell: useShell,
+    })
+  } catch (error) {
+    runCleanup()
+    throw error
+  }
 
   child.stderr.pipe(io.stderr)
   // A failed child or early exit can close stdin while a forwarded frame is

@@ -1859,9 +1859,29 @@ async function main() {
       command: fakeNpmPath, argsPrefix: [], shell: HOST_PLATFORM === 'win32', source: HOST_PLATFORM === 'win32' ? 'npm-cmd' : 'npm', npmCliPath: '',
     })
     const invEmptyEnv = makeZone('npm-invocation-empty')
-    eq(resolveNpmInvocation({ env: invEmptyEnv, platform: HOST_PLATFORM, execPath: join(invEmptyEnv.DSH_HOME, 'node-without-npm') }), {
-      command: HOST_PLATFORM === 'win32' ? 'npm.cmd' : 'npm', argsPrefix: [], shell: HOST_PLATFORM === 'win32', source: HOST_PLATFORM === 'win32' ? 'npm-cmd' : 'npm', npmCliPath: '',
-    })
+    const invEmptyExec = join(invEmptyEnv.DSH_HOME, 'node-without-npm')
+    // POSIX discovery also searches fixed system dirs (/opt/homebrew/bin,
+    // /usr/local/bin), so a runner that ships npm there discovers that npm and
+    // its sibling npm-cli.js; the absent-npm fallback is then verified through
+    // the win32 branch with fully isolated temp dirs.
+    const hostSystemNpm = HOST_PLATFORM === 'win32' ? undefined : ['/opt/homebrew/bin/npm', '/usr/local/bin/npm'].find((candidate) => existsSync(candidate))
+    if (hostSystemNpm === undefined) {
+      eq(resolveNpmInvocation({ env: invEmptyEnv, platform: HOST_PLATFORM, execPath: invEmptyExec }), {
+        command: HOST_PLATFORM === 'win32' ? 'npm.cmd' : 'npm', argsPrefix: [], shell: HOST_PLATFORM === 'win32', source: HOST_PLATFORM === 'win32' ? 'npm-cmd' : 'npm', npmCliPath: '',
+      })
+    } else {
+      const hostNpmDir = dirname(hostSystemNpm)
+      const hostNpmCli = [
+        join(hostNpmDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+        join(hostNpmDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+      ].find((candidate) => existsSync(candidate))
+      eq(resolveNpmInvocation({ env: invEmptyEnv, platform: HOST_PLATFORM, execPath: invEmptyExec }), hostNpmCli === undefined
+        ? { command: hostSystemNpm, argsPrefix: [], shell: false, source: 'npm', npmCliPath: '' }
+        : { command: invEmptyExec, argsPrefix: [hostNpmCli], shell: false, source: 'node-npm-cli', npmCliPath: hostNpmCli })
+      eq(resolveNpmInvocation({ env: invEmptyEnv, platform: 'win32', execPath: invEmptyExec }), {
+        command: 'npm.cmd', argsPrefix: [], shell: true, source: 'npm-cmd', npmCliPath: '',
+      }, 'win32 with isolated temp dirs falls back to bare npm.cmd when no npm is discoverable')
+    }
 
     evidence.npm = { githubSpec: call.spec, githubVersion: active.version, githubLaunchMode: active.launchMode, grokGrokHome: grokCall.env.GROK_HOME, grokLaunchMode: grokActive.launchMode, grokNodeCommand: grokNodeActive.command, projectedArgs: projected.agents.grok.args.length }
   })
@@ -3199,94 +3219,97 @@ async function main() {
     // on POSIX; point HOME at each temp zone so fixtures stay inside ROOT.
     const platform = HOST_PLATFORM
     const previousHome = process.env.HOME
-    const systemAgyPath = (zone) => platform === 'win32'
-      ? join(zone.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
-      : join(zone.HOME, '.local', 'bin', 'agy')
-    // Legacy (no managed installed) keeps configured-existing -> common paths -> 'agy'.
-    const legacyEnv = makeZone('agy-legacy')
-    if (platform !== 'win32') process.env.HOME = legacyEnv.HOME
-    same(resolveAgy('', legacyEnv), 'agy')
-    same(resolveAgy('   ', legacyEnv), 'agy')
-    same(resolveAgy('/does/not/exist/agy.exe', legacyEnv), 'agy')
-    const legacySystem = systemAgyPath(legacyEnv)
-    mkdirSync(dirname(legacySystem), { recursive: true })
-    writeFileSync(legacySystem, 'legacy system agy\n')
-    same(resolveAgy('', legacyEnv), legacySystem)
-    same(resolveAgy('/missing/configured.exe', legacyEnv), legacySystem, 'legacy skips non-existing configured path')
-    const legacyExplicit = join(legacyEnv.DSH_HOME, 'explicit-legacy-agy.exe')
-    writeFileSync(legacyExplicit, 'explicit legacy agy\n')
-    same(resolveAgy(legacyExplicit, legacyEnv), legacyExplicit, 'legacy uses existing configured path')
+    try {
+      const systemAgyPath = (zone) => platform === 'win32'
+        ? join(zone.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
+        : join(zone.HOME, '.local', 'bin', 'agy')
+      // Legacy (no managed installed) keeps configured-existing -> common paths -> 'agy'.
+      const legacyEnv = makeZone('agy-legacy')
+      if (platform !== 'win32') process.env.HOME = legacyEnv.HOME
+      same(resolveAgy('', legacyEnv), 'agy')
+      same(resolveAgy('   ', legacyEnv), 'agy')
+      same(resolveAgy('/does/not/exist/agy.exe', legacyEnv), 'agy')
+      const legacySystem = systemAgyPath(legacyEnv)
+      mkdirSync(dirname(legacySystem), { recursive: true })
+      writeFileSync(legacySystem, 'legacy system agy\n')
+      same(resolveAgy('', legacyEnv), legacySystem)
+      same(resolveAgy('/missing/configured.exe', legacyEnv), legacySystem, 'legacy skips non-existing configured path')
+      const legacyExplicit = join(legacyEnv.DSH_HOME, 'explicit-legacy-agy.exe')
+      writeFileSync(legacyExplicit, 'explicit legacy agy\n')
+      same(resolveAgy(legacyExplicit, legacyEnv), legacyExplicit, 'legacy uses existing configured path')
 
-    // Managed install + system candidate for auto/system/managed/uninstall precedence.
-    const env = makeZone('agy-managed')
-    if (platform !== 'win32') process.env.HOME = env.HOME
-    const systemPath = systemAgyPath(env)
-    mkdirSync(dirname(systemPath), { recursive: true })
-    writeFileSync(systemPath, 'managed-test system agy\n')
-    const payload = Buffer.from('MZ agy managed resolution fixture\n')
-    const url = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/windows-x64/agy-resolution.exe'
-    const registryAgents = [{
-      id: 'antigravity-acp', version: '1.6.4',
-      distribution: { binary: { 'windows-x86_64': { archive: url, sha512: sha512Hex(payload), cmd: './agy.exe', args: ['acp'] } } },
-    }]
-    const opts = { env, platform: 'win32', arch: 'x64', registryAgents, fetchImpl: fakeFetch({ [url]: () => bytesResponse(payload) }), probeSystemVersion: () => '1.6.4', versionCache: new Map() }
-    const takeover = await handleAgentClientAction({ action: 'takeover', provider: 'google-ai-plan' }, opts)
-    same(takeover.status, 202)
-    same((await waitForAgentClientJob('google-ai-plan', { timeoutMs: 15000 })).status, 'succeeded')
-    const managed = resolveManagedClientLaunch('google-ai-plan', { env, platform: 'win32', arch: 'x64' })
-    same(managed.installed, true)
-    const managedExe = managed.command
-    ok(existsSync(managedExe))
-    same(getClientSourcePreference('google-ai-plan', { env }), 'managed')
-    same(resolveAgy('', env), managedExe, 'managed preference uses the isolated slot executable')
-    same(resolveAgy('   ', env), managedExe)
+      // Managed install + system candidate for auto/system/managed/uninstall precedence.
+      const env = makeZone('agy-managed')
+      if (platform !== 'win32') process.env.HOME = env.HOME
+      const systemPath = systemAgyPath(env)
+      mkdirSync(dirname(systemPath), { recursive: true })
+      writeFileSync(systemPath, 'managed-test system agy\n')
+      const payload = Buffer.from('MZ agy managed resolution fixture\n')
+      const url = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/windows-x64/agy-resolution.exe'
+      const registryAgents = [{
+        id: 'antigravity-acp', version: '1.6.4',
+        distribution: { binary: { 'windows-x86_64': { archive: url, sha512: sha512Hex(payload), cmd: './agy.exe', args: ['acp'] } } },
+      }]
+      const opts = { env, platform: 'win32', arch: 'x64', registryAgents, fetchImpl: fakeFetch({ [url]: () => bytesResponse(payload) }), probeSystemVersion: () => '1.6.4', versionCache: new Map() }
+      const takeover = await handleAgentClientAction({ action: 'takeover', provider: 'google-ai-plan' }, opts)
+      same(takeover.status, 202)
+      same((await waitForAgentClientJob('google-ai-plan', { timeoutMs: 15000 })).status, 'succeeded')
+      const managed = resolveManagedClientLaunch('google-ai-plan', { env, platform: 'win32', arch: 'x64' })
+      same(managed.installed, true)
+      const managedExe = managed.command
+      ok(existsSync(managedExe))
+      same(getClientSourcePreference('google-ai-plan', { env }), 'managed')
+      same(resolveAgy('', env), managedExe, 'managed preference uses the isolated slot executable')
+      same(resolveAgy('   ', env), managedExe)
 
-    // Explicit non-empty configured wins even when managed is installed (even if path does not exist).
-    same(resolveAgy('C:/explicit/agy.exe', env), 'C:/explicit/agy.exe')
-    same(resolveAgy('  C:/explicit/trimmed.exe  ', env), 'C:/explicit/trimmed.exe')
+      // Explicit non-empty configured wins even when managed is installed (even if path does not exist).
+      same(resolveAgy('C:/explicit/agy.exe', env), 'C:/explicit/agy.exe')
+      same(resolveAgy('  C:/explicit/trimmed.exe  ', env), 'C:/explicit/trimmed.exe')
 
-    // Auto preference with managed installed: managed path still wins over existing system path.
-    const autoState = loadClientState(env)
-    autoState.providers['google-ai-plan'] = { ...autoState.providers['google-ai-plan'], sourcePreference: 'auto' }
-    saveClientState(autoState, env)
-    same(getClientSourcePreference('google-ai-plan', { env }), 'auto')
-    same(resolveAgy('', env), managedExe, 'auto preference prefers managed over system')
+      // Auto preference with managed installed: managed path still wins over existing system path.
+      const autoState = loadClientState(env)
+      autoState.providers['google-ai-plan'] = { ...autoState.providers['google-ai-plan'], sourcePreference: 'auto' }
+      saveClientState(autoState, env)
+      same(getClientSourcePreference('google-ai-plan', { env }), 'auto')
+      same(resolveAgy('', env), managedExe, 'auto preference prefers managed over system')
 
-    // use-system: common system location wins over the installed managed path.
-    const useSystem = await handleAgentClientAction({ action: 'use-system', provider: 'google-ai-plan' }, opts)
-    same(useSystem.status, 200)
-    same(getClientSourcePreference('google-ai-plan', { env }), 'system')
-    same(resolveAgy('', env), systemPath, 'system preference selects the LOCALAPPDATA agy.exe when present')
-    same(resolveAgy('C:/explicit/agy.exe', env), 'C:/explicit/agy.exe', 'explicit configured still wins under system preference')
+      // use-system: common system location wins over the installed managed path.
+      const useSystem = await handleAgentClientAction({ action: 'use-system', provider: 'google-ai-plan' }, opts)
+      same(useSystem.status, 200)
+      same(getClientSourcePreference('google-ai-plan', { env }), 'system')
+      same(resolveAgy('', env), systemPath, 'system preference selects the LOCALAPPDATA agy.exe when present')
+      same(resolveAgy('C:/explicit/agy.exe', env), 'C:/explicit/agy.exe', 'explicit configured still wins under system preference')
 
-    // system preference -> PATH agy -> managed fallback.
-    renameSync(systemPath, `${systemPath}.hidden`)
-    const pathAgy = join(env.PATH, HOST_PLATFORM === 'win32' ? 'agy.exe' : 'agy')
-    writeFileSync(pathAgy, 'path agy fixture\n')
-    same(resolveAgy('', env), pathAgy, 'system preference falls back to agy on PATH when common path is absent')
-    rmSync(pathAgy, { force: true })
-    same(resolveAgy('', env), managedExe, 'system preference falls back to managed when system/PATH agy is absent')
-    renameSync(`${systemPath}.hidden`, systemPath)
-    same(resolveAgy('', env), systemPath)
+      // system preference -> PATH agy -> managed fallback.
+      renameSync(systemPath, `${systemPath}.hidden`)
+      const pathAgy = join(env.PATH, HOST_PLATFORM === 'win32' ? 'agy.exe' : 'agy')
+      writeFileSync(pathAgy, 'path agy fixture\n')
+      same(resolveAgy('', env), pathAgy, 'system preference falls back to agy on PATH when common path is absent')
+      rmSync(pathAgy, { force: true })
+      same(resolveAgy('', env), managedExe, 'system preference falls back to managed when system/PATH agy is absent')
+      renameSync(`${systemPath}.hidden`, systemPath)
+      same(resolveAgy('', env), systemPath)
 
-    // use-managed switches back to the managed executable.
-    const useManaged = await handleAgentClientAction({ action: 'use-managed', provider: 'google-ai-plan' }, opts)
-    same(useManaged.status, 200)
-    same(getClientSourcePreference('google-ai-plan', { env }), 'managed')
-    same(resolveAgy('', env), managedExe, 'use-managed switches resolveAgy back to the managed executable')
+      // use-managed switches back to the managed executable.
+      const useManaged = await handleAgentClientAction({ action: 'use-managed', provider: 'google-ai-plan' }, opts)
+      same(useManaged.status, 200)
+      same(getClientSourcePreference('google-ai-plan', { env }), 'managed')
+      same(resolveAgy('', env), managedExe, 'use-managed switches resolveAgy back to the managed executable')
 
-    // uninstall removes managed copy; resolveAgy falls back to the existing system path.
-    const uninstall = await handleAgentClientAction({ action: 'uninstall', provider: 'google-ai-plan' }, opts)
-    same(uninstall.status, 200)
-    same(getClientSourcePreference('google-ai-plan', { env }), 'auto')
-    same(resolveManagedClientLaunch('google-ai-plan', { env, platform: 'win32', arch: 'x64' }).installed, false)
-    same(resolveAgy('', env), systemPath, 'after uninstall resolveAgy returns the system path')
-    rmSync(systemPath, { force: true })
-    same(resolveAgy('', env), 'agy', 'after uninstall with no system agy resolveAgy returns bare agy')
-    evidence.resolveAgy = { legacy: legacySystem, managed: managedExe, system: systemPath, pathFallback: pathAgy, afterUninstall: systemPath }
-    if (platform !== 'win32') {
-      if (previousHome === undefined) delete process.env.HOME
-      else process.env.HOME = previousHome
+      // uninstall removes managed copy; resolveAgy falls back to the existing system path.
+      const uninstall = await handleAgentClientAction({ action: 'uninstall', provider: 'google-ai-plan' }, opts)
+      same(uninstall.status, 200)
+      same(getClientSourcePreference('google-ai-plan', { env }), 'auto')
+      same(resolveManagedClientLaunch('google-ai-plan', { env, platform: 'win32', arch: 'x64' }).installed, false)
+      same(resolveAgy('', env), systemPath, 'after uninstall resolveAgy returns the system path')
+      rmSync(systemPath, { force: true })
+      same(resolveAgy('', env), 'agy', 'after uninstall with no system agy resolveAgy returns bare agy')
+      evidence.resolveAgy = { legacy: legacySystem, managed: managedExe, system: systemPath, pathFallback: pathAgy, afterUninstall: systemPath }
+    } finally {
+      if (platform !== 'win32') {
+        if (previousHome === undefined) delete process.env.HOME
+        else process.env.HOME = previousHome
+      }
     }
   })
 

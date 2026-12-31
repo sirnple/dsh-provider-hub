@@ -94,17 +94,26 @@ const spawnProxy = async ({ proxyPath, env, providerId, expectedAccountId, label
   activeChildren.add(child)
   let stderr = ''
   child.stderr?.on('data', (chunk) => { stderr += String(chunk) })
+  let stdout = ''
+  child.stdout?.on('data', (chunk) => { stdout += String(chunk) })
   let exited = null
   child.once('exit', (code, signal) => { exited = { code, signal } })
   let leases = { count: 0, entries: [] }
+  let ready = false
   const deadline = Date.now() + 6000
   while (Date.now() < deadline) {
     if (exited !== null) throw new Error(`${label}: proxy exited early ${JSON.stringify(exited)} stderr=${stderr.slice(0, 500)}`)
     leases = listActiveAccountLeases({ providerId, accountId: expectedAccountId, env })
-    if (leases.count === 1) break
+    // The lease file appears before the proxy finishes wiring its signal
+    // handlers. The child's HOLD_READY line only reaches us through the
+    // proxy's stdout forwarder, so waiting for both proves the proxy is in
+    // its event loop before the caller ends stdin or sends SIGTERM.
+    ready = stdout.includes('HOLD_READY')
+    if (leases.count === 1 && ready) break
     await sleep(40)
   }
   eq(leases.count, 1, `${label}: proxy run leaves one active lease for ${providerId}/${expectedAccountId} (stderr=${stderr.slice(0, 300)})`)
+  ok(ready, `${label}: proxy forwarded HOLD_READY from the child after startup (stdout=${JSON.stringify(stdout.slice(0, 300))} stderr=${JSON.stringify(stderr.slice(0, 300))})`)
   eq(leases.entries[0]?.accountId, expectedAccountId, `${label}: lease names selected account ${expectedAccountId}`)
   eq(leases.entries[0]?.providerId, providerId, `${label}: lease names provider ${providerId}`)
   eq(leases.entries[0]?.pid, child.pid, `${label}: lease pid equals proxy pid ${child.pid}`)
@@ -145,6 +154,7 @@ try {
   // =========================================================================
   HOLD_SCRIPT = join(ROOT, 'hold-cli.mjs')
   writeFileSync(HOLD_SCRIPT, [
+    "process.stdout.write('HOLD_READY\\n')",
     'process.stdin.resume()',
     "process.stdin.on('end', () => process.exit(0))",
     "process.stdin.on('close', () => process.exit(0))",
