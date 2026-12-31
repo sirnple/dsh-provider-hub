@@ -1578,14 +1578,26 @@ async function main() {
     same(resolveExternalAgentLaunch(githubSpec, '   ', env, platform).source, 'managed', 'blank configured command is ignored')
 
     // Uninstalled baseline: npx -> missing never regresses the legacy shape.
+    // POSIX discovery also searches fixed system dirs (/opt/homebrew/bin,
+    // /usr/local/bin), so a runner that ships /usr/local/bin/npx must see that
+    // path discovered; the absent-npx fallback is then verified through the
+    // win32 branch with fully isolated temp dirs.
     const baseline = makeZone('launch-baseline')
+    const npxArgs = ['-y', '@github/copilot', ...(githubSpec.npxArgs ?? githubSpec.acpArgs)]
+    const hostSystemNpx = platform === 'win32' ? undefined : ['/opt/homebrew/bin/npx', '/usr/local/bin/npx'].find((candidate) => existsSync(candidate))
     const baselineNoNpx = resolveExternalAgentLaunch(githubSpec, '', baseline, platform)
-    eq(baselineNoNpx, {
-      command: platform === 'win32' ? 'npx.cmd' : 'npx',
-      args: ['-y', '@github/copilot', ...(githubSpec.npxArgs ?? githubSpec.acpArgs)],
-      source: 'npx',
-      cliPresent: false,
-    })
+    if (hostSystemNpx === undefined) {
+      eq(baselineNoNpx, {
+        command: platform === 'win32' ? 'npx.cmd' : 'npx',
+        args: npxArgs,
+        source: 'npx',
+        cliPresent: false,
+      })
+    } else {
+      eq(baselineNoNpx, { command: hostSystemNpx, args: npxArgs, source: 'npx', cliPresent: true }, 'fixed POSIX system dir npx is discovered when temp PATH has none')
+      const winAbsentEnv = makeZone('launch-baseline-win-absent')
+      eq(resolveExternalAgentLaunch(githubSpec, '', winAbsentEnv, 'win32'), { command: 'npx.cmd', args: npxArgs, source: 'npx', cliPresent: false }, 'win32 with isolated temp dirs reports npx absent')
+    }
     const fakeNpx = join(baseline.PATH, platform === 'win32' ? 'npx.cmd' : 'npx')
     writeFileSync(fakeNpx, 'fake npx')
     const baselineWithNpx = resolveExternalAgentLaunch(githubSpec, '', baseline, platform)
@@ -1697,7 +1709,10 @@ async function main() {
     same(defaultRunnerAccepted.status, 202)
     const defaultRunnerJob = await waitForAgentClientJob('grok-build', { timeoutMs: 20000 })
     same(defaultRunnerJob.status, 'succeeded', `default npmRunner job error: ${defaultRunnerJob.error}`)
-    same(defaultRunnerJob.result.launchMode, 'native')
+    // The postinstall .exe only selects native mode for a Windows target; on
+    // POSIX hosts the Node bin entry wins and the postinstall file is ignored.
+    const runnerLaunchMode = HOST_PLATFORM === 'win32' ? 'native' : 'node'
+    same(defaultRunnerJob.result.launchMode, runnerLaunchMode)
     same(defaultRunnerJob.result.version, '1.0.90')
     ok(existsSync(fakeNpmLog), 'fake npm executable was invoked by the built-in runner')
     const runnerLog = readFileSync(fakeNpmLog, 'utf8').trim().split(/\r?\n/).map((line) => JSON.parse(line))
@@ -1707,8 +1722,8 @@ async function main() {
     same(runnerLog[0].grokHome, join(runnerLog[0].prefix, GROK_INSTALL_HOME_DIR), 'built-in npmRunner points child GROK_HOME at <staging>/.grok-install-home')
     notOk(runnerLog[0].grokHome === runnerEnv.GROK_HOME, 'built-in runner must not expose the caller GROK_HOME to grok postinstall')
     const defaultRunnerActive = JSON.parse(readFileSync(join(clientDir('grok-build', runnerEnv), 'active.json'), 'utf8'))
-    same(defaultRunnerActive.launchMode, 'native')
-    same(defaultRunnerActive.command, '.grok-install-home/bin/grok.exe')
+    same(defaultRunnerActive.launchMode, runnerLaunchMode)
+    same(defaultRunnerActive.command, HOST_PLATFORM === 'win32' ? '.grok-install-home/bin/grok.exe' : 'node_modules/@xai-official/grok/bin/grok.js')
     same(defaultRunnerActive.version, '1.0.90')
     ok(existsSync(join(clientDir('grok-build', runnerEnv), 'versions', defaultRunnerActive.slotId, '.grok-install-home', 'bin', 'grok.exe')))
 
@@ -2517,7 +2532,11 @@ async function main() {
     const disposers = []
     const providers = []
     // Seed an installed managed Antigravity slot + a system agy + a saved Google account for projectGoogleAcp.
-    const routeSystemAgy = join(routeEnv.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
+    // The official system agy lives in %LOCALAPPDATA%\agy\bin on Windows and in
+    // ~/.local/bin on POSIX; process.env.HOME is redirected to routeEnv below.
+    const routeSystemAgy = HOST_PLATFORM === 'win32'
+      ? join(routeEnv.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
+      : join(routeEnv.HOME, '.local', 'bin', 'agy')
     mkdirSync(dirname(routeSystemAgy), { recursive: true })
     writeFileSync(routeSystemAgy, 'system agy route fixture\n')
     const routeSlotDir = join(clientDir('google-ai-plan', routeEnv), 'versions', 'slot-route-1')
@@ -3176,12 +3195,20 @@ async function main() {
   // 11. resolveAgy(): legacy + managed auto/system/managed/uninstall/explicit
   // =========================================================================
   await runSection('11. resolveAgy legacy order and managed/explicit/use-system/use-managed/uninstall precedence', async () => {
+    // resolveAgy() looks for the official system agy under the OS account home
+    // on POSIX; point HOME at each temp zone so fixtures stay inside ROOT.
+    const platform = HOST_PLATFORM
+    const previousHome = process.env.HOME
+    const systemAgyPath = (zone) => platform === 'win32'
+      ? join(zone.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
+      : join(zone.HOME, '.local', 'bin', 'agy')
     // Legacy (no managed installed) keeps configured-existing -> common paths -> 'agy'.
     const legacyEnv = makeZone('agy-legacy')
+    if (platform !== 'win32') process.env.HOME = legacyEnv.HOME
     same(resolveAgy('', legacyEnv), 'agy')
     same(resolveAgy('   ', legacyEnv), 'agy')
     same(resolveAgy('/does/not/exist/agy.exe', legacyEnv), 'agy')
-    const legacySystem = join(legacyEnv.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
+    const legacySystem = systemAgyPath(legacyEnv)
     mkdirSync(dirname(legacySystem), { recursive: true })
     writeFileSync(legacySystem, 'legacy system agy\n')
     same(resolveAgy('', legacyEnv), legacySystem)
@@ -3192,7 +3219,8 @@ async function main() {
 
     // Managed install + system candidate for auto/system/managed/uninstall precedence.
     const env = makeZone('agy-managed')
-    const systemPath = join(env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
+    if (platform !== 'win32') process.env.HOME = env.HOME
+    const systemPath = systemAgyPath(env)
     mkdirSync(dirname(systemPath), { recursive: true })
     writeFileSync(systemPath, 'managed-test system agy\n')
     const payload = Buffer.from('MZ agy managed resolution fixture\n')
@@ -3256,6 +3284,10 @@ async function main() {
     rmSync(systemPath, { force: true })
     same(resolveAgy('', env), 'agy', 'after uninstall with no system agy resolveAgy returns bare agy')
     evidence.resolveAgy = { legacy: legacySystem, managed: managedExe, system: systemPath, pathFallback: pathAgy, afterUninstall: systemPath }
+    if (platform !== 'win32') {
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+    }
   })
 
   // =========================================================================

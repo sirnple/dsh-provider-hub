@@ -36,6 +36,15 @@ const { act } = require('react-dom/test-utils')
 
 const NOW = Date.now()
 const localStamp = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(Date.parse(iso))
+const exact = (value) => new Intl.NumberFormat(undefined).format(value)
+// formatTokens() uses the runtime default locale for compact notation (15K on
+// en-US, 1.5万 on zh-CN), so expectations follow the same formatter.
+const compact = (value) => new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+const splitCompact = (value) => {
+  const text = compact(value)
+  const match = /^([\d.,\s]*)(.*)$/u.exec(text)
+  return { text, number: match[1], unit: match[2] }
+}
 const day = (at = NOW) => {
   const date = new Date(at)
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -328,14 +337,16 @@ async function mount(locale = 'en', options = {}) {
   const leadingGlyphs = [metrics[0], metrics[3]].map((node) => node.querySelector('.pu-metricIcon svg'))
   check(leadingGlyphs.every((svg) => svg?.getAttribute('width') === '14' && svg?.getAttribute('height') === '14') && leadingGlyphs[1]?.getAttribute('viewBox') === '0 .5 15 15', 'token and request rows align their leading glyphs in identical 14px slots using the native paper-plane viewBox', leadingGlyphs.map((svg) => `${svg?.getAttribute('viewBox')} ${svg?.getAttribute('width')}x${svg?.getAttribute('height')}`).join(' / '))
   check(metricShapes[1]?.includes('M8 13V3.25') && metricShapes[2]?.includes('M8 3V12.75'), 'input and output tokens use up and down arrows respectively')
-  check(metrics.map((node) => node.querySelector('.pu-metricValue')?.textContent).join(',') === '1.5万,1.2万,3,000,12,1', 'total, input, output, requests and failures keep their own numeric values', metrics.map((node) => node.querySelector('.pu-metricValue')?.textContent).join(','))
+  const totalCompact = splitCompact(15_000)
+  const inputCompact = splitCompact(12_000)
+  const exactOutput = exact(3_000)
+  check(metrics.map((node) => node.querySelector('.pu-metricValue')?.textContent).join(',') === [totalCompact.text, inputCompact.text, exactOutput, '12', '1'].join(','), 'total, input, output, requests and failures keep their own numeric values', metrics.map((node) => node.querySelector('.pu-metricValue')?.textContent).join(','))
   const compactUnits = metrics.map((node) => node.querySelector('.pu-metricUnit')).filter(Boolean)
-  check(compactUnits.length === 2 && compactUnits.every((node) => node.textContent === '万') && metrics.map((node) => node.querySelector('.pu-metricNumber')?.textContent).join(',') === '1.5,1.2,3,000,12,1', 'each 万 is a separate unit span so its weight does not inherit the major-total weight', compactUnits.map((node) => node.textContent).join(','))
+  check(compactUnits.length === 2 && totalCompact.unit.length > 0 && compactUnits.every((node) => node.textContent === totalCompact.unit) && metrics.map((node) => node.querySelector('.pu-metricNumber')?.textContent).join(',') === [totalCompact.number, inputCompact.number, exactOutput, '12', '1'].join(','), 'each compact unit is a separate span so its weight does not inherit the major-total weight', compactUnits.map((node) => node.textContent).join(','))
   check(metrics.filter((node) => node.hasAttribute('data-major')).map((node) => node.getAttribute('data-kind')).join(',') === 'tokens,requests', 'total tokens and requests are the two primary metrics')
   check(metrics[4]?.parentElement === usageLines[1] && metrics[4] === usageLines[1]?.lastElementChild, 'failures sit at the right end of the request row', usageLines[1]?.textContent)
-  check((usage?.textContent ?? '') === '1.5万1.2万3,000121' && !(usage?.textContent ?? '').includes('Tokens today') && !(usage?.textContent ?? '').includes('Requests') && metered.querySelector('.pu-statLabel') === null, 'the two-line block shows only icons and values, with no visible prose captions', usage?.textContent)
-  check(metrics.map((node) => node.getAttribute('aria-label')).join('|') === 'Total tokens today: 1.5万|Input tokens today: 1.2万|Output tokens today: 3,000|Requests today: 12|Failures today: 1' && metrics.every((node) => node.getAttribute('title') === null), 'every icon metric keeps a full accessible label without a native browser title', metrics.map((node) => node.getAttribute('aria-label')).join(' | '))
-  const exact = (value) => new Intl.NumberFormat(undefined).format(value)
+  check((usage?.textContent ?? '') === `${totalCompact.text}${inputCompact.text}${exactOutput}121` && !(usage?.textContent ?? '').includes('Tokens today') && !(usage?.textContent ?? '').includes('Requests') && metered.querySelector('.pu-statLabel') === null, 'the two-line block shows only icons and values, with no visible prose captions', usage?.textContent)
+  check(metrics.map((node) => node.getAttribute('aria-label')).join('|') === `Total tokens today: ${totalCompact.text}|Input tokens today: ${inputCompact.text}|Output tokens today: ${exactOutput}|Requests today: 12|Failures today: 1` && metrics.every((node) => node.getAttribute('title') === null), 'every icon metric keeps a full accessible label without a native browser title', metrics.map((node) => node.getAttribute('aria-label')).join(' | '))
   check(usage?.getAttribute('title') === null && accountCard?.rows.slice(-5).map(([label, value]) => `${label}=${value}`).join('|') === `Total tokens=${exact(15000)}|Input tokens=${exact(12000)}|Output tokens=${exact(3000)}|Requests=12|Failures=1` && page.container.querySelectorAll('[data-dsh="HoverCard"]').length === 3, 'each account has one full-row official rich card exposing exact token, request and failure counts', JSON.stringify(accountCard))
   check(rows[2]?.querySelectorAll('.pu-metric[data-zero]').length === 5, 'an idle account recedes all five zero-valued metrics')
   const spark = metered.querySelector('.pu-spark')
@@ -570,7 +581,9 @@ async function mount(locale = 'en', options = {}) {
   check([...zhRow.querySelectorAll('.pu-meterTag')].length === 3 && [...zhRow.querySelectorAll('.pu-meterTag')].every((node) => (node.textContent ?? '') === '') && [...zhRow.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(',') === '5 小时,每周,每月', 'the Chinese quota tags are icon-only and progressbars carry localized window names', [...zhRow.querySelectorAll('.pu-quotaMeters [role="progressbar"]')].map((node) => node.getAttribute('aria-label')).join(','))
   check(zhRow.querySelector('.pu-quotaSummary')?.textContent === '已限流' && zhRow.querySelectorAll('.pu-pct').length === 0, 'the Chinese quota row shows the right-side status without percentages', zhRow.querySelector('.pu-quota')?.textContent)
   const zhStats = [...zhRow.querySelectorAll('.pu-metric')]
-  check(zhStats.map((node) => node.getAttribute('aria-label')).join('|') === '今日 tokens 总量：1.5万|今日输入 tokens：1.2万|今日输出 tokens：3,000|今日请求：12|今日失败：1', 'the Chinese metric labels compose', zhStats.map((node) => node.getAttribute('aria-label')).join('|'))
+  const zhTotalCompact = splitCompact(15_000)
+  const zhInputCompact = splitCompact(12_000)
+  check(zhStats.map((node) => node.getAttribute('aria-label')).join('|') === `今日 tokens 总量：${zhTotalCompact.text}|今日输入 tokens：${zhInputCompact.text}|今日输出 tokens：${exact(3_000)}|今日请求：12|今日失败：1`, 'the Chinese metric labels compose', zhStats.map((node) => node.getAttribute('aria-label')).join('|'))
   check(zhStats.length === 5 && zhRow.querySelectorAll('.pu-usageLines > .pu-line').length === 2 && zhRow.querySelectorAll('.pu-metricIcon svg').length === 5, 'the Chinese usage row keeps the same two-line five-metric icon structure')
   const zhAvailable = page.container.querySelectorAll('.pu-row')[2]?.querySelector('.pu-rowStatus > .pu-statusIcon')
   check(zhAvailable?.getAttribute('data-tone') === 'ok' && zhAvailable?.getAttribute('aria-label') === '可用' && page.container.querySelector('.pu-current') === null, 'the Chinese available-state tooltip is localized and replaces the removed active dot', zhAvailable?.getAttribute('aria-label'))

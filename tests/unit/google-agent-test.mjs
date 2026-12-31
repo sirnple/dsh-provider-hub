@@ -10,6 +10,15 @@ const previousNoBrowser = process.env.DSH_PROVIDER_HUB_NO_BROWSER
 process.env.DSH_PROVIDER_HUB_NO_BROWSER = '1'
 
 const command = resolveAgy('')
+// Live integration test: it drives a real signed-in Antigravity `agy`. Clean CI
+// runners have no `agy`, so skip there unless explicitly required; fake-agy
+// coverage lives in google-accounts-test.mjs and runs everywhere.
+if ((!command || !existsSync(command)) && process.env.DSH_PROVIDER_HUB_REQUIRE_LIVE_AGY !== '1') {
+  if (previousNoBrowser === undefined) delete process.env.DSH_PROVIDER_HUB_NO_BROWSER
+  else process.env.DSH_PROVIDER_HUB_NO_BROWSER = previousNoBrowser
+  console.log('SKIP: official agy executable not installed on this host (live integration test; fake-agy unit tests run in google-accounts-test.mjs)')
+  process.exit(0)
+}
 assert.ok(existsSync(command), 'official agy executable discovered')
 
 const realStatePath = join(homedir(), '.dsh', 'provider-google-accounts.json')

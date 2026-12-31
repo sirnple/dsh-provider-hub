@@ -220,14 +220,17 @@ function isRegularFile(filePath: string): boolean {
 export function findExecutableOnHost(names: any, env: any = process.env, platform = process.platform): string | undefined {
   const list = Array.isArray(names) ? names : [names]
   const pathDirs = String(env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean)
+  // Respect a redirected HOME (isolated tests, sandboxed child envs) before
+  // falling back to the OS account home.
+  const userHome = env.HOME || homedir()
   const extraDirs = platform === 'win32'
     ? [
       join(env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Links'),
       join(env.APPDATA || '', 'npm'),
-      join(homedir(), '.local', 'bin'),
+      join(userHome, '.local', 'bin'),
     ]
     : [
-      join(homedir(), '.local', 'bin'),
+      join(userHome, '.local', 'bin'),
       '/opt/homebrew/bin',
       '/usr/local/bin',
     ]

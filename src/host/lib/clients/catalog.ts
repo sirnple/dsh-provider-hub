@@ -388,14 +388,17 @@ export function clientStatePath(env: any = process.env): string {
 export function findExecutableOnHost(names: any, env: any = process.env, platform: string = process.platform): string | undefined {
   const list = Array.isArray(names) ? names : [names]
   const pathDirs = String(env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean)
+  // Respect a redirected HOME (isolated tests, sandboxed child envs) before
+  // falling back to the OS account home.
+  const userHome = env.HOME || homedir()
   const extraDirs: string[] = platform === 'win32'
     ? [
       ...(env.LOCALAPPDATA ? [join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links')] : []),
       ...(env.APPDATA ? [join(env.APPDATA, 'npm')] : []),
-      join(homedir(), '.local', 'bin'),
+      join(userHome, '.local', 'bin'),
     ]
     : [
-      join(homedir(), '.local', 'bin'),
+      join(userHome, '.local', 'bin'),
       '/opt/homebrew/bin',
       '/usr/local/bin',
     ]

@@ -554,12 +554,30 @@ async function main() {
       'providers carrying an npxPackage',
     )
     const defaultNpxCommand = platform === 'win32' ? 'npx.cmd' : 'npx'
+    // POSIX discovery also searches fixed system dirs (/opt/homebrew/bin,
+    // /usr/local/bin); some runners ship /usr/local/bin/npx.
+    const hostSystemNpx = platform === 'win32' ? undefined : ['/opt/homebrew/bin/npx', '/usr/local/bin/npx'].find((candidate) => existsSync(candidate))
     for (const spec of npxProviders) {
       const launch = resolveExternalAgentLaunch(spec, '', launchEnv(), platform)
       same(launch.source, 'npx', `${spec.id}: npx fallback source`)
-      same(launch.cliPresent, false, `${spec.id}: cliPresent false when npx is not on temp PATH`)
-      same(launch.command, defaultNpxCommand, `${spec.id}: npx command name when npx is absent`)
+      if (hostSystemNpx === undefined) {
+        same(launch.cliPresent, false, `${spec.id}: cliPresent false when npx is not on temp PATH`)
+        same(launch.command, defaultNpxCommand, `${spec.id}: npx command name when npx is absent`)
+      } else {
+        same(launch.cliPresent, true, `${spec.id}: fixed POSIX system dir npx is discovered when temp PATH has none`)
+        same(launch.command, hostSystemNpx, `${spec.id}: fixed POSIX system dir npx path`)
+      }
       eq(launch.args, ['-y', spec.npxPackage, ...spec.npxArgs], `${spec.id}: npx args`)
+    }
+    // The absent-npx fallback branch stays strictly verified on every host:
+    // win32 searches only the isolated temp LOCALAPPDATA/APPDATA/HOME, never
+    // the POSIX system dirs.
+    for (const spec of npxProviders) {
+      eq(
+        resolveExternalAgentLaunch(spec, '', launchEnv({ DSH_HOME: dirs.dshHome }), 'win32'),
+        { command: 'npx.cmd', args: ['-y', spec.npxPackage, ...spec.npxArgs], source: 'npx', cliPresent: false },
+        `${spec.id}: win32 with isolated temp dirs reports npx absent`,
+      )
     }
     eq(resolveExternalAgentLaunch(ghSpec, '', launchEnv(), platform).args, ['-y', '@github/copilot', '--acp', '--stdio'])
     eq(resolveExternalAgentLaunch(cbSpec, '', launchEnv(), platform).args, ['-y', '@tencent-ai/codebuddy-code', '--acp'])
@@ -654,8 +672,10 @@ async function main() {
       CODEBUDDY_CONFIG_DIR: 'C:\\codebuddy-home',
       HOME: 'C:\\codebuddy-home',
       USERPROFILE: 'C:\\codebuddy-home',
-      LOCALAPPDATA: 'C:\\codebuddy-home\\AppData\\Local',
-      APPDATA: 'C:\\codebuddy-home\\AppData\\Roaming',
+      // accountIsolationEnv joins with the host path flavour, so the expected
+      // values follow join() too: backslashes on Windows, mixed on POSIX CI.
+      LOCALAPPDATA: join('C:\\codebuddy-home', 'AppData', 'Local'),
+      APPDATA: join('C:\\codebuddy-home', 'AppData', 'Roaming'),
     })
     eq(accountIsolationEnv(externalAgentSpec('kiro'), { system: false, home: 'C:\\kiro-home' }, 'win32'), { KIRO_HOME: 'C:\\kiro-home' })
     eq(accountIsolationEnv(externalAgentSpec('devin'), { system: false, home: 'C:\\devin-home' }, 'win32'), { XDG_DATA_HOME: 'C:\\devin-home', APPDATA: 'C:\\devin-home' })
@@ -702,7 +722,7 @@ async function main() {
     )
     same(
       accountLoginHint(externalAgentSpec('codebuddy'), { system: false, home: 'C:\\Users\\dev\\codebuddy' }, 'win32'),
-      'set "CODEBUDDY_CONFIG_DIR=C:\\Users\\dev\\codebuddy" && set "HOME=C:\\Users\\dev\\codebuddy" && set "USERPROFILE=C:\\Users\\dev\\codebuddy" && set "LOCALAPPDATA=C:\\Users\\dev\\codebuddy\\AppData\\Local" && set "APPDATA=C:\\Users\\dev\\codebuddy\\AppData\\Roaming" && codebuddy',
+      `set "CODEBUDDY_CONFIG_DIR=C:\\Users\\dev\\codebuddy" && set "HOME=C:\\Users\\dev\\codebuddy" && set "USERPROFILE=C:\\Users\\dev\\codebuddy" && set "LOCALAPPDATA=${join('C:\\Users\\dev\\codebuddy', 'AppData', 'Local')}" && set "APPDATA=${join('C:\\Users\\dev\\codebuddy', 'AppData', 'Roaming')}" && codebuddy`,
     )
     same(
       accountLoginHint(externalAgentSpec('codebuddy'), { system: false, home: '/home/dev/codebuddy' }, 'linux'),

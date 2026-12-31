@@ -34,7 +34,7 @@ import { installUsageHooks, uninstallUsageHooks, usageAttempt, usageOutcome } fr
 import { atomicWriteFileSync, atomicWriteJsonSync, readJsonFileSafe, removeDirIfEmpty } from '../../dist/lib/core/fs-atomic.js'
 import { JSON_HEADERS, jsonResponse, readJsonBody } from '../../dist/lib/core/http-route.js'
 import { comparablePath, resolveHostDshHome, resolveHostHome } from '../../dist/lib/core/paths.js'
-import { isPidAlive, terminateChildTreeAsync } from '../../dist/lib/core/process.js'
+import { collectDescendantPids, isPidAlive, terminateChildTreeAsync } from '../../dist/lib/core/process.js'
 import { resolveExternalLeaseAccountId, usageRefForExternalAccountLite } from '../../dist/lib/proxy/external-store-lite.js'
 
 const here = (relative) => fileURLToPath(new URL(relative, import.meta.url))
@@ -478,6 +478,33 @@ try {
   // 9. terminateChildTreeAsync kills a real child without blocking
   // =========================================================================
   {
+    // 9a. Pure POSIX process-tree walk: collectDescendantPids parses `ps -eo pid=,ppid=`.
+    const psTree = [
+      '  PID  PPID',
+      '  100     1',
+      '  200   100',
+      '  300   200',
+      '  400   200',
+      '  500   300',
+      '  600     1',
+      '  700   600',
+      '  800   700',
+      '',
+    ].join('\n')
+    deep(collectDescendantPids(100, psTree), [500, 300, 400, 200], 'collectDescendantPids walks a multi-level tree deepest first')
+    deep(collectDescendantPids(200, psTree), [500, 300, 400], 'collectDescendantPids starts at any root and keeps bottom-up order')
+    deep(collectDescendantPids(600, psTree), [800, 700], 'collectDescendantPids walks a second unrelated subtree only when it is the root')
+    deep(collectDescendantPids(500, psTree), [], 'a leaf has no descendants')
+    deep(collectDescendantPids(999, psTree), [], 'an unknown root has no descendants')
+    const psMany = ['  11    10', '  12    10', '  13    10', '  14    12', '  15    12'].join('\r\n')
+    deep(collectDescendantPids(10, psMany), [11, 14, 15, 12, 13], 'collectDescendantPids keeps every child of a wide tree, each parent after its own children')
+    const psMalformed = ['', 'not a row', '  abc   100', '  120', '  121   122   123', '  -5    10', '   0    10', '  130     0', '  140   140', '  141    10', '  141    10', '  '].join('\n')
+    deep(collectDescendantPids(10, psMalformed), [141], 'collectDescendantPids ignores malformed, zero, negative, self-parented and duplicate rows')
+    const psCycle = ['  20    10', '  30    20', '  10    20', '  40    30'].join('\n')
+    deep(collectDescendantPids(10, psCycle), [40, 30, 20], 'collectDescendantPids terminates on a parent cycle without repeating the root')
+    deep(collectDescendantPids(0, psTree), [], 'a non-positive root pid collects nothing')
+    deep(collectDescendantPids(100, ''), [], 'empty ps output collects nothing')
+
     const childScript = join(ROOT, 'long-child.mjs')
     writeFileSync(childScript, [
       "process.stdout.write('ready\\n')",

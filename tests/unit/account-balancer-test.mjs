@@ -1166,6 +1166,12 @@ async function main() {
       [USAGE_ENV.provider]: 'custom-acp',
       [USAGE_ENV.spool]: join(fullProxyHome, 'spool'),
     })
+    // home-full only isolates APPDATA/LOCALAPPDATA on win32; this real proxy
+    // runs on the host platform, so seed and assert those two only there.
+    if (process.platform !== 'win32') {
+      delete fullProxyEnv.APPDATA
+      delete fullProxyEnv.LOCALAPPDATA
+    }
     for (let round = 1; round <= 4; round += 1) {
       runProxy(EXTERNAL_PROXY, { fakeCli, cliArgs: ['--home-full'] }, fullProxyEnv, `home-full external proxy round ${round}`)
     }
@@ -1179,18 +1185,23 @@ async function main() {
     ], 'home-full real proxy rotates USAGE_ENV.ref host/acct-one/acct-two/host')
     deep(fullCaptures.map((capture) => capture.env.HOME), [hostHome, fullProxyOne, fullProxyTwo, hostHome], 'home-full real proxy rotates HOME and restores host on rounds 1/4')
     deep(fullCaptures.map((capture) => capture.env.USERPROFILE), [hostHome, fullProxyOne, fullProxyTwo, hostHome], 'home-full real proxy rotates USERPROFILE and restores host on rounds 1/4')
-    deep(fullCaptures.map((capture) => capture.env.APPDATA), [
-      hostAppData,
-      join(fullProxyOne, 'AppData', 'Roaming'),
-      join(fullProxyTwo, 'AppData', 'Roaming'),
-      hostAppData,
-    ], 'home-full real proxy rotates APPDATA and restores host on rounds 1/4')
-    deep(fullCaptures.map((capture) => capture.env.LOCALAPPDATA), [
-      hostLocalAppData,
-      join(fullProxyOne, 'AppData', 'Local'),
-      join(fullProxyTwo, 'AppData', 'Local'),
-      hostLocalAppData,
-    ], 'home-full real proxy rotates LOCALAPPDATA and restores host on rounds 1/4')
+    if (process.platform === 'win32') {
+      deep(fullCaptures.map((capture) => capture.env.APPDATA), [
+        hostAppData,
+        join(fullProxyOne, 'AppData', 'Roaming'),
+        join(fullProxyTwo, 'AppData', 'Roaming'),
+        hostAppData,
+      ], 'home-full real proxy rotates APPDATA and restores host on rounds 1/4')
+      deep(fullCaptures.map((capture) => capture.env.LOCALAPPDATA), [
+        hostLocalAppData,
+        join(fullProxyOne, 'AppData', 'Local'),
+        join(fullProxyTwo, 'AppData', 'Local'),
+        hostLocalAppData,
+      ], 'home-full real proxy rotates LOCALAPPDATA and restores host on rounds 1/4')
+    } else {
+      deep(fullCaptures.map((capture) => capture.env.APPDATA ?? null), [null, null, null, null], 'home-full real proxy on non-Windows never injects APPDATA')
+      deep(fullCaptures.map((capture) => capture.env.LOCALAPPDATA ?? null), [null, null, null, null], 'home-full real proxy on non-Windows never injects LOCALAPPDATA')
+    }
     deep(fullCaptures.map((capture) => capture.env.XDG_CONFIG_HOME ?? null), [
       null,
       join(fullProxyOne, '.config'),
