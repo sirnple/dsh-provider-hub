@@ -10,16 +10,34 @@ const previousNoBrowser = process.env.DSH_PROVIDER_HUB_NO_BROWSER
 process.env.DSH_PROVIDER_HUB_NO_BROWSER = '1'
 
 const command = resolveAgy('')
+const hasLiveAgy = Boolean(command && existsSync(command))
 // Live integration test: it drives a real signed-in Antigravity `agy`. Clean CI
-// runners have no `agy`, so skip there unless explicitly required; fake-agy
-// coverage lives in google-accounts-test.mjs and runs everywhere.
-if ((!command || !existsSync(command)) && process.env.DSH_PROVIDER_HUB_REQUIRE_LIVE_AGY !== '1') {
-  if (previousNoBrowser === undefined) delete process.env.DSH_PROVIDER_HUB_NO_BROWSER
-  else process.env.DSH_PROVIDER_HUB_NO_BROWSER = previousNoBrowser
-  console.log('SKIP: official agy executable not installed on this host (live integration test; fake-agy unit tests run in google-accounts-test.mjs)')
-  process.exit(0)
+// runners have no `agy`, so only the live section is skipped there. The mock
+// agy sections below always run on every platform.
+if (!hasLiveAgy && process.env.DSH_PROVIDER_HUB_REQUIRE_LIVE_AGY === '1') {
+  assert.ok(false, 'official agy executable discovered')
 }
-assert.ok(existsSync(command), 'official agy executable discovered')
+
+/**
+ * Build a command that runs one temporary Node script as a CLI executable.
+ * Windows has no shebang support: the repository's tiny C# launcher forwards
+ * argv/stdin/stdout to node through FAKE_AGY_NODE and FAKE_AGY_SCRIPT. POSIX
+ * uses an executable sh shim. Both behave identically for spawn(command, args).
+ */
+function buildAgyCommand(dir, scriptPath, baseName) {
+  const wrapper = join(dir, process.platform === 'win32' ? `${baseName}.exe` : baseName)
+  if (process.platform === 'win32') {
+    const csc = [
+      'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe',
+      'C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe',
+    ].find(existsSync)
+    assert.ok(csc, 'C# compiler is available to build the temporary mock agy wrapper')
+    execFileSync(csc, ['/nologo', '/target:exe', `/out:${wrapper}`, fileURLToPath(new URL('../helpers/fixtures/fake-agy.cs', import.meta.url))], { stdio: 'pipe' })
+  } else {
+    writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`, { mode: 0o755 })
+  }
+  return wrapper
+}
 
 const realStatePath = join(homedir(), '.dsh', 'provider-google-accounts.json')
 const realStateBefore = existsSync(realStatePath) ? readFileSync(realStatePath) : null
@@ -28,6 +46,7 @@ const previousDshHome = process.env.DSH_HOME
 process.env.DSH_HOME = join(temp, 'dsh')
 
 try {
+  if (hasLiveAgy) {
   const providers = new Map()
   const routes = new Map()
   const ctx = {
@@ -162,6 +181,10 @@ try {
   assert.deepEqual(leftovers, [], 'cancelled login removes its temporary isolated directory')
   if (before.size === 0) assert.equal(existsSync(root), false, 'cancelled login removes the now-empty .dsh-provider-google-accounts root')
   else assert.equal(existsSync(root), true, 'cancelled login keeps the root when a sibling account directory exists')
+  console.log('live agy section passed: real call, host auto-sync, rename/test/remove/sync-host, login URL and cancel cleanup')
+  } else {
+    console.log('SKIP: live agy section skipped (official agy not installed)')
+  }
 
   // Isolated mock agy duplicate-account checks (login-status and login-submit).
   const mockRoot = join(temp, 'google-duplicate-mock')
@@ -202,17 +225,7 @@ try {
       '',
     ].join('\n'),
   )
-  const mockWrapper = join(mockRoot, process.platform === 'win32' ? 'mock-agy.exe' : 'mock-agy')
-  if (process.platform === 'win32') {
-    const csc = [
-      'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe',
-      'C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe',
-    ].find(existsSync)
-    assert.ok(csc, 'C# compiler is available to build the temporary mock agy wrapper')
-    execFileSync(csc, ['/nologo', '/target:exe', `/out:${mockWrapper}`, fileURLToPath(new URL('../helpers/fixtures/fake-agy.cs', import.meta.url))], { stdio: 'pipe' })
-  } else {
-    writeFileSync(mockWrapper, `#!/bin/sh\nexec "${process.execPath}" "${mockScript}" "$@"\n`, { mode: 0o755 })
-  }
+  const mockWrapper = buildAgyCommand(mockRoot, mockScript, 'mock-agy')
   const existingEmail = 'Existing@Example.Test'
   const existingAlias = 'Existing Google'
   const existingDir = join(mockHome, '.dsh-provider-google-accounts', 'existing-google')
@@ -518,11 +531,157 @@ try {
     }
   }
 
+  // Cross-platform mock agy contract. Always runs: a temporary Node script
+  // behind a native launcher (Windows) or sh shim (POSIX) answers login status
+  // and print prompts without needing a real agy installation.
+  {
+    const unitRoot = join(temp, 'mock-agy-unit')
+    const unitHome = join(unitRoot, 'home')
+    const unitDsh = join(unitRoot, 'dsh')
+    mkdirSync(unitHome, { recursive: true })
+    mkdirSync(unitDsh, { recursive: true })
+    const unitScript = join(unitRoot, 'mock-agy-unit.mjs')
+    writeFileSync(unitScript, [
+      "const args = process.argv.slice(2)",
+      "if (args[0] === 'login' && args[1] === '--status') { console.log('Signed in as mock-host@example.com'); process.exit(0) }",
+      "if (args.includes('--print') || args.includes('-p')) { console.log(JSON.stringify({ status: 'SUCCESS', response: 'GOOGLE_PLAN_TEST_OK', num_turns: 1 })); process.exit(0) }",
+      "console.error('unsupported mock agy args: ' + args.join(' '))",
+      "process.exit(4)",
+      '',
+    ].join('\n'))
+    const unitCommand = buildAgyCommand(unitRoot, unitScript, 'mock-agy-unit')
+    const unitSaved = new Map(['HOME', 'USERPROFILE', 'DSH_HOME', 'FAKE_AGY_NODE', 'FAKE_AGY_SCRIPT'].map((key) => [key, process.env[key]]))
+    Object.assign(process.env, {
+      HOME: unitHome,
+      USERPROFILE: unitHome,
+      DSH_HOME: unitDsh,
+      FAKE_AGY_NODE: process.execPath,
+      FAKE_AGY_SCRIPT: unitScript,
+    })
+    try {
+      const unitProviders = new Map()
+      const unitRoutes = new Map()
+      registerGoogleAgent({
+        subagents: { registerProvider(p) { unitProviders.set(p.name, p) } },
+        inject(_deps, callback) { callback({ connection: { fetch: { register(route) { unitRoutes.set(route.path, route); return () => {} } } }, effect(fn) { fn() } }) },
+      }, { enabled: true, command: unitCommand, model: '' })
+      assert.ok(unitProviders.has('google-ai-plan'), 'mock-agy unit registers the provider')
+      const provider = unitProviders.get('google-ai-plan')
+      assert.ok(provider instanceof GoogleAiPlanProvider, 'mock-agy unit provider is a GoogleAiPlanProvider')
+      assert.equal(provider.name, 'google-ai-plan')
+      assert.equal(provider.inheritsParentContext, false, 'mock-agy unit provider does not inherit parent context')
+
+      const run = await provider.start({ prompt: 'Reply exactly GOOGLE_PLAN_TEST_OK', parent: { session: { header: { cwd: process.cwd() } } } })
+      const result = await run.result
+      await run.dispose()
+      assert.equal(result.stopReason, 'completed', `mock-agy unit first call: ${JSON.stringify(result).slice(0, 2000)}`)
+      assert.equal(result.output[0].text.trim(), 'GOOGLE_PLAN_TEST_OK', 'mock-agy unit provider.start returns GOOGLE_PLAN_TEST_OK')
+
+      const route = unitRoutes.get('/api/provider-google-accounts')
+      assert.ok(route, 'mock-agy unit registers the account route')
+      const get = async () => (await route.fetch(new Request('http://local/api/provider-google-accounts', { method: 'GET' }))).json()
+      const post = async (body) => {
+        const res = await route.fetch(new Request('http://local/api/provider-google-accounts', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }))
+        return { status: res.status, body: await res.json() }
+      }
+
+      const initial = await get()
+      assert.equal(initial.ok, true)
+      assert.equal(initial.registered, true)
+      assert.equal(initial.accounts.length, 1)
+      const synced = initial.accounts[0]
+      assert.equal(synced.id, 'google-host')
+      assert.equal(synced.system, false)
+      assert.equal(synced.source, 'synced')
+      assert.equal(synced.ready, true)
+      assert.equal(synced.inUse, false, 'idle mock Google account reports inUse=false')
+      assert.equal(synced.inUseCount, 0, 'idle mock Google account reports inUseCount=0')
+      assert.equal(synced.active, true)
+      assert.equal(synced.email, 'mock-host@example.com')
+      assert.equal(synced.label, 'mock-host@example.com')
+      assert.equal(synced.rawLabel, 'mock-host@example.com')
+      assert.equal(synced.alias, '')
+      assert.equal(initial.active, 'google-host')
+      assert.equal(initial.hostSyncAvailable, false)
+      assert.equal(initial.hostEmail, 'mock-host@example.com')
+      const hostEmail = synced.email
+
+      assert.equal((await post({ action: 'rename', id: 'missing', label: 'x' })).status, 404, 'mock-agy unit rename of missing id is 404')
+      assert.equal((await post({ action: 'rename', id: 'google-host', label: '   ' })).status, 400, 'mock-agy unit blank rename is 400')
+      assert.equal((await post({ action: 'rename', id: 'google-host', label: 'x'.repeat(81) })).status, 400, 'mock-agy unit 81-character rename is 400')
+
+      const renamed = await post({ action: 'rename', id: 'google-host', label: '  Work Host  ' })
+      assert.equal(renamed.status, 200)
+      assert.equal(renamed.body.ok, true)
+      const renamedRow = renamed.body.accounts.find((account) => account.id === 'google-host')
+      assert.equal(renamedRow.alias, 'Work Host')
+      assert.equal(renamedRow.label, 'Work Host')
+      assert.equal(renamedRow.rawLabel, 'Work Host')
+      assert.equal(renamedRow.email, hostEmail)
+
+      const refreshed = await get()
+      const refreshedRow = refreshed.accounts.find((account) => account.id === 'google-host')
+      assert.equal(refreshedRow.alias, 'Work Host', 'mock-agy unit trimmed alias persists across GET')
+      assert.equal(refreshedRow.label, 'Work Host')
+      assert.equal(refreshedRow.email, hostEmail)
+      const storeAfterRename = JSON.parse(readFileSync(join(unitDsh, 'provider-google-accounts.json'), 'utf8'))
+      assert.equal(storeAfterRename.accounts[0].alias, 'Work Host')
+
+      const tested = await post({ action: 'test', id: 'google-host' })
+      assert.equal(tested.status, 200)
+      assert.equal(tested.body.ok, true)
+      assert.equal(tested.body.id, 'google-host')
+      assert.equal(tested.body.email, hostEmail)
+      assert.equal(typeof tested.body.elapsedMs, 'number')
+      assert.ok(tested.body.elapsedMs >= 0)
+      assert.equal((await post({ action: 'test', id: 'missing' })).status, 404, 'mock-agy unit test of missing id is 404')
+
+      const removed = await post({ action: 'remove', id: 'google-host' })
+      assert.equal(removed.status, 200)
+      assert.equal(removed.body.ok, true)
+      assert.equal(removed.body.accounts.length, 0)
+      assert.equal(removed.body.active, '')
+      assert.equal(removed.body.hostSyncAvailable, true)
+      assert.equal(removed.body.hostEmail, hostEmail)
+      const afterRemove = await get()
+      assert.equal(afterRemove.accounts.length, 0, 'mock-agy unit GET does not re-add the dismissed host account')
+      const storeAfterRemove = JSON.parse(readFileSync(join(unitDsh, 'provider-google-accounts.json'), 'utf8'))
+      assert.deepEqual(storeAfterRemove.accounts, [])
+      assert.deepEqual(storeAfterRemove.dismissedHostEmails, [hostEmail.toLowerCase()], 'mock-agy unit remove dismisses the host email')
+
+      const resynced = await post({ action: 'sync-host' })
+      assert.equal(resynced.status, 200)
+      assert.equal(resynced.body.ok, true)
+      assert.equal(resynced.body.synced, true)
+      assert.equal(resynced.body.accounts.length, 1)
+      const restored = resynced.body.accounts[0]
+      assert.equal(restored.id, 'google-host')
+      assert.equal(restored.source, 'synced')
+      assert.equal(restored.ready, true)
+      assert.equal(restored.active, true)
+      assert.equal(restored.email, hostEmail)
+      assert.equal(resynced.body.active, 'google-host')
+      assert.equal(resynced.body.hostSyncAvailable, false)
+      const storeAfterSync = JSON.parse(readFileSync(join(unitDsh, 'provider-google-accounts.json'), 'utf8'))
+      assert.deepEqual(storeAfterSync.dismissedHostEmails, [])
+      console.log('mock agy unit section passed: provider.start, host auto-sync, rename/test/remove/sync-host')
+    } finally {
+      for (const [key, value] of unitSaved) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
+  }
+
   const realStateAfter = existsSync(realStatePath) ? readFileSync(realStatePath) : null
   if (realStateBefore === null) assert.equal(realStateAfter, null, 'test must not create the real DSH state file')
   else assert.deepEqual(realStateAfter, realStateBefore, 'test must not modify the real DSH state file')
 
-  console.log('google-agent: real agy call, host auto-sync, rename/test/remove/sync-host, login URL, cancel cleanup, mock agy duplicate login-status/login-submit, empty-root cleanup/sibling retention and isolated DSH state passed')
+  console.log(`google-agent: ${hasLiveAgy ? 'live agy section' : 'live agy section skipped (official agy not installed)'}; mock agy unit contract and isolated mock agy duplicate login-status/login-submit, empty-root cleanup/sibling retention passed`)
 } finally {
   if (previousNoBrowser === undefined) delete process.env.DSH_PROVIDER_HUB_NO_BROWSER
   else process.env.DSH_PROVIDER_HUB_NO_BROWSER = previousNoBrowser

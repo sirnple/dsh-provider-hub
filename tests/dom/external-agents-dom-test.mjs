@@ -387,6 +387,7 @@ const genericFixture = { ok: true, signedIn: false, updatedAt: 0, providers: [],
 // In-process Host bridge
 // ---------------------------------------------------------------------------
 const requests = []
+const unexpectedRoutes = []
 let describeCalls = 0
 let testShouldFail = false
 let customTestShouldFail = false
@@ -1012,7 +1013,8 @@ async function mockFetch(url, init = {}) {
     const message = '账号「Existing Gemini」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。'
     return reply({ ok: false, duplicate: true, code: 'ACCOUNT_ALREADY_EXISTS', error: message, message })
   }
-  return reply(genericFixture)
+  unexpectedRoutes.push(`${method} ${target}`)
+  return reply({ ok: false, error: 'unexpected route: ' + target }, 404)
 }
 
 globalThis.fetch = mockFetch
@@ -1097,7 +1099,12 @@ function applyOps(target, ops) {
 const remoteListeners = new Map()
 const emitRemoteEvent = async (eventName) => {
   for (const listener of [...(remoteListeners.get(eventName) ?? [])]) {
-    try { await listener() } catch { /* listener failure must not break test cleanup */ }
+    try {
+      await listener()
+    } catch (error) {
+      failures.push(`remote listener for ${eventName} threw: ${error?.message ?? error}`)
+      console.error(`remote listener for ${eventName} threw`, error)
+    }
   }
 }
 const remote = {
@@ -3209,7 +3216,25 @@ try {
   await act(async () => { usageRoot.render(React.createElement(usageRegistration.component, usageProps)) })
   await flush(6)
   check(await waitFor(() => usageState.calls > usageCallsBeforeMount, 2500), 'UsageSection 挂载后请求 /api/provider-accounts-usage', `${usageCallsBeforeMount} -> ${usageState.calls}`)
-  check((usageContainer.textContent ?? '').length > 0, 'UsageSection 渲染非空内容', usageContainer.textContent?.slice(0, 120))
+  const emptyUsageCopy = '用量仅统计「提供商」页中管理的提供商。安装本插件之前的请求不会被计入。'
+  check(
+    await waitFor(() => {
+      const empty = usageContainer.querySelector('.pu-panel .pu-empty')
+      const windows = [...usageContainer.querySelectorAll('[data-usage-window]')].map((button) => button.textContent)
+      const refresh = usageContainer.querySelector('.pu-refresh')
+      return empty?.textContent === emptyUsageCopy
+        && windows.join('|') === '今日|近 7 天|累计'
+        && refresh?.getAttribute('aria-label') === '刷新余额'
+        && usageContainer.querySelectorAll('.pu-panel .pu-block').length === 0
+    }, 2500),
+    'UsageSection 空快照渲染空用量说明、时间窗口按钮与刷新余额按钮',
+    JSON.stringify({
+      empty: usageContainer.querySelector('.pu-panel .pu-empty')?.textContent,
+      windows: [...usageContainer.querySelectorAll('[data-usage-window]')].map((button) => button.textContent),
+      refresh: usageContainer.querySelector('.pu-refresh')?.getAttribute('aria-label'),
+      text: usageContainer.textContent?.slice(0, 200),
+    }),
+  )
   let usageCallsBeforeEvent = usageState.calls
   window.dispatchEvent(new window.CustomEvent('dsh-provider-hub:accounts-changed', { detail: { provider: 'google-ai-plan' } }))
   check(await waitFor(() => usageState.calls > usageCallsBeforeEvent, 2500), 'UsageSection 收到 accounts-changed 后立即重新请求 /api/provider-accounts-usage', `${usageCallsBeforeEvent} -> ${usageState.calls}`)
@@ -4079,6 +4104,11 @@ try {
   }
 }
 
+check(
+  unexpectedRoutes.length === 0,
+  '所有请求均命中显式 mock 路由，无请求落入默认 fallback',
+  JSON.stringify(unexpectedRoutes),
+)
 console.log('')
 console.log(`${checks.filter(Boolean).length}/${checks.length} checks passed`)
 console.log(`requests: catalog GET=${countRequests('GET', CATALOG_ENDPOINT)}, external GET=${countRequests('GET', EXTERNAL_ENDPOINT)}, external POST=${requests.filter((item) => item.method === 'POST' && item.url === EXTERNAL_ENDPOINT).length}, grok status GET=${countRequests('GET', GROK_STATUS_ENDPOINT)}, google accounts GET=${countRequests('GET', GOOGLE_ACCOUNTS_ENDPOINT)}`)

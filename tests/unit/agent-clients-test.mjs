@@ -1016,9 +1016,8 @@ async function main() {
     ok(statSync(join(zipDest, 'bin', 'tool')).isFile())
     if (HOST_PLATFORM !== 'win32') {
       same(statSync(join(zipDest, 'bin', 'tool')).mode & 0o777, 0o755, 'POSIX zip executable mode')
-    } else {
-      ok((statSync(join(zipDest, 'bin', 'tool')).mode & 0o600) !== 0, 'extracted file retains owner read/write')
     }
+    same(parsedZip[1].mode, 0o755, 'ZIP archive header mode is 0o755 on every platform')
 
     // Legal ZIP using bit-3 data descriptors: LFH sizes are zero, sizes live in the Central Directory.
     const descriptorZip = buildZip([
@@ -1115,6 +1114,7 @@ async function main() {
     eq(readFileSync(join(tarDest, 'bin', 'tar-tool')), tarData)
     ok(statSync(join(tarDest, 'bin', 'tar-tool')).isFile())
     if (HOST_PLATFORM !== 'win32') same(statSync(join(tarDest, 'bin', 'tar-tool')).mode & 0o777, 0o755, 'POSIX tar executable mode')
+    same(parsedTar[1].mode, 0o755, 'tar.gz archive header mode is 0o755 on every platform')
 
     // Malicious tarballs: traversal, symlinks, hardlinks and device/special entries reject before extraction.
     const badTarCases = [
@@ -1151,7 +1151,12 @@ async function main() {
     const capture = (event) => events.push(JSON.parse(JSON.stringify(event)))
     const baseOpts = { env, platform: 'linux', arch: 'x64', probeSystemVersion: () => '', onMutated: capture }
     const stagingLeftovers = (providerId) => {
-      try { return readdirSync(clientDir(providerId, env)).filter((name) => name.startsWith('staging-')) } catch { return [] }
+      try {
+        return readdirSync(clientDir(providerId, env)).filter((name) => name.startsWith('staging-'))
+      } catch (error) {
+        if (error?.code === 'ENOENT') return []
+        throw error
+      }
     }
     const readActive = (providerId) => JSON.parse(readFileSync(join(clientDir(providerId, env), 'active.json'), 'utf8'))
 
@@ -1182,8 +1187,12 @@ async function main() {
     same(ampJob.errorCode, '')
     same(ampJob.cancelRequested, false)
     ok(typeof ampJob.finishedAt === 'number' && ampJob.finishedAt >= ampJob.startedAt)
+    const ampSlotId = ampJob.result.slotId
+    ok(typeof ampSlotId === 'string' && /^[A-Za-z0-9._-]+$/.test(ampSlotId), `amp slotId is a safe single path segment: ${JSON.stringify(ampSlotId)}`)
+    const ampActive = readActive('amp')
+    same(ampActive.slotId, ampSlotId, 'amp active.json records the job result slotId')
     eq(ampJob.result, {
-      providerId: 'amp', version: '0.13.0', slotId: ampJob.result.slotId, launchMode: 'native',
+      providerId: 'amp', version: '0.13.0', slotId: ampSlotId, launchMode: 'native',
       integrityMode: 'sha256', integrityVerified: true, sha256: sha256Hex(ampZip), sha512: sha512Hex(ampZip),
       requestedTarget: 'locked', sourcePreference: 'managed', pendingCleanup: false, pendingCleanupSlots: [],
     })
@@ -1200,9 +1209,7 @@ async function main() {
     // Snapshot logs are defensive copies.
     ampJob.logs.push('tampered-by-test')
     same(getAgentClientJob('amp').logs.includes('tampered-by-test'), false)
-    const ampActive = readActive('amp')
     same(ampActive.providerId, 'amp')
-    same(ampActive.slotId, ampJob.result.slotId)
     same(ampActive.version, '0.13.0')
     same(ampActive.distribution, 'binary')
     same(ampActive.launchMode, 'native')
@@ -3423,16 +3430,19 @@ async function main() {
       const row = await getAgentClientStatus('auggie', {
         env, platform: HOST_PLATFORM, arch: HOST_ARCH,
         versionCache: capCache, versionCacheTtlMs: 3_600_000,
-        probeSystemVersion: async () => '1.2.3',
+        probeSystemVersion: async () => String(index),
       })
-      same(row.systemVersion, '1.2.3', `cache-cap probe ${index} returns fixture version`)
+      same(row.systemVersion, String(index), `cache-cap probe ${index} returns its own fixture version`)
       capKeys.push(`auggie|${HOST_PLATFORM}|${exe}`)
     }
     same(capCache.size, MAX_SYSTEM_VERSION_CACHE, 'version cache retains exactly 128 entries after 129 probes')
     notOk(capCache.has(capKeys[0]), 'version cache evicts the earliest inserted key at the 129th entry')
     ok(capCache.has(capKeys[1]), 'version cache retains the second key after eviction')
     ok(capCache.has(capKeys[capKeys.length - 1]), 'version cache retains the newest key')
-    same(capCache.get(capKeys[capKeys.length - 1])?.version, '1.2.3', 'retained cache entry carries probed version')
+    same(capCache.get(capKeys[1])?.version, '1', 'oldest retained cache entry carries its own probed version')
+    same(capCache.get(capKeys[capKeys.length - 1])?.version, String(MAX_SYSTEM_VERSION_CACHE), 'newest retained cache entry carries its own probed version')
+    const retainedVersions = new Set([...capCache.values()].map((entry) => entry.version))
+    same(retainedVersions.size, MAX_SYSTEM_VERSION_CACHE, 'every retained cache entry keeps a distinct probed version')
   })
 
 }

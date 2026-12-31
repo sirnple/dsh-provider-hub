@@ -106,9 +106,14 @@ try {
     const specifiers = [...specsSource.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((match) => match[1])
     deepSame([...new Set(specifiers)], ['node:path'], 'specs.ts imports only node:path')
     check(!/\bimport\s*\(/.test(specsSource), 'specs.ts has no dynamic import')
+    check(!/\brequire\s*\(/.test(specsSource), 'specs.ts has no CommonJS require()')
+    check(!/\bimport\s+['"]/.test(specsSource), 'specs.ts has no side-effect import')
     const compiledSpecs = readFileSync(new URL('../../dist/lib/agents/specs.js', import.meta.url), 'utf8')
     const compiledSpecifiers = [...compiledSpecs.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((match) => match[1])
+    check(compiledSpecifiers.length > 0, 'compiled specs.js has at least one static import')
     check(compiledSpecifiers.every((specifier) => specifier.startsWith('node:')), 'compiled specs.js imports only node:*')
+    check(!/\brequire\s*\(/.test(compiledSpecs), 'compiled specs.js has no CommonJS require()')
+    check(!/\bimport\s+['"]/.test(compiledSpecs), 'compiled specs.js has no side-effect import')
 
     // Structural checks target the editable TypeScript source (the compiled
     // dist/*.js output may normalize quote style); the export contract below
@@ -142,6 +147,9 @@ try {
     same(bounded, '456789', 'appendBoundedOutput strips ANSI and keeps the trailing chars')
     const unchanged = appendBoundedOutput('keep', 'me', 0)
     same(unchanged, 'keepme', 'appendBoundedOutput falls back to 2500 for non-positive limit')
+    const capped = appendBoundedOutput('a'.repeat(2000), 'b'.repeat(1000), 0)
+    same(capped.length, 2500, 'appendBoundedOutput with limit 0 caps the combined 3000 characters at the 2500 fallback')
+    same(capped, 'a'.repeat(1500) + 'b'.repeat(1000), 'appendBoundedOutput keeps the trailing 2500 characters (last 1500 a plus 1000 b)')
 
     const originalSetTimeout = globalThis.setTimeout
     const originalClearTimeout = globalThis.clearTimeout

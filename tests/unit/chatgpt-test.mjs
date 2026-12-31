@@ -263,7 +263,13 @@ try {
     const adapter = bindChatGptAdapter(createChatGptAdapter(), ctx)
     const fallback = await adapter.listModels('chatgpt')
     assert.equal(fallback[0].provider, 'chatgpt')
-    assert.ok(fallback.length > 0)
+    assert.deepEqual(
+      fallback.map((model) => model.id),
+      ['gpt-5.3-codex', 'gpt-5.2-codex', 'gpt-5.1-codex-max', 'gpt-5.1-codex-mini', 'gpt-5-codex'],
+      '503 fallback lists the static catalog model ids',
+    )
+    assert.equal(fallback.some((model) => model.id === 'gpt-visible'), false, '503 fallback excludes the gpt-visible entitlement model')
+    assert.equal(fallback.every((model) => model.provider === 'chatgpt'), true, '503 fallback models belong to the chatgpt provider')
     assert.equal(chatgptAccountIdentity(stored), 'chatgpt-fixture@example.test')
     assert.equal(chatgptAccountIdentity({ userId: 'user-123456789' }), 'ChatGPT · user1234')
     assert.deepEqual(chatgptBillingFromBundle(JSON.stringify(stored)), { plan: 'plus' })
@@ -317,10 +323,14 @@ try {
     ] })
     assert.equal(JSON.stringify(usage).includes('private'), false)
     globalThis.fetch = async () => new Response(JSON.stringify({ plan_type: 'pro', rate_limit: { allowed: false, limit_reached: true, primary_window: { used_percent: 100, limit_window_seconds: 604800, reset_after_seconds: 30 }, secondary_window: null } }), { status: 200 })
+    const beforeProbe = Date.now()
     const pro = await queryChatGptUsage(JSON.stringify(stored))
+    const afterProbe = Date.now()
     assert.equal(pro.meters[0].id, 'weekly', 'a weekly primary window is not mislabeled as 5-hour')
     assert.equal(pro.meters[0].status, 'rate-limited')
-    assert.ok(Date.parse(pro.meters[0].resetsAt) >= Date.now())
+    const weeklyReset = Date.parse(pro.meters[0].resetsAt)
+    assert.ok(weeklyReset >= beforeProbe + 20_000, `weekly resetsAt uses reset_after_seconds=30 (got ${pro.meters[0].resetsAt})`)
+    assert.ok(weeklyReset <= afterProbe + 40_000, `weekly resetsAt stays within the 30s reset window (got ${pro.meters[0].resetsAt})`)
     globalThis.fetch = async () => new Response('private upstream detail', { status: 401 })
     await assert.rejects(() => queryChatGptUsage(JSON.stringify(stored)), /answered 401/)
     console.log('ok 9 live usage mapping, window durations, reset time and rate-limit status')

@@ -270,15 +270,11 @@ function assertWindow(page, locale, windowId, expectedValues, accountLabel, cont
   const numeric = (text) => Number(String(text).replaceAll(',', ''))
   const expectedUncached = numeric(expectedValues[1]) - cacheRead - cacheWrite
   const expectedInput = expectedUncached + cacheRead + cacheWrite
-  const expectedTokens = expectedInput + numeric(expectedValues[2])
   const metrics = metricsOf(page)
   const actual = metrics.map((node) => node.querySelector('.pu-metricValue')?.textContent ?? '')
   check(JSON.stringify(actual) === JSON.stringify(expectedValues), `${context} ${windowId}: five displayed metrics are ${expectedValues.join(' / ')}`, JSON.stringify(actual))
   check(metrics.map((node) => node.getAttribute('data-kind')).join(',') === KINDS.join(','), `${context} ${windowId}: metric kinds stay tokens,input,output,requests,failures`, metrics.map((node) => node.getAttribute('data-kind')).join(','))
   check(expectedUncached >= 0 && (cache.uncachedInput === undefined || cache.uncachedInput === expectedUncached), `${context} ${windowId}: uncached input is ${expectedUncached}`, JSON.stringify({ expectedUncached, supplied: cache.uncachedInput }))
-  check(numeric(expectedValues[1]) === expectedUncached + cacheRead + cacheWrite, `${context} ${windowId}: main input ${expectedValues[1]} equals uncachedInput ${expectedUncached} + cacheRead ${cacheRead} + cacheWrite ${cacheWrite}`)
-  check(numeric(expectedValues[0]) === expectedTokens, `${context} ${windowId}: main tokens ${expectedValues[0]} equals uncachedInput + cacheRead + cacheWrite + output`)
-  check(numeric(expectedValues[0]) === numeric(expectedValues[1]) + numeric(expectedValues[2]), `${context} ${windowId}: main tokens ${expectedValues[0]} equals main input ${expectedValues[1]} + output ${expectedValues[2]}`)
   check(actual[0] === expectedValues[0] && numeric(actual[0]) === numeric(actual[1]) + numeric(actual[2]) && numeric(actual[1]) === expectedInput && numeric(actual[2]) === numeric(expectedValues[2]), `${context} ${windowId}: rendered main tokens = input(uncached+cache) + output and output stays unchanged`)
   const expectedAria = copy.aria(windowId, expectedValues)
   const actualAria = metrics.map((node) => node.getAttribute('aria-label'))
@@ -741,6 +737,15 @@ await runCacheDetails('en')
     [...PINYIN_INITIAL_CACHE.keys()].map((key) => key.codePointAt(0).toString(16)).join(','),
   )
   resetPinyinCache()
+  check(pinyinInitial('阿') === 'a', "pinyinInitial('阿') resolves to 'a'", pinyinInitial('阿'))
+  check(pinyinInitial('智') === 'z', "pinyinInitial('智') resolves to 'z'", pinyinInitial('智'))
+  check(
+    PINYIN_INITIAL_CACHE.get('阿') === 'a' && PINYIN_INITIAL_CACHE.get('智') === 'z' && pinyinCacheSize() === 2,
+    'known-character initials are cached under their own characters',
+    JSON.stringify([...PINYIN_INITIAL_CACHE.entries()]),
+  )
+  resetPinyinCache()
+  check(pinyinCacheSize() === 0, 'resetPinyinCache clears the cache after known-character lookups', String(pinyinCacheSize()))
   for (let index = 0; index < 512; index += 1) pinyinInitial(String.fromCodePoint(0x4e00 + index))
   check(pinyinCacheSize() === 512, 'pinyin cache holds exactly 512 entries after 512 distinct Han characters', String(pinyinCacheSize()))
   check(PINYIN_INITIAL_CACHE.keys().next().value === firstKey, 'the earliest inserted key is still the first Map key before overflow')
@@ -752,8 +757,16 @@ await runCacheDetails('en')
     'pinyin cache evicts the earliest inserted key and retains the second and newest keys',
   )
   check(
-    typeof overflowInitial === 'string' && pinyinInitial(overflowKey) === overflowInitial && pinyinCacheSize() === 512,
-    'evicted-then-added key is cached and later lookups keep cache size 512',
+    pinyinInitial('智') === 'z' && PINYIN_INITIAL_CACHE.get('智') === 'z' && !PINYIN_INITIAL_CACHE.has(secondKey)
+      && PINYIN_INITIAL_CACHE.get(overflowKey) === overflowInitial && pinyinCacheSize() === 512,
+    "inserting known character '智' into the full cache returns 'z', evicts the then-oldest key and keeps size 512",
+    JSON.stringify({ initial: pinyinInitial('智'), zhi: PINYIN_INITIAL_CACHE.get('智'), secondRetained: PINYIN_INITIAL_CACHE.has(secondKey), overflowRetained: PINYIN_INITIAL_CACHE.get(overflowKey) === overflowInitial, size: pinyinCacheSize() }),
+  )
+  const oldestAfterKnownInsert = PINYIN_INITIAL_CACHE.keys().next().value
+  check(
+    pinyinInitial('智') === 'z' && PINYIN_INITIAL_CACHE.keys().next().value === oldestAfterKnownInsert && pinyinCacheSize() === 512,
+    "memoized lookup of '智' returns 'z' without inserting again or evicting another key",
+    JSON.stringify({ initial: pinyinInitial('智'), oldestBefore: oldestAfterKnownInsert, oldestAfter: PINYIN_INITIAL_CACHE.keys().next().value, size: pinyinCacheSize() }),
   )
   resetPinyinCache()
   check(pinyinCacheSize() === 0, 'resetPinyinCache clears the cache', String(pinyinCacheSize()))

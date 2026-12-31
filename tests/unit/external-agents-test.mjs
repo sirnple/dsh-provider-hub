@@ -707,8 +707,6 @@ async function main() {
       const expectedWin = `${Object.entries(winEnv).map(([key, value]) => `set "${key}=${value}"`).join(' && ')} && ${base}`
       same(posixHint, expectedPosix, `${spec.id}: POSIX login hint format`)
       same(winHint, expectedWin, `${spec.id}: Windows login hint format`)
-      for (const [key, value] of Object.entries(posixEnv)) includes(posixHint, `${key}=${JSON.stringify(value)}`, `${spec.id}: POSIX hint sets ${key}`)
-      for (const [key, value] of Object.entries(winEnv)) includes(winHint, `set "${key}=${value}"`, `${spec.id}: Windows hint sets ${key}`)
     }
 
     // Hard-coded format examples.
@@ -2726,13 +2724,13 @@ async function main() {
       `HOME="${junieAccount.home}" USERPROFILE="${junieAccount.home}" "/opt/Junie Tools/junie" "--acp=true" "two words"`,
       'buildInteractiveLoginCommand quotes the command and args with POSIX isolation env',
     )
-    const binaryHint = accountLoginHint(junieSpec, junieAccount, 'win32')
+    const binaryHint = `set "HOME=${junieAccount.home}" && set "USERPROFILE=${junieAccount.home}" && junie`
+    same(accountLoginHint(junieSpec, junieAccount, 'win32'), binaryHint, 'junie binary login hint literal sets the isolation env and runs junie')
     same(
       buildInteractiveLoginCommand(junieSpec, { command: 'C:\\Tools\\junie.exe', args: ['--acp=true'], source: 'binary', cliPresent: true }, junieAccount, 'win32'),
       binaryHint,
       'buildInteractiveLoginCommand returns accountLoginHint for a PATH binary',
     )
-    includes(binaryHint, 'junie', 'binary login hint still names the junie command')
 
     // 15b. Missing Junie login CLI throws immediately and removes its empty account parent; a sibling dir keeps the parent.
     const makeCleanEnv = (base) => {
@@ -2843,13 +2841,6 @@ async function main() {
       expectedNpxLoginFlags,
       'loginViaNpx is true only for shared-login-CLI providers whose launchSource is the npx fallback',
     )
-    for (const row of emptySnap) {
-      same(
-        row.loginViaNpx,
-        row.loginSharesCli === true && row.loginCliPresent === false && row.launchSource === 'npx',
-        `empty-environment loginViaNpx invariant for ${row.id}`,
-      )
-    }
 
     // Only npx on PATH: providers with an npx package and shared login CLI launch through npx and flag loginViaNpx.
     writeFileSync(join(snapEnv.PATH, exeName('npx')), 'fixture npx')
@@ -2860,13 +2851,6 @@ async function main() {
       expectedNpxLoginFlags,
       'loginViaNpx is true only for npx-backed shared-login-CLI providers',
     )
-    for (const row of npxSnap) {
-      same(
-        row.loginViaNpx,
-        row.loginSharesCli === true && row.loginCliPresent === false && row.launchSource === 'npx',
-        `loginViaNpx invariant for ${row.id}`,
-      )
-    }
     same(npxSnap.find((row) => row.id === 'amp')?.launchSource, 'missing', 'Amp has no npx launch source')
     same(npxSnap.find((row) => row.id === 'amp')?.loginViaNpx, false, 'Amp never reports loginViaNpx=true')
     same(npxSnap.find((row) => row.id === 'github-copilot')?.launchSource, 'npx', 'Copilot launches through npx when only npx exists')

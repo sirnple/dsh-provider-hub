@@ -91,6 +91,36 @@ function extractFunctionBody(source, name) {
   return null
 }
 
+// Remove line and block comments while preserving string and template
+// literals. Used before checking rollback/recovery calls so a commented-out
+// call cannot satisfy the build-ownership invariants.
+function stripComments(source) {
+  let out = ''
+  let mode = 'code'
+  for (let index = 0; index < source.length; index += 1) {
+    const ch = source[index]
+    const next = source[index + 1]
+    if (mode === 'code') {
+      if (ch === '/' && next === '/') { mode = 'line-comment'; index += 1; out += ' '; continue }
+      if (ch === '/' && next === '*') { mode = 'block-comment'; index += 1; out += ' '; continue }
+      out += ch
+      if (ch === "'") mode = 'single'
+      else if (ch === '"') mode = 'double'
+      else if (ch === '`') mode = 'template'
+    } else if (mode === 'line-comment') {
+      if (ch === '\n') { mode = 'code'; out += ch }
+    } else if (mode === 'block-comment') {
+      if (ch === '*' && next === '/') { mode = 'code'; index += 1; out += ' ' }
+      else if (ch === '\n') out += ch
+    } else {
+      out += ch
+      if (ch === '\\') { out += next ?? ''; index += 1 }
+      else if ((mode === 'single' && ch === "'") || (mode === 'double' && ch === '"') || (mode === 'template' && ch === '`')) mode = 'code'
+    }
+  }
+  return out
+}
+
 // ---------------------------------------------------------------------------
 // 0. The legacy plugin/ directory is gone and the root package is the package
 // ---------------------------------------------------------------------------
@@ -297,23 +327,25 @@ const EXPECTED_EXPORTS = {
 same(Object.keys(EXPECTED_EXPORTS).sort(), rootJs, 'export contract covers every compiled top-level entry')
 
 const loadedExports = {}
+const loadedModules = {}
 for (const name of rootJs) {
   const mod = await import(pathToFileURL(join(DIST_DIR, name)).href)
   const keys = Object.keys(mod).sort()
   loadedExports[name] = keys
+  loadedModules[name] = mod
   ok(keys.length > 0, `${name} has a non-empty public export surface (${keys.length} key(s))`)
   same(keys, [...EXPECTED_EXPORTS[name]].sort(), `${name} keeps its complete public export keys`)
 }
 
 const CORE_EXPORTS = {
-  'index.js': ['apply', 'Config', 'name', 'inject', 'RETIRED_MODEL_PROVIDERS', 'retireModelProviderEntries'],
-  'agent-entry.js': ['default', 'apply', 'Config', 'name', 'inject', 'resolveGrokCommand'],
+  'index.js': ['apply', 'Config', 'retireModelProviderEntries'],
+  'agent-entry.js': ['apply', 'Config', 'resolveGrokCommand'],
   'external-agents.js': [
-    'EXTERNAL_AGENT_IDS', 'registerExternalAgents', 'loadExternalAgentStore', 'snapshotExternalAgents',
+    'registerExternalAgents', 'loadExternalAgentStore', 'snapshotExternalAgents',
     'projectExternalAgentsAcp', 'probeExternalAgentHandshake', 'mutateExternalAgentStore',
   ],
   'agent-clients.js': [
-    'AGENT_CLIENT_SPECS', 'handleAgentClientAction', 'resolveManagedClientLaunch',
+    'handleAgentClientAction', 'resolveManagedClientLaunch',
     'getAgentClientStatus', 'loadAdapterRegistry',
   ],
   'account-balancer.js': [
@@ -326,10 +358,23 @@ const CORE_EXPORTS = {
   'agy-acp-proxy.js': ['startAgyAcpProxy', 'markMcpToolsEager', 'rewriteSessionMcpServers', 'isProxyEntrypoint'],
   'external-acp-proxy.js': ['startExternalAcpProxy', 'isProxyEntrypoint'],
 }
+// Non-callable core exports keep their runtime kind; callable ones are checked
+// below with typeof === 'function' so a value replaced by a same-named stub fails.
+const CORE_VALUES = {
+  'index.js': { name: 'string', inject: 'object', RETIRED_MODEL_PROVIDERS: 'object' },
+  'agent-entry.js': { default: 'object', name: 'string', inject: 'object' },
+  'external-agents.js': { EXTERNAL_AGENT_IDS: 'object' },
+  'agent-clients.js': { AGENT_CLIENT_SPECS: 'object' },
+}
 for (const [name, required] of Object.entries(CORE_EXPORTS)) {
-  const keys = loadedExports[name] ?? []
-  const missing = required.filter((key) => !keys.includes(key))
-  same(missing, [], `${name} exposes its core exports (${required.join(', ')})`)
+  const mod = loadedModules[name]
+  for (const key of required) ok(typeof mod?.[key] === 'function', `${name} exports ${key} as a function`)
+}
+for (const [name, expectedKinds] of Object.entries(CORE_VALUES)) {
+  const mod = loadedModules[name]
+  for (const [key, expectedKind] of Object.entries(expectedKinds)) {
+    same(typeof mod?.[key], expectedKind, `${name} exposes ${key} as a ${expectedKind}`)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -477,7 +522,8 @@ try {
 // ---------------------------------------------------------------------------
 // 7. Build script keeps failures inside one rollback boundary
 // ---------------------------------------------------------------------------
-const buildScriptSource = readFileSync(join(REPO_ROOT, 'scripts', 'build.mjs'), 'utf8')
+const buildScriptRaw = readFileSync(join(REPO_ROOT, 'scripts', 'build.mjs'), 'utf8')
+const buildScriptSource = stripComments(buildScriptRaw)
 const buildHostBody = extractFunctionBody(buildScriptSource, 'buildHost')
 const buildClientBody = extractFunctionBody(buildScriptSource, 'buildClient')
 const mainBody = extractFunctionBody(buildScriptSource, 'main')

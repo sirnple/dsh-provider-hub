@@ -4,7 +4,7 @@
 //    (15s timeout, isolated temp DSH_HOME, skipped with a reason when unavailable)
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -669,6 +669,161 @@ try {
       ok(exited && exitInfo !== null, `real grok proxy child process exited during cleanup (pid=${child.pid})`)
       try { if (child.stdin && !child.stdin.destroyed) child.stdin.destroy() } catch {}
       try { if (!exited) child.kill('SIGKILL') } catch {}
+    }
+  }
+
+  // ------------- always-run synthetic ACP child end-to-end ----------------
+  // No real grok binary is needed: a temporary Node script acts as the NDJSON
+  // child behind the real dist/grok-acp-proxy.js stdio loop.
+  {
+    const fakeRoot = join(root, 'fake-acp-e2e')
+    const fakeCwd = join(fakeRoot, 'cwd')
+    const fakeDsh = join(fakeRoot, 'dsh-home')
+    mkdirSync(fakeCwd, { recursive: true })
+    mkdirSync(fakeDsh, { recursive: true })
+    const fakePeer = join(fakeRoot, 'fake-grok-peer.mjs')
+    const peerLog = join(fakeRoot, 'peer-received.ndjson')
+    writeFileSync(fakePeer, [
+      "import { appendFileSync } from 'node:fs'",
+      "import { createInterface } from 'node:readline'",
+      "const log = process.env.FAKE_GROK_PEER_LOG",
+      "const model = { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'grok-4.7', options: [{ value: 'grok-4.7', name: 'Grok 4.7' }] }",
+      "const reasoning = { id: 'reasoning_effort', name: 'Reasoning Effort', category: 'reasoning', type: 'select', currentValue: 'high', options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] }",
+      "const emit = (payload) => { process.stdout.write(JSON.stringify(payload) + '\\n') }",
+      "const input = createInterface({ input: process.stdin, crlfDelay: Infinity })",
+      "input.on('line', (line) => {",
+      "  if (log) appendFileSync(log, line + '\\n')",
+      "  const message = JSON.parse(line)",
+      "  if (message.method === 'initialize') { emit({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: 1 } }); return }",
+      "  if (message.method === 'session/new') { emit({ jsonrpc: '2.0', id: message.id, result: { sessionId: 'sess-e2e', configOptions: [model, reasoning] } }); return }",
+      "  if (message.method === 'session/load') { emit({ jsonrpc: '2.0', id: message.id, result: { configOptions: [model, reasoning] } }); return }",
+      "})",
+      "input.on('close', () => process.exit(0))",
+      '',
+    ].join('\n'))
+    const peerEnv = { ...process.env, DSH_HOME: fakeDsh, GROK_HOME: join(fakeRoot, 'grok-home'), FAKE_GROK_PEER_LOG: peerLog }
+    for (const key of ['DSH_PROVIDER_HUB_USAGE_PROVIDER', 'DSH_PROVIDER_HUB_USAGE_REF', 'DSH_PROVIDER_HUB_USAGE_SPOOL']) delete peerEnv[key]
+    const peerChild = spawn(process.execPath, [proxyPath, process.execPath, fakePeer], {
+      cwd: fakeCwd, env: peerEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+    })
+    let peerExited = false
+    let peerStderr = ''
+    let peerBuffer = ''
+    let peerNextId = 0
+    const peerPending = new Map()
+    const peerUnexpected = []
+    const peerExit = new Promise((resolve) => {
+      peerChild.once('exit', (code, signal) => {
+        peerExited = true
+        for (const entry of peerPending.values()) { clearTimeout(entry.timer); entry.reject(new Error(`fake grok proxy exited ${code ?? signal}; stderr=${peerStderr}`)) }
+        peerPending.clear()
+        resolve({ code, signal })
+      })
+    })
+    peerChild.once('error', (error) => {
+      for (const entry of peerPending.values()) { clearTimeout(entry.timer); entry.reject(error) }
+      peerPending.clear()
+    })
+    peerChild.stderr.on('data', (chunk) => { peerStderr += String(chunk) })
+    peerChild.stdout.on('data', (chunk) => {
+      peerBuffer += String(chunk)
+      let newline
+      while ((newline = peerBuffer.indexOf('\n')) >= 0) {
+        const line = peerBuffer.slice(0, newline).trim()
+        peerBuffer = peerBuffer.slice(newline + 1)
+        if (line.length === 0) continue
+        const message = JSON.parse(line)
+        if (message !== null && typeof message === 'object' && message.id !== undefined && peerPending.has(message.id)) {
+          const entry = peerPending.get(message.id)
+          peerPending.delete(message.id)
+          clearTimeout(entry.timer)
+          entry.resolve(message)
+        } else {
+          peerUnexpected.push(message)
+        }
+      }
+    })
+    const peerRequest = (method, params, timeoutMs = 8000) => new Promise((resolve, reject) => {
+      peerNextId += 1
+      const id = peerNextId
+      const timer = setTimeout(() => {
+        peerPending.delete(id)
+        reject(new Error(`fake grok proxy e2e timed out waiting for ${method}; stderr=${peerStderr}`))
+      }, timeoutMs)
+      peerPending.set(id, { resolve, reject, timer })
+      try {
+        peerChild.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+      } catch (error) {
+        peerPending.delete(id)
+        clearTimeout(timer)
+        reject(error)
+      }
+    })
+    try {
+      const init = await peerRequest('initialize', {
+        protocolVersion: 1,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        clientInfo: { name: 'grok-acp-permission-fake-e2e', version: '1.0.0' },
+      })
+      ok(init.error === undefined, `synthetic e2e initialize has no error: ${JSON.stringify(init.error)}`)
+      eq(init.result?.protocolVersion, 1, 'synthetic e2e initialize result is relayed')
+
+      const created = await peerRequest('session/new', { cwd: fakeCwd, mcpServers: [] })
+      ok(created.error === undefined, `synthetic e2e session/new has no error: ${JSON.stringify(created.error)}`)
+      deep(created.result?.configOptions?.map((option) => option.id), ['model', 'reasoning_effort', 'permission_mode'], 'real proxy stdio loop injects permission_mode after the child configOptions')
+      const initialPermission = created.result.configOptions.find((option) => option.id === GROK_PERMISSION_CONFIG_ID)
+      eq(initialPermission?.category, 'mode', 'injected permission_mode category is mode')
+      eq(initialPermission?.type, 'select', 'injected permission_mode type is select')
+      eq(initialPermission?.currentValue, 'default', 'injected permission_mode defaults to default')
+      deep(initialPermission?.options?.map((option) => option.value), ['default', 'auto', 'bypassPermissions'], 'injected permission_mode offers all three modes')
+
+      for (const target of ['auto', 'bypassPermissions', 'default']) {
+        const switched = await peerRequest('session/set_config_option', { sessionId: 'sess-e2e', configId: GROK_PERMISSION_CONFIG_ID, value: target })
+        ok(switched.error === undefined, `synthetic e2e permission switch to ${target} has no error: ${JSON.stringify(switched.error)}`)
+        deep(switched.result?.configOptions?.map((option) => option.id), ['model', 'reasoning_effort', 'permission_mode'], `synthetic e2e permission switch to ${target} keeps model, reasoning and permission options`)
+        eq(switched.result.configOptions.find((option) => option.id === GROK_PERMISSION_CONFIG_ID)?.currentValue, target, `synthetic e2e permission_mode currentValue is ${target}`)
+        eq(switched.result.configOptions.find((option) => option.id === GROK_PERMISSION_CONFIG_ID)?.category, 'mode', `synthetic e2e permission switch to ${target} keeps category mode`)
+      }
+      eq(peerUnexpected.length, 0, `synthetic e2e emits no unsolicited child frames: ${JSON.stringify(peerUnexpected)}`)
+
+      peerChild.stdin.end()
+      let exitTimer
+      const peerExitInfo = await Promise.race([
+        peerExit,
+        new Promise((resolve) => { exitTimer = setTimeout(() => resolve('timeout'), 5000); exitTimer.unref?.() }),
+      ])
+      if (exitTimer !== undefined) clearTimeout(exitTimer)
+      ok(peerExitInfo !== 'timeout', `synthetic e2e proxy exits after stdin ends (stderr=${peerStderr})`)
+      if (peerExitInfo !== 'timeout') eq(peerExitInfo.code, 0, `synthetic e2e proxy exits 0 (stderr=${peerStderr})`)
+
+      const peerReceived = readFileSync(peerLog, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line))
+      deep(peerReceived.map((message) => message.method), ['initialize', 'session/new', 'session/load', 'session/load', 'session/load'], 'child receives initialize, session/new and one synthetic session/load per permission switch')
+      eq(peerReceived.filter((message) => message.method === 'session/set_config_option').length, 0, 'permission switches are handled locally and never forwarded to the child')
+      const syntheticLoads = peerReceived.filter((message) => message.method === 'session/load')
+      deep(
+        syntheticLoads.map((message) => message.params._meta),
+        [
+          { yoloMode: false, autoMode: true },
+          { yoloMode: true, autoMode: false },
+          { yoloMode: false, autoMode: false },
+        ],
+        'synthetic session/load forwards _meta.autoMode / _meta.yoloMode for auto, bypassPermissions and default',
+      )
+      for (const load of syntheticLoads) {
+        eq(load.params.sessionId, 'sess-e2e', 'synthetic session/load names the active session')
+        eq(load.params.cwd, fakeCwd, 'synthetic session/load preserves the session cwd')
+        deep(load.params.mcpServers, [], 'synthetic session/load preserves the session mcpServers')
+        ok(typeof load.id === 'string' && load.id.startsWith('__grok_proxy_perm_'), `synthetic session/load uses a private proxy id (${load.id})`)
+      }
+      console.log(`fake grok ACP e2e passed: initialOptions=${JSON.stringify(created.result.configOptions.map((option) => option.id))} syntheticLoads=${syntheticLoads.length}`)
+    } finally {
+      for (const entry of peerPending.values()) { clearTimeout(entry.timer); entry.reject(new Error('cleanup')) }
+      peerPending.clear()
+      try { if (!peerChild.stdin.destroyed) peerChild.stdin.destroy() } catch {}
+      if (!peerExited) {
+        try { peerChild.kill('SIGKILL') } catch {}
+        await Promise.race([peerExit, new Promise((resolve) => setTimeout(resolve, 1500))])
+      }
     }
   }
 

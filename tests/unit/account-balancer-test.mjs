@@ -564,7 +564,11 @@ async function main() {
   })
 
   await runSection('7. external launch helper rotates GitHub Copilot and CodeBuddy accounts', async () => {
-    same(EXTERNAL_AGENT_PROVIDERS.length, 10, '10 external Agent Providers supported')
+    deep(
+      EXTERNAL_AGENT_PROVIDERS,
+      ['github-copilot', 'codebuddy', 'kiro', 'devin', 'qoder', 'auggie', 'amp', 'factory-droid', 'junie', 'muse-code'],
+      'external Agent Providers expose the exact ordered id list',
+    )
     const extHome = makeDir(ROOT, 'external-helper')
     const ghOne = makeDir(extHome, 'gh-one')
     const ghTwo = makeDir(extHome, 'gh-two')

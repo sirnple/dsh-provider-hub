@@ -73,6 +73,9 @@ function makeHost({ accounts, refs, failover, routeRef }) {
   }
 
   const listeners = []
+  // Tests may wrap `host.backend` after creation; `ctx.llm.stream` resolves it
+  // through this holder so the wrapped function is the one actually invoked.
+  const backendSlot = {}
   const ctx = {
     fiber: {},
     logger: { info() {}, warn() {} },
@@ -85,7 +88,7 @@ function makeHost({ accounts, refs, failover, routeRef }) {
     },
     on: (event, listener) => { listeners.push({ event, listener }) },
     llm: { registerAdapter: () => () => {},
-      stream: (options) => listeners.filter((row) => row.event === 'llm/stream')[0].listener(options, () => backend(options)),
+      stream: (options) => listeners.filter((row) => row.event === 'llm/stream')[0].listener(options, () => backendSlot.host.backend(options)),
     },
   }
 
@@ -102,7 +105,9 @@ function makeHost({ accounts, refs, failover, routeRef }) {
   assert.equal(streamListeners.length, 2)
   const listener = streamListeners[0].listener
 
-  return { config, entry, editor, edits, ctx, listener, configObject: config, backend }
+  const host = { config, entry, editor, edits, ctx, listener, configObject: config, backend }
+  backendSlot.host = host
+  return host
 }
 
 async function collect(iterable) {
@@ -270,13 +275,29 @@ async function collect(iterable) {
     refs: { REF_A: CHUNKS.quota, REF_B: CHUNKS.success },
     routeRef: 'REF_A',
   })
-  const marker = Object.getOwnPropertySymbols(
-    // Any object carrying the module-private symbol is produced only by the
-    // plugin; emulate the real path through one failing call instead.
-    {},
-  )
-  assert.deepEqual(marker, [])
-  console.log('ok 10 marker is module-private (indirectly covered by checks 3-6)')
+  let retryOptions
+  const unwrapped = host.backend
+  host.backend = async function* capturingBackend(options) {
+    if (options !== originalOptions) retryOptions = options
+    yield* unwrapped(options)
+  }
+  const originalOptions = { provider: 'p1', model: 'm', messages: [], signal: new AbortController().signal }
+  const first = await collect(host.listener(originalOptions, () => host.backend(originalOptions)))
+  assert.equal(first.at(-1).reason.kind, 'stop', 'the first call fails over and succeeds')
+  assert.equal(host.edits.length, 1, 'the first call performs exactly one account switch')
+  assert.ok(retryOptions !== undefined && retryOptions !== originalOptions, 'the retry received a copied options object')
+  assert.ok(Object.getOwnPropertySymbols(retryOptions).length > 0, 'retry options carry the private failover marker')
+  assert.equal(Object.getOwnPropertySymbols(originalOptions).length, 0, 'the original options stay unmarked')
+
+  // Feed the captured retry options straight back into the listener with a
+  // quota-failing route. A nested failover cycle would switch accounts again.
+  host.entry.options.config = { providers: { p1: { apiKeyEnv: 'REF_A' } } }
+  const before = host.edits.length
+  const second = await collect(host.listener(retryOptions, () => host.backend(retryOptions)))
+  assert.equal(second.at(-1).reason.kind, 'error')
+  assert.equal(second.at(-1).reason.failure.code, 'QUOTA')
+  assert.equal(host.edits.length, before, 're-entering with retry options does not start a nested failover hop')
+  console.log('ok 10 retry options marker prevents a nested failover hop')
 }
 
 // --- 11. Unmanaged route keeps the exact downstream object --------------------

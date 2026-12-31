@@ -60,7 +60,7 @@ const remote = {
   },
   credentials: {
     describe: async (refs) => ok(Object.fromEntries(refs.map((ref) => [ref, { configured: true, writable: true }]))),
-    set: async (ref) => { calls.push({ kind: 'credentials.set', ref }); return ok(undefined) },
+    set: async (ref, value) => { calls.push({ kind: 'credentials.set', ref, value }); return ok(undefined) },
     unset: async (ref) => { calls.push({ kind: 'credentials.unset', ref }); return ok(undefined) },
   },
   llm: { discoverModels: async () => ok([]), listConfigurableProviders: async () => ok([]) },
@@ -125,14 +125,14 @@ async function addAccount(label, key) {
 
 calls.length = 0
 await addAccount('Backup account', 'sk-test-aaaaaaaaaaaa')
-const first = calls.find((call) => call.kind === 'credentials.set')
-check(first?.ref === 'OPENCODE_GO_2_API_KEY', 'first added account skips the in-use base reference', first?.ref)
+const firstWrites = calls.filter((call) => call.kind === 'credentials.set')
+check(firstWrites.length === 1 && firstWrites[0].ref === 'OPENCODE_GO_2_API_KEY' && firstWrites[0].value === 'sk-test-aaaaaaaaaaaa', 'first added account writes the submitted key under the next free reference', JSON.stringify(firstWrites))
 
 calls.length = 0
 await addAccount('Third account', 'sk-test-bbbbbbbbbbbb')
-const second = calls.find((call) => call.kind === 'credentials.set')
-check(second !== undefined, 'second added account stored a key')
-check(second?.ref === 'OPENCODE_GO_3_API_KEY', 'second added account gets the next free reference', second?.ref)
+const secondWrites = calls.filter((call) => call.kind === 'credentials.set')
+check(secondWrites.length === 1, 'second added account stored exactly one key', JSON.stringify(secondWrites))
+check(secondWrites[0]?.ref === 'OPENCODE_GO_3_API_KEY' && secondWrites[0]?.value === 'sk-test-bbbbbbbbbbbb', 'second added account writes its submitted key under the next free reference', JSON.stringify(secondWrites))
 check(new Set(state.own.providers[0].accounts.map((account) => account.ref)).size === state.own.providers[0].accounts.length, 'provider accounts all have distinct references', JSON.stringify(state.own.providers[0].accounts.map((account) => account.ref)))
 check(state.own.providers[0].accounts[2]?.label === 'Third account', 'label saved', JSON.stringify(state.own.providers[0].accounts.map((account) => account.label)))
 check(providerRow()?.textContent?.includes('3 个账号') === true, 'provider row reports the new account count', providerRow()?.textContent)

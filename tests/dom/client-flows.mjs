@@ -338,8 +338,8 @@ await click(openaiEdit.querySelector('[data-edit-provider-remove="true"]'), 'Rem
 const deleteDialog = dialog()
 check(deleteDialog?.textContent?.includes('Also delete the saved keys') === true, 'delete confirmation offers key deletion')
 const deleteCheckbox = deleteDialog?.querySelector('input[type="checkbox"]')
-check(deleteCheckbox !== undefined, 'delete confirmation has a checkbox')
-if (deleteCheckbox !== undefined) {
+check(deleteCheckbox !== null && deleteCheckbox !== undefined, 'delete confirmation has a checkbox')
+if (deleteCheckbox !== null && deleteCheckbox !== undefined) {
 	await act(async () => { deleteCheckbox.click() })
 	await flush(2)
 }

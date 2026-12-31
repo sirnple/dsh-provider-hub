@@ -168,7 +168,6 @@ check(html2.length > 200, 'page re-rendered after refresh', `${html2.length} byt
 
 // dispose everything, then make sure it does not throw
 for (const dispose of disposers.reverse()) dispose()
-check(true, 'disposed without throwing')
 
 console.log(`\n${failures.length === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures.length})`}`)
 for (const failure of failures) console.log(` - ${failure}`)

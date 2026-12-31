@@ -24,6 +24,7 @@ import {
 import { normalizedTokenUsage } from '../../dist/usage-hooks.js'
 import { buildUpstreamConfig, GROK_DSH_ALLOW_RULE, loadStore } from '../../dist/agent-accounts.js'
 import { grokUsageRef, sanitizeAcpRequest } from '../../dist/grok-acp-proxy.js'
+import { createUsageLedger, usageKey } from '../../dist/lib/usage/ledger.js'
 
 let checks = 0
 const ok = (value, message) => { checks += 1; assert.ok(value, message) }
@@ -399,13 +400,31 @@ try {
   eq(launch.stdout, '')
   ok(launch.stderr.includes('grok-acp-proxy: official CLI launch failed'), 'launch failure still reported on stderr')
   const launchEvents = drainUsageEvents(defaultSpool)
-  ok(launchEvents.length === 0 || launchEvents.length === 2, 'launch failure leaves no dangling attempt')
+  ok(launchEvents.length === 0 || launchEvents.length === 2, 'launch failure emits either nothing or one settled attempt, never a dangling attempt')
   if (launchEvents.length === 2) {
     deep(launchEvents.map(event => event.kind), ['attempt', 'outcome'])
     eq(launchEvents[1].failure.code, 'PROVIDER_ERROR')
     ok(launchEvents[1].failure.message.startsWith('grok ACP launch failed:'))
     eq(launchEvents[1].completed, false)
     eq('usage' in launchEvents[1], false)
+  }
+  // Whether stdin reaches the proxy before or after the child emits 'error' is
+  // a scheduling race. Drive the production tracker with the same launch
+  // failure so the PROVIDER_ERROR outcome is asserted deterministically.
+  {
+    const launchTrackerEvents = []
+    const launchTracker = createAcpUsageTracker({
+      providerId: GROK_ACP_PROVIDER,
+      ref: 'GROK_BUILD_OAUTH_SECOND',
+      write: event => { launchTrackerEvents.push(event) },
+    })
+    launchTracker.request({ jsonrpc: '2.0', id: 12, method: 'session/prompt', params: { sessionId: 's1', prompt: [] } })
+    launchTracker.childExited('grok ACP launch failed: spawn ENOENT')
+    deep(launchTrackerEvents.map(event => event.kind), ['attempt', 'outcome'], 'launch failure settles the pending attempt')
+    eq(launchTrackerEvents[1].failure.code, 'PROVIDER_ERROR', 'launch failure records PROVIDER_ERROR')
+    eq(launchTrackerEvents[1].failure.message, 'grok ACP launch failed: spawn ENOENT')
+    eq(launchTrackerEvents[1].completed, false, 'launch failure is not completed')
+    eq('usage' in launchTrackerEvents[1], false, 'launch failure carries no usage')
   }
 
   // ---- 8. Drained events aggregate into a temp ledger ----------------------
@@ -420,60 +439,83 @@ try {
   const googleEvents = drainUsageEvents(googleSpool)
   eq(googleEvents.length, 2)
 
-  const ledger = { version: 1, accounts: {} }
-  const rowFor = (providerId, ref) => {
-    const key = `${providerId}:${ref}`
-    ledger.accounts[key] ??= { providerId, ref, requests: 0, failures: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, lastError: null }
-    return ledger.accounts[key]
-  }
-  // Same arithmetic as index.js recordAttempt/recordOutcome.
-  const sink = {
-    attempt(providerId, ref) { rowFor(providerId, ref).requests += 1 },
-    outcome(providerId, ref, usage, failure, completed) {
-      const row = rowFor(providerId, ref)
-      if (usage !== null && typeof usage === 'object') {
-        row.input += usage.inputTokens
-        row.output += usage.outputTokens
-        row.cacheRead += usage.cacheReadTokens
-        row.cacheWrite += usage.cacheWriteTokens
-        row.reasoning += usage.reasoningTokens
-      }
-      if (failure !== null && typeof failure === 'object') {
-        row.failures += 1
-        row.lastError = { code: failure.code, message: failure.message }
-      } else if (completed === true) {
-        row.lastError = null
-      }
-    },
-  }
-  for (const event of [...grokEvents, ...googleEvents]) eq(dispatchAcpUsageEvent(event, sink), true)
-  const grokRow = ledger.accounts['grok-build:GROK_BUILD_OAUTH_SECOND']
+  // Drain the spooled ACP events through the real production ledger module.
+  const ledgerHome = join(root, 'ledger-home')
+  const ledgerEnv = { ...process.env, DSH_HOME: ledgerHome }
+  const usageLedger = createUsageLedger({ env: ledgerEnv })
+  const ledgerPath = usageLedger.usageFile()
+  eq(ledgerPath, join(ledgerHome, 'storages', 'provider-accounts', 'usage.json'), 'real ledger persists under DSH_HOME')
+  let drained = 0
+  drained += usageLedger.drainAcpEvents(() => grokEvents, dispatchAcpUsageEvent)
+  drained += usageLedger.drainAcpEvents(() => googleEvents, dispatchAcpUsageEvent)
+  eq(drained, grokEvents.length + googleEvents.length, 'drainAcpEvents dispatches every spooled Grok and Google event')
+  const grokKey = usageKey('grok-build', 'GROK_BUILD_OAUTH_SECOND')
+  const googleKey = usageKey('google-ai-plan', 'GOOGLE_AI_PLAN_SYSTEM')
+  const grokRow = usageLedger.accounts[grokKey]
   deep(
     { requests: grokRow.requests, failures: grokRow.failures, input: grokRow.input, output: grokRow.output, cacheRead: grokRow.cacheRead, cacheWrite: grokRow.cacheWrite, reasoning: grokRow.reasoning },
     { requests: 2, failures: 0, input: 17362, output: 409, cacheRead: 19840, cacheWrite: 0, reasoning: 407 },
-    'two Grok turns aggregate without double counting',
+    'two Grok turns aggregate without double counting in the real ledger',
   )
   eq(grokRow.input + grokRow.cacheRead + grokRow.cacheWrite + grokRow.output, round1.totalTokens + round2.totalTokens, 'ledger input+cache+output equals raw totalTokens sum')
   ok(grokRow.output >= grokRow.reasoning, 'reasoning is already included in output')
   eq(grokRow.output, round1.outputTokens + round2.outputTokens, 'output is not inflated by reasoning')
   eq(grokRow.output - grokRow.reasoning, (round1.outputTokens - round1.reasoningTokens) + (round2.outputTokens - round2.reasoningTokens), 'non-reasoning output = raw output minus reasoning')
-  const googleRow = ledger.accounts['google-ai-plan:GOOGLE_AI_PLAN_SYSTEM']
+  const googleRow = usageLedger.accounts[googleKey]
   deep(
     { requests: googleRow.requests, failures: googleRow.failures, input: googleRow.input, output: googleRow.output, cacheRead: googleRow.cacheRead, cacheWrite: googleRow.cacheWrite, reasoning: googleRow.reasoning },
     { requests: 1, failures: 0, input: 11732, output: 25, cacheRead: 10, cacheWrite: 2, reasoning: 23 },
     'Google row unchanged alongside Grok',
   )
-  for (const event of earlyEvents) eq(dispatchAcpUsageEvent(event, sink), true)
+  eq(usageLedger.drainAcpEvents(() => earlyEvents, dispatchAcpUsageEvent), earlyEvents.length, 'early-exit events drain into the real ledger')
   eq(grokRow.requests, 3, 'early exit increments requests by one')
   eq(grokRow.failures, 1, 'early exit increments failures by one')
   eq(grokRow.lastError.code, 'PROVIDER_ERROR')
   eq(grokRow.input + grokRow.output + grokRow.cacheRead + grokRow.cacheWrite, 37611, 'failed outcome adds no tokens')
-  const ledgerPath = join(root, 'ledger.json')
-  writeFileSync(ledgerPath, JSON.stringify(ledger))
+  eq(usageLedger.save(), true, 'real ledger flushes to disk')
+  eq(existsSync(ledgerPath), true, 'real ledger file exists after save')
   const persisted = JSON.parse(readFileSync(ledgerPath, 'utf8'))
-  eq(persisted.accounts['grok-build:GROK_BUILD_OAUTH_SECOND'].input, 17362)
-  eq(persisted.accounts['grok-build:GROK_BUILD_OAUTH_SECOND'].cacheRead, 19840)
-  eq(persisted.accounts['grok-build:GROK_BUILD_OAUTH_SECOND'].reasoning, 407)
+  eq(persisted.version, 1, 'persisted ledger carries the version')
+  ok(persisted.updatedAt > 0, 'persisted ledger records updatedAt')
+  deep(
+    {
+      requests: persisted.accounts[grokKey].requests,
+      failures: persisted.accounts[grokKey].failures,
+      input: persisted.accounts[grokKey].input,
+      output: persisted.accounts[grokKey].output,
+      cacheRead: persisted.accounts[grokKey].cacheRead,
+      cacheWrite: persisted.accounts[grokKey].cacheWrite,
+      reasoning: persisted.accounts[grokKey].reasoning,
+      lastError: persisted.accounts[grokKey].lastError,
+    },
+    {
+      requests: 3, failures: 1, input: 17362, output: 409, cacheRead: 19840, cacheWrite: 0, reasoning: 407,
+      lastError: { code: 'PROVIDER_ERROR', message: 'grok ACP process exited (7) before the prompt response', at: persisted.accounts[grokKey].lastError.at },
+    },
+    'persisted real ledger file carries the Grok totals and failure',
+  )
+  ok(typeof persisted.accounts[grokKey].lastError.at === 'number' && persisted.accounts[grokKey].lastError.at > 0, 'persisted failure records its timestamp')
+  deep(
+    {
+      requests: persisted.accounts[googleKey].requests,
+      failures: persisted.accounts[googleKey].failures,
+      input: persisted.accounts[googleKey].input,
+      output: persisted.accounts[googleKey].output,
+      cacheRead: persisted.accounts[googleKey].cacheRead,
+      cacheWrite: persisted.accounts[googleKey].cacheWrite,
+      reasoning: persisted.accounts[googleKey].reasoning,
+    },
+    { requests: 1, failures: 0, input: 11732, output: 25, cacheRead: 10, cacheWrite: 2, reasoning: 23 },
+    'persisted real ledger file carries the Google row',
+  )
+  // A fresh production ledger instance reloads the same persisted totals.
+  const reloadedLedger = createUsageLedger({ env: ledgerEnv })
+  reloadedLedger.load()
+  eq(reloadedLedger.accounts[grokKey].input, 17362, 'reloaded real ledger keeps Grok input')
+  eq(reloadedLedger.accounts[grokKey].cacheRead, 19840, 'reloaded real ledger keeps Grok cache reads')
+  eq(reloadedLedger.accounts[grokKey].reasoning, 407, 'reloaded real ledger keeps Grok reasoning')
+  eq(reloadedLedger.accounts[grokKey].requests, 3, 'reloaded real ledger keeps Grok request count')
+  eq(reloadedLedger.accounts[googleKey].input, 11732, 'reloaded real ledger keeps Google input')
 
   // ---- 9. Read-only check against the real account store ------------------
   let realRef = 'not-checked'

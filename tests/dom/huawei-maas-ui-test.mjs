@@ -1,12 +1,37 @@
 // Focused jsdom test for adding a provider when model probing is skipped or fails.
-// Run with: node scratch/huawei-maas-ui-test.mjs no-models|skip|failure|custom-failure|catalog-smoke|oauth-smoke|discover-list|edit-provider
+// Run with: node tests/dom/huawei-maas-ui-test.mjs [all|no-models|skip|failure|custom-failure|catalog-smoke|oauth-smoke|discover-list|edit-provider]
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { JSDOM } from 'jsdom'
 import { mockDshPrimitives } from '../helpers/dsh-primitives-mock.mjs'
 
-const scenario = process.argv[2] ?? 'skip'
+const SCENARIOS = ['skip', 'no-models', 'failure', 'custom-failure', 'catalog-smoke', 'oauth-smoke', 'discover-list', 'edit-provider']
+const requestedScenario = process.argv[2] ?? 'all'
+if (requestedScenario === 'all') {
+  const results = []
+  for (const name of SCENARIOS) {
+    const started = Date.now()
+    const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), name], { stdio: 'inherit', env: process.env })
+    const elapsed = ((Date.now() - started) / 1000).toFixed(1)
+    results.push({ name, status: result.status, signal: result.signal, elapsed })
+  }
+  console.log('\nHuawei MaaS UI scenario summary:')
+  for (const row of results) {
+    const outcome = row.status === 0 ? 'PASS' : `FAIL (exit ${row.status ?? row.signal})`
+    console.log(`  ${outcome}  ${row.name}  (${row.elapsed}s)`)
+  }
+  const failed = results.filter((row) => row.status !== 0)
+  console.log(`${results.length - failed.length}/${results.length} scenarios passed`)
+  process.exit(failed.length > 0 ? 1 : 0)
+}
+if (!SCENARIOS.includes(requestedScenario)) {
+  console.error(`unknown scenario: ${requestedScenario}`)
+  console.error(`usage: node tests/dom/huawei-maas-ui-test.mjs [all|${SCENARIOS.join('|')}]`)
+  process.exit(1)
+}
+const scenario = requestedScenario
 const CLIENT = fileURLToPath(new URL('../../dist/client.js', import.meta.url))
 const CATALOG = fileURLToPath(new URL('../../provider-catalog.json', import.meta.url))
 const NS = 'provider-accounts'
@@ -23,8 +48,10 @@ const HUAWEI_INITIAL_MODELS = [
 ]
 
 const failures = []
+let passedChecks = 0
 const check = (ok, label, detail) => {
   if (!ok) failures.push(detail === undefined ? label : `${label}: ${detail}`)
+  if (ok) passedChecks += 1
   console.log(`${ok ? 'PASS' : 'FAIL'}  [${scenario}] ${label}${ok ? '' : detail === undefined ? '' : ` -> ${detail}`}`)
 }
 
@@ -651,6 +678,6 @@ if (scenario === 'catalog-smoke') {
 
 await act(async () => { root.unmount() })
 for (const dispose of pending.reverse()) dispose()
-console.log(`\n${failures.length === 0 ? 'HUAWEI UI OK' : `HUAWEI UI FAILED (${failures.length})`}`)
+console.log(`\n${failures.length === 0 ? `HUAWEI UI OK (${passedChecks} checks)` : `HUAWEI UI FAILED (${failures.length} failed, ${passedChecks} passed)`}`)
 for (const failure of failures) console.log(` - ${failure}`)
 process.exit(failures.length === 0 ? 0 : 1)

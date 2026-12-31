@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
@@ -125,7 +125,13 @@ try {
     eq(usageSpoolDir(isolatedEnv), join(HOST_DSH_HOME, 'storages', 'provider-accounts', 'acp-pending'), 'usageSpoolDir uses the host DSH_HOME')
     eq(resolveDshHome(isolatedEnv), HOST_DSH_HOME, 'account-balancer resolveDshHome uses the host DSH_HOME')
     eq(leaseDir(isolatedEnv), join(HOST_DSH_HOME, 'provider-active-leases'), 'leaseDir uses the host DSH_HOME')
-    eq(comparablePath(isolatedHome), comparablePath(isolatedHome), 'comparablePath is stable for an existing directory')
+    eq(comparablePath(isolatedHome), comparablePath(join(isolatedHome, '.')), 'comparablePath equates a directory with its dot-segment spelling')
+    eq(comparablePath(isolatedHome), comparablePath(isolatedHome + sep), 'comparablePath equates a directory with a trailing separator')
+    if (process.platform === 'win32') {
+      eq(comparablePath(isolatedHome.toUpperCase()), comparablePath(isolatedHome.toLowerCase()), 'comparablePath case-folds Windows paths')
+    }
+    ok(comparablePath(isolatedHome).length > 0, 'comparablePath returns a non-empty canonical path')
+    notOk(comparablePath(isolatedHome) === comparablePath(ROOT), 'comparablePath distinguishes a child directory from its parent')
   }
 
   // =========================================================================
@@ -836,12 +842,12 @@ try {
     while (Date.now() < lineDeadline && !outText.includes('"method":"ping"')) await sleep(20)
     ok(outText.includes('"method":"ping"'), 'a throwing onChildLine still forwards the child line')
     ok(errText.includes('child line hook failed: hook exploded'), 'a throwing onChildLine writes the failure to stderr')
+    const closed = new Promise((resolvePromise) => hookChild.once('close', (code, signal) => resolvePromise({ code, signal })))
     input.end()
-    await Promise.race([
-      new Promise((resolvePromise) => hookChild.once('close', resolvePromise)),
-      sleep(5000),
-    ])
+    const outcome = await Promise.race([closed, sleep(5000).then(() => 'timeout')])
     try { hookChild.kill() } catch {}
+    ok(outcome !== 'timeout', 'hook child closes after stdin ends instead of hanging the suite')
+    eq(outcome.code, 0, 'hook child exits cleanly with code 0')
   }
 
   console.log(`core-and-spool: ${checks} checks passed`)

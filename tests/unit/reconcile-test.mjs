@@ -261,7 +261,7 @@ const GO_NAMES = { 'deepseek-v4.1-flash': { name: 'DeepSeek V4.1 Flash 1214' } }
   assert.equal(profile.displayName, 'Acme')
   assert.equal(profile.api, 'openai-completions')
   assert.equal(profile.baseURL, 'https://gateway.acme.example/v1')
-  assert.equal(profile.models.length, 1)
+  assert.deepEqual(profile.models, [{ id: 'acme-think', name: 'Acme Think', contextWindow: 262144, maxTokens: 32768, input: ['text'] }], 'custom model keeps every declared field')
   dispose(host)
   console.log('ok 6 custom route carries api, endpoint and models')
 }

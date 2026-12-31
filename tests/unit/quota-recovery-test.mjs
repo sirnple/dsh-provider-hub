@@ -184,13 +184,23 @@ try {
     const home = `${ROOT}/tmp-home-recovery-failed`
     mode = 'healthy'
     const host = await makeHost(home)
-    await waitForBalance(host)
+    const healthy = await waitForBalance(host)
+    const healthyMeters = healthy.balances[KEY].meters.map(({ id, percent }) => ({ id, percent }))
+    assert.deepEqual(
+      healthyMeters,
+      [{ id: 'fiveHour', percent: 4 }, { id: 'weekly', percent: 21 }, { id: 'monthly', percent: 62 }],
+      'healthy probe records every window gauge id and percent',
+    )
     await runFailure(host, 'QUOTA')
     mode = 'fail'
     const body = await postBalance(host)
     assert.equal(body.balances[KEY].ok, false)
     assert.equal(body.balances[KEY].stale, true)
-    assert.ok(body.balances[KEY].meters.length > 0)
+    assert.deepEqual(
+      body.balances[KEY].meters.map(({ id, percent }) => ({ id, percent })),
+      healthyMeters,
+      'failed refresh retains the healthy probe meters ids and percents',
+    )
     assert.equal(body.accounts[0].lastError.code, 'QUOTA')
     assert.equal(ledger(home).accounts[KEY].lastError.code, 'QUOTA')
     cleanup(host)

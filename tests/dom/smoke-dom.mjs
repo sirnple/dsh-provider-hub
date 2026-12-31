@@ -292,8 +292,8 @@ await click(buttonIn(backupRow, '移除'), 'Remove (Backup account)')
 const deleteAccountDialog = dialog()
 check(deleteAccountDialog !== null && (deleteAccountDialog.textContent ?? '').includes('Delete this account?'), 'account removal opens its confirmation dialog', deleteAccountDialog?.textContent?.slice(0, 160))
 const deleteAccountCheckbox = deleteAccountDialog?.querySelector('input[type="checkbox"]')
-check(deleteAccountCheckbox !== undefined, 'account removal offers key deletion')
-if (deleteAccountCheckbox !== undefined) {
+check(deleteAccountCheckbox !== null && deleteAccountCheckbox !== undefined, 'account removal offers key deletion')
+if (deleteAccountCheckbox !== null && deleteAccountCheckbox !== undefined) {
   await act(async () => { deleteAccountCheckbox.click() })
   await flush(2)
 }
@@ -369,7 +369,6 @@ console.log('\nfinal text sample:', text().slice(0, 300).replace(/\s+/g, ' '))
 
 await act(async () => { root.unmount() })
 for (const dispose of pending.reverse()) dispose()
-check(true, 'unmounted and disposed cleanly')
 
 console.log(`\n${failures.length === 0 ? 'DOM SMOKE OK' : `DOM SMOKE FAILED (${failures.length})`}`)
 for (const failure of failures) console.log(` - ${failure}`)

@@ -104,7 +104,9 @@ const CHUNKS = [
 const options = { provider: 'opencode-go', model: 'm', messages: [] }
 const downstream = () => (async function* () { for (const chunk of CHUNKS) yield chunk })()
 const streamListeners = listeners.filter((row) => row.event === 'llm/stream')
-for await (const _chunk of streamListeners[0].listener(options, () => streamListeners[1].listener(options, downstream))) { /* drain */ }
+const streamedChunks = []
+for await (const chunk of streamListeners[0].listener(options, () => streamListeners[1].listener(options, downstream))) streamedChunks.push(chunk)
+assert.deepEqual(streamedChunks, CHUNKS, 'the listener chain forwards every streamed chunk unchanged')
 
 // ---- the two routes as the page calls them --------------------------------
 const usageRoute = routes.get('/api/provider-accounts-usage')
@@ -123,8 +125,13 @@ console.log('  balance entry:', JSON.stringify(Object.values(refreshed.balances)
 console.log('  console probes:', consoleCalls.length)
 
 assert.ok(Array.isArray(snapshot.providers) && Array.isArray(snapshot.accounts), 'snapshot arrays')
-assert.equal(snapshot.providers[0].activeRef === null || typeof snapshot.providers[0].activeRef === 'string', true, 'activeRef is string or null')
-assert.equal(snapshot.accounts[0].lastUsedAt > 0 || snapshot.accounts[0].lastUsedAt === null, true, 'lastUsedAt is positive or null')
+assert.equal(snapshot.providers[0].activeRef, 'OPENCODE_GO_API_KEY', 'activeRef names the route credential in use')
+const usedRow = snapshot.accounts.find((account) => account.ref === 'OPENCODE_GO_API_KEY')
+assert.ok(usedRow, 'snapshot contains the active account row')
+assert.equal(usedRow.requests, 1, 'one streamed attempt is recorded')
+assert.equal(usedRow.input, 120, 'streamed input tokens are recorded')
+assert.equal(usedRow.output, 30, 'streamed output tokens are recorded')
+assert.ok(usedRow.lastUsedAt > 0, 'lastUsedAt is a positive timestamp')
 const wireKeys = Object.keys(refreshed.balances).filter((key) => key.includes('::'))
 assert.equal(wireKeys.length, 2, 'one balance entry per account after the POST')
 const sampleKey = wireKeys[0]

@@ -31,6 +31,13 @@ if (mode === 'all' || mode === 'checks') groups.push(['checks', listTests('check
 if (mode === 'all' || mode === 'unit') groups.push(['unit', listTests('unit')])
 if (mode === 'all' || mode === 'dom') groups.push(['dom', listTests('dom')])
 
+for (const [group, files] of groups) {
+  if (files.length === 0) {
+    console.error(`[run-tests] ${group}: no test files found`)
+    process.exit(1)
+  }
+}
+
 const results = []
 for (const [group, files] of groups) {
   for (const file of files) {
@@ -49,6 +56,7 @@ for (const [group, files] of groups) {
     const elapsed = ((Date.now() - started) / 1000).toFixed(1)
     const status = result.status ?? (result.signal ? `signal ${result.signal}` : 'unknown')
     results.push({ group, rel, status, elapsed })
+    if (result.error) console.error(`[run-tests] ${rel} spawn error: ${result.error.message}`)
     const marker = result.status === 0 ? 'PASS' : 'FAIL'
     console.log(`[run-tests] ${marker} ${rel} (exit ${status}, ${elapsed}s)`)
   }

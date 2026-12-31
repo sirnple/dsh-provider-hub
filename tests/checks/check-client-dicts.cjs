@@ -10,6 +10,7 @@
 //   check never validates a stale bundle.
 const fs = require('node:fs')
 const path = require('node:path')
+const { pathToFileURL } = require('node:url')
 const ts = require('typescript')
 
 const REPO_ROOT = path.resolve(__dirname, '../..')
@@ -88,34 +89,151 @@ const duplicateZh = [...new Set(zh.filter((key, index) => zh.indexOf(key) !== in
 
 const builtExists = fs.existsSync(BUILT_CLIENT)
 const built = builtExists ? fs.readFileSync(BUILT_CLIENT, 'utf8') : ''
-const stale = builtExists
-  ? [...new Set([...en, ...zh])].filter((key) => !built.includes(`${key}:`) && !built.includes(`'${key}'`) && !built.includes(`"${key}"`)).sort()
-  : []
 
-console.log('source files scanned:', files.length)
-console.log('en keys:', en.length, 'zh keys:', zh.length, 't() keys:', tCallKeys.size, 'string literals:', stringLiterals.size)
-console.log('built bundle:', builtExists ? `${BUILT_CLIENT} (${built.length} chars)` : 'MISSING')
-console.log('missing in en:', missingInEn)
-console.log('missing in zh:', missingInZh)
-console.log('unused en keys:', unusedEn)
-console.log('unused zh keys:', unusedZh)
-console.log('en-only:', enOnly)
-console.log('zh-only:', zhOnly)
-console.log('duplicate en:', duplicateEn)
-console.log('duplicate zh:', duplicateZh)
-console.log('keys missing from built bundle:', stale)
-
-if (
-  !builtExists
-  || missingInEn.length > 0
-  || missingInZh.length > 0
-  || unused.length > 0
-  || enOnly.length > 0
-  || zhOnly.length > 0
-  || duplicateEn.length > 0
-  || duplicateZh.length > 0
-  || stale.length > 0
-) {
-  console.error('client dictionary check failed')
-  process.exitCode = 1
+/**
+ * Load dist/client.js the way the browser host does, run the plugin's apply()
+ * against a minimal mock context, and return the dictionaries it registers
+ * with ctx.locale.register. Scanning bundle text for `'key'` proves nothing:
+ * every t('key') call site contains the same literal.
+ */
+async function loadBundledDictionaries() {
+  let definition
+  const previousWindow = globalThis.window
+  globalThis.window = { __ModuleLoader__: { load(value) { definition = value } } }
+  try {
+    await import(pathToFileURL(BUILT_CLIENT).href + `?t=${Date.now()}`)
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
+  if (definition === undefined || typeof definition.factory !== 'function') {
+    throw new Error('dist/client.js did not register a module through window.__ModuleLoader__.load')
+  }
+  const primitives = new Proxy({}, { get: () => () => null })
+  const plugin = definition.factory((name) => {
+    if (name === 'react') return require('react')
+    if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives
+    if (name === 'react-dom') return require('react-dom')
+    throw new Error(`unexpected module required by dist/client.js: ${name}`)
+  })
+  if (typeof plugin?.apply !== 'function') throw new Error('dist/client.js module exports no apply()')
+  const registered = {}
+  const ctx = {
+    effect(fn) { const dispose = fn(); return () => { if (typeof dispose === 'function') dispose() } },
+    on() { return () => {} },
+    inject(deps, callback) { const value = callback(this); return () => { if (typeof value === 'function') value() } },
+    get() { return undefined },
+    logger: { info() {}, warn() {}, error() {} },
+    slots: {
+      inject(slot, callback) { const dispose = callback(); return () => { if (typeof dispose === 'function') dispose() } },
+      register() { return () => {} },
+    },
+    locale: {
+      register(ns, dictionaries) { registered[ns] = dictionaries },
+      bind() { return (key) => key },
+    },
+    remote: {
+      $on: () => () => {},
+      settings: {
+        describe: async () => ({ ok: false, error: { message: 'dictionary check does not read settings' } }),
+        mutate: async () => ({ ok: false, error: { message: 'dictionary check does not write settings' } }),
+      },
+      credentials: {
+        describe: async () => ({ ok: true, value: {} }),
+        set: async () => ({ ok: false, error: { message: 'dictionary check does not write credentials' } }),
+        unset: async () => ({ ok: false, error: { message: 'dictionary check does not write credentials' } }),
+      },
+      llm: {
+        listConfigurableProviders: async () => ({ ok: false, error: { message: 'dictionary check does not list providers' } }),
+        discoverModels: async () => ({ ok: false, error: { message: 'dictionary check does not probe models' } }),
+      },
+      models: {
+        catalog: async () => ({ ok: false, error: { message: 'dictionary check does not read the catalog' } }),
+      },
+    },
+  }
+  plugin.apply(ctx)
+  return { registered, dictionaries: registered['provider-accounts'] }
 }
+
+const objectKeys = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value).sort() : [])
+const missingKeys = (sourceKeys, dictionary) => sourceKeys.filter((key) => dictionary === null || typeof dictionary !== 'object' || !Object.hasOwn(dictionary, key))
+const emptyKeys = (sourceKeys, dictionary) => sourceKeys.filter((key) => dictionary !== null && typeof dictionary === 'object' && Object.hasOwn(dictionary, key) && (typeof dictionary[key] !== 'string' || dictionary[key].length === 0))
+const extraKeys = (sourceKeys, dictionary) => {
+  const known = new Set(sourceKeys)
+  return objectKeys(dictionary).filter((key) => !known.has(key))
+}
+
+async function main() {
+  let bundled
+  let bundleError = ''
+  if (builtExists) {
+    try {
+      bundled = await loadBundledDictionaries()
+    } catch (error) {
+      bundleError = error?.stack ?? String(error)
+    }
+  }
+  const bundledEn = bundled?.dictionaries?.en
+  const bundledZh = bundled?.dictionaries?.zh
+  const bundledEnKeys = objectKeys(bundledEn)
+  const bundledZhKeys = objectKeys(bundledZh)
+  const missingFromBuiltEn = missingKeys(en, bundledEn)
+  const missingFromBuiltZh = missingKeys(zh, bundledZh)
+  const emptyInBuiltEn = emptyKeys(en, bundledEn)
+  const emptyInBuiltZh = emptyKeys(zh, bundledZh)
+  const extraInBuiltEn = extraKeys(en, bundledEn)
+  const extraInBuiltZh = extraKeys(zh, bundledZh)
+  const enKeySetMismatch = JSON.stringify(bundledEnKeys) !== JSON.stringify([...new Set(en)].sort())
+  const zhKeySetMismatch = JSON.stringify(bundledZhKeys) !== JSON.stringify([...new Set(zh)].sort())
+
+  console.log('source files scanned:', files.length)
+  console.log('en keys:', en.length, 'zh keys:', zh.length, 't() keys:', tCallKeys.size, 'string literals:', stringLiterals.size)
+  console.log('built bundle:', builtExists ? `${BUILT_CLIENT} (${built.length} chars)` : 'MISSING')
+  console.log('bundled locale registration:', bundled === undefined ? 'not loaded' : JSON.stringify(Object.keys(bundled.registered)))
+  console.log('bundled en keys:', bundledEnKeys.length, 'bundled zh keys:', bundledZhKeys.length)
+  console.log('missing in en:', missingInEn)
+  console.log('missing in zh:', missingInZh)
+  console.log('unused en keys:', unusedEn)
+  console.log('unused zh keys:', unusedZh)
+  console.log('en-only:', enOnly)
+  console.log('zh-only:', zhOnly)
+  console.log('duplicate en:', duplicateEn)
+  console.log('duplicate zh:', duplicateZh)
+  console.log('keys missing from bundled en:', missingFromBuiltEn)
+  console.log('keys missing from bundled zh:', missingFromBuiltZh)
+  console.log('empty or non-string values in bundled en:', emptyInBuiltEn)
+  console.log('empty or non-string values in bundled zh:', emptyInBuiltZh)
+  console.log('extra keys in bundled en:', extraInBuiltEn)
+  console.log('extra keys in bundled zh:', extraInBuiltZh)
+  if (bundleError) console.error('built bundle locale load failed:', bundleError)
+
+  if (
+    !builtExists
+    || bundleError
+    || bundled?.dictionaries === undefined
+    || missingInEn.length > 0
+    || missingInZh.length > 0
+    || unused.length > 0
+    || enOnly.length > 0
+    || zhOnly.length > 0
+    || duplicateEn.length > 0
+    || duplicateZh.length > 0
+    || missingFromBuiltEn.length > 0
+    || missingFromBuiltZh.length > 0
+    || emptyInBuiltEn.length > 0
+    || emptyInBuiltZh.length > 0
+    || extraInBuiltEn.length > 0
+    || extraInBuiltZh.length > 0
+    || enKeySetMismatch
+    || zhKeySetMismatch
+  ) {
+    console.error('client dictionary check failed')
+    process.exitCode = 1
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})
