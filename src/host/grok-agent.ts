@@ -48,7 +48,7 @@ const DIAGNOSTIC_MAX_BYTES = 4096
 
 export const Config = z.object({
 	enabled: z.boolean().default(true),
-	/** ctx.subagents 上的注册名，必须与 tool-subagent 条目的 provider 一致。 */
+	/** ctx.subagents 上的注册名，同时用作状态接口返回的 provider id。 */
 	providerName: z.string().default('grok-build'),
 	/** grok 可执行文件；空串自动发现官方 ~/.grok/bin，也可写绝对路径或 PATH 中的名字。 */
 	command: z.string().default(''),
@@ -914,7 +914,6 @@ export function apply(ctx: any, config: any) {
 						cliPresent,
 						authFilePresent,
 						permissionMode: settings.alwaysApprove ? 'bypassPermissions' : settings.permissionMode,
-						toolName: 'grok_subagent',
 						concurrency: 'one-shot',
 					}],
 				})

@@ -316,7 +316,6 @@ const grokStatusFixture = {
     cliPresent: true,
     authFilePresent: true,
     permissionMode: 'default',
-    toolName: 'grok_subagent',
     concurrency: 'one-shot',
   }],
 }

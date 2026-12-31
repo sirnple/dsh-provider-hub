@@ -104,15 +104,16 @@ await check('model Host no longer imports/registers Grok or Antigravity adapters
   assert.ok(statSync(new URL('../../dist/grok-agent.js', import.meta.url)).isFile())
   assert.ok(statSync(new URL('../../dist/google-agent.js', import.meta.url)).isFile())
 })
-await check('bundle ships two enabled Agent rows pointing to the same provider and tool', () => {
+await check('bundle ships three enabled components and no obsolete subagent tool rows', () => {
   const patch = readFileSync(new URL('../../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.ok(patch.includes('id: provider-agents'))
+  assert.equal((patch.match(/^\s+- id: /gm) ?? []).length, 3)
+  for (const id of ['dsh-acp-adapter', 'provider-accounts', 'provider-agents']) assert.ok(patch.includes(`id: ${id}`), `missing bundle component: ${id}`)
   assert.ok(patch.includes('name: "@sirnple/dsh-provider-hub/agent"'))
-  assert.ok(patch.includes('id: tool-provider-agents-grok'))
   assert.equal((patch.match(/providerName: grok-build/g) ?? []).length, 1)
-  assert.equal((patch.match(/provider: grok-build/g) ?? []).length, 1)
-  assert.equal((patch.match(/toolName: grok_subagent/g) ?? []).length, 1)
   assert.equal((patch.match(/disabled: true/g) ?? []).length, 0)
+  for (const forbidden of ['tool-provider-agents-grok', 'tool-provider-agents-google', 'grok_subagent', 'google_ai_plan_subagent', '@deepseek-ai/dsh-tool-subagent']) {
+    assert.equal(patch.includes(forbidden), false, `obsolete bundle reference: ${forbidden}`)
+  }
 })
 await check('settings page renders an Agent provider catalog and status card with live test control', () => {
   const client = readFileSync(new URL('../../dist/client.js', import.meta.url), 'utf8')
@@ -149,7 +150,7 @@ await check('AgentProvider status and live-test routes work with the official to
   assert.equal(status.agents[0].kind, 'cli-agent')
   assert.equal(status.agents[0].registered, true)
   assert.equal(status.agents[0].added, true)
-  assert.equal(status.agents[0].toolName, 'grok_subagent')
+  assert.equal(status.agents[0].toolName, undefined)
   assert.equal(status.agents[0].permissionMode, 'acceptEdits')
   const testRoute = routes.get('/api/provider-agents-test')
   assert.ok(testRoute)

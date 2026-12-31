@@ -30,7 +30,7 @@ const fetchCalls = []
 let chatgptPollAnswer = { ok: true, status: 'ok', tokens: { email: 'subscription@example.test', userId: 'user-subscription' } }
 const agentStatus = {
   ok: true,
-  agents: [{ id: 'grok-build', name: 'Grok Build', kind: 'cli-agent', registered: true, cliPresent: true, authFilePresent: true, added: true, toolName: 'grok_subagent', permissionMode: 'acceptEdits' }],
+  agents: [{ id: 'grok-build', name: 'Grok Build', kind: 'cli-agent', registered: true, cliPresent: true, authFilePresent: true, added: true, permissionMode: 'acceptEdits' }],
   accounts: [
     { id: 'grok-1', label: 'Grok Build account', authFilePresent: true, active: true, inUse: false },
     { id: 'grok-2', label: 'Grok second account', authFilePresent: true, active: false, inUse: false },

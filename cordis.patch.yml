@@ -19,23 +19,3 @@
         alwaysApprove: false
         noSubagents: true
         noAutoUpdate: true
-    - id: tool-provider-agents-grok
-      name: "@deepseek-ai/dsh-tool-subagent"
-      config:
-        # Keep the established tool name. This row is one-shot only and
-        # advertises no parent-history, schema, persona or depth capabilities.
-        provider: grok-build
-        toolName: grok_subagent
-        maxDepth: provider-managed
-        backgroundMode: one-shot
-        modelSelectionSettings: false
-        enableRunInBackground: true
-    - id: tool-provider-agents-google
-      name: "@deepseek-ai/dsh-tool-subagent"
-      config:
-        provider: google-ai-plan
-        toolName: google_ai_plan_subagent
-        maxDepth: provider-managed
-        backgroundMode: one-shot
-        modelSelectionSettings: false
-        enableRunInBackground: true
