@@ -4,9 +4,9 @@
  * `provider-models` request.
  */
 import { DialogActions, Field, Modal, ModelListEditor } from '../../components/shared.tsx'
-import { PROTOCOLS } from '../../constants.ts'
+import { PROTOCOLS, THINKING_LEVELS, THINKING_LEVEL_LABEL_KEYS } from '../../constants.ts'
 import { asString, copy, messageOf } from '../../lib/format.ts'
-import { discoveredModel, mergeModelItems, normalizeModels, selectedModelsOf } from '../../lib/models.ts'
+import { discoveredModel, mergeModelItems, normalizeModels, normalizeReasoningLevel, selectedModelsOf } from '../../lib/models.ts'
 import { isNativeProvider } from '../../lib/providers.ts'
 import { React, h } from '../../lib/react-env.ts'
 export function EditProviderDialog({ t, state, operations, controller, request, onClose, onNext, onSaved }: any) {
@@ -20,6 +20,7 @@ export function EditProviderDialog({ t, state, operations, controller, request, 
 	const [name, setName] = React.useState(() => provider?.name ?? '')
 	const [baseURL, setBaseURL] = React.useState(() => asString(provider?.baseURL) ?? asString(route?.baseURL) ?? '')
 	const [api, setApi] = React.useState(() => asString(provider?.api) ?? asString(route?.api) ?? PROTOCOLS[0].value)
+	const [reasoning, setReasoning] = React.useState(() => normalizeReasoningLevel(provider?.reasoning) ?? normalizeReasoningLevel(route?.reasoning) ?? '')
 	const [items, setItems] = React.useState(() => mergeModelItems([], initialModels, true))
 	const [draft, setDraft] = React.useState('')
 	const [modelsOverridden, setModelsOverridden] = React.useState(() => Array.isArray(initialModels) && initialModels.length > 0)
@@ -86,6 +87,7 @@ export function EditProviderDialog({ t, state, operations, controller, request, 
 			api: isCustom ? api : undefined,
 			models: native ? [] : effectiveModels,
 			modelsOverridden: native ? false : (isCatalog ? willOverride : true),
+			reasoning: native ? undefined : reasoning,
 		})
 		setBusy(false)
 		if (result.kind === 'ok') {
@@ -136,6 +138,17 @@ export function EditProviderDialog({ t, state, operations, controller, request, 
 			'data-edit-provider-api': 'true',
 			onChange: (event: any) => setApi(event.target.value),
 		}, PROTOCOLS.map((option: any) => h('option', { key: option.value, value: option.value }, t(option.key))))) : null
+	const reasoningField = native ? null : h(Field, { key: 'reasoning', id: `${fieldId}-reasoning`, label: t('providerReasoning'), hint: t('providerReasoningHint') },
+		h('select', {
+			id: `${fieldId}-reasoning`,
+			className: 'pa-input',
+			value: reasoning,
+			disabled: busy,
+			'data-edit-provider-reasoning': 'true',
+			onChange: (event: any) => setReasoning(event.target.value),
+		},
+			h('option', { key: 'default', value: '' }, t('reasoningFollowModel')),
+			THINKING_LEVELS.map((level: any) => h('option', { key: level, value: level }, t(THINKING_LEVEL_LABEL_KEYS[level])))))
 	const description = native ? t('editProviderOauthDescription') : isCatalog ? t('editProviderCatalogDescription') : t('editModelsDescription')
 	const countBadge = willOverride && effectiveModels.length > 0
 		? h('span', { key: 'count', className: 'pa-chip', 'data-edit-provider-model-count': 'true' }, copy(t('modelsReady'), { count: effectiveModels.length }))
@@ -202,7 +215,8 @@ export function EditProviderDialog({ t, state, operations, controller, request, 
 		h('div', { className: 'pah-fieldsStack' },
 			nameField,
 			baseUrlField,
-			apiField),
+			apiField,
+			reasoningField),
 		modelsSection,
 		error === null ? null : h('p', { className: 'pa-error', role: 'alert' }, error))
 }

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 
 const ROOT = mkdtempSync(join(tmpdir(), 'dsh-provider-hub-reconcile-'))
 const moduleUrl = new URL('../../dist/index.js', import.meta.url).href
+const reasoning = await import(new URL('../../dist/lib/routing/reconcile.js', import.meta.url).href)
 let sequence = 0
 
 async function freshModules() {
@@ -289,6 +290,165 @@ const GO_NAMES = { 'deepseek-v4.1-flash': { name: 'DeepSeek V4.1 Flash 1214' } }
   assert.deepEqual(host.entry.options.config.providers['opencode-go'].modelOverrides, GO_NAMES, 'recreated route keeps the current model name')
   dispose(host)
   console.log('ok 7 a later removal is repaired on the adapter update')
+}
+
+// 8. The pure sanitizer enforces the exact llm-pi-ai reasoning contract.
+{
+  const { THINKING_LEVELS, normalizeReasoningEfforts, normalizeReasoningLevel } = reasoning
+  assert.deepEqual([...THINKING_LEVELS], ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+  assert.equal(normalizeReasoningLevel('high'), 'high')
+  assert.equal(normalizeReasoningLevel('xhigh'), 'xhigh')
+  assert.equal(normalizeReasoningLevel('max'), 'max')
+  assert.equal(normalizeReasoningLevel('turbo'), undefined)
+  assert.equal(normalizeReasoningLevel(''), undefined)
+  assert.equal(normalizeReasoningLevel(null), undefined)
+  for (const invalid of [{}, { off: null }, { low: null }, { low: '' }, { low: 'low', high: null }, { low: 'low', bogus: 'x' }, [], 'high', 3, null]) {
+    assert.equal(normalizeReasoningEfforts(invalid), undefined, `invalid reasoningEfforts rejected: ${JSON.stringify(invalid)}`)
+  }
+  assert.equal(normalizeReasoningEfforts(false), false, 'false explicitly disables reasoning')
+  assert.deepEqual(normalizeReasoningEfforts({ low: 'low', medium: 'medium', high: 'high' }), { low: 'low', medium: 'medium', high: 'high' })
+  assert.deepEqual(normalizeReasoningEfforts({ off: null, low: 'low', high: 'high' }), { off: null, low: 'low', high: 'high' })
+  assert.deepEqual(normalizeReasoningEfforts({ high: 'H', off: 'none', minimal: 'm', low: 'l', medium: 'med', xhigh: 'xh', max: 'max' }), {
+    off: 'none', minimal: 'm', low: 'l', medium: 'med', high: 'H', xhigh: 'xh', max: 'max',
+  })
+  console.log('ok 8 reasoning sanitizer enforces the llm-pi-ai contract')
+}
+
+// 9. Host Config validates provider reasoning, model reasoningEfforts and compat.
+{
+  const { Config } = await freshModules()
+  const resolvedProviders = (config) => {
+    const providers = config.providers
+    return typeof providers?.get === 'function' ? providers.get() : providers
+  }
+  const omitted = resolvedProviders(Config({ providers: [{ id: 'acme', models: [{ id: 'm1' }] }] }))
+  assert.equal(omitted[0].reasoning, undefined, 'omitted provider reasoning stays omitted')
+  assert.equal(omitted[0].models[0].reasoningEfforts, undefined, 'omitted model reasoningEfforts stays omitted')
+  assert.equal(omitted[0].models[0].compat, undefined, 'omitted model compat stays omitted')
+  const valid = resolvedProviders(Config({
+    providers: [{
+      id: 'acme',
+      reasoning: 'high',
+      models: [
+        { id: 'm1', name: 'Think', reasoningEfforts: { off: null, low: 'low', high: 'high' }, compat: { supportsReasoningEffort: true, supportsTemperature: false } },
+        { id: 'm2', reasoningEfforts: false },
+      ],
+    }],
+  }))
+  assert.equal(valid[0].reasoning, 'high', 'provider reasoning survives Config validation')
+  assert.deepEqual(valid[0].models[0].reasoningEfforts, { off: null, low: 'low', high: 'high' }, 'valid efforts map survives Config validation')
+  assert.deepEqual(valid[0].models[0].compat, { supportsReasoningEffort: true, supportsTemperature: false }, 'model compat survives Config validation')
+  assert.equal(valid[0].models[1].reasoningEfforts, false, 'explicit false survives Config validation')
+  assert.throws(() => Config({ providers: [{ id: 'acme', reasoning: 'turbo' }] }), 'unknown provider reasoning is rejected by the schema')
+  assert.throws(() => Config({ providers: [{ id: 'acme', models: [{ id: 'm1', reasoningEfforts: { bogus: 'x' } }] }] }), 'unknown effort keys are rejected by the schema')
+  console.log('ok 9 Config schema validates reasoning, reasoningEfforts and compat')
+}
+
+// 10. routeProfileForProvider materializes reasoning and sanitized models for
+//     custom and explicitly overridden catalog routes.
+{
+  const { routeProfileForProvider } = reasoning
+  const custom = routeProfileForProvider({
+    id: 'acme',
+    name: 'Acme',
+    catalog: false,
+    api: 'openai-completions',
+    baseURL: 'https://gateway.acme.example/v1',
+    reasoning: 'high',
+    models: [
+      {
+        id: 'think', name: 'Think', contextWindow: 200000, maxTokens: 16000, input: ['text'],
+        reasoningEfforts: { high: 'HIGH', low: 'LOW', off: null }, compat: { supportsReasoningEffort: true, supportsTemperature: false },
+      },
+      { id: 'plain', name: 'Plain', input: ['text'], reasoningEfforts: false },
+      { id: 'bad', reasoningEfforts: { low: null } },
+    ],
+  }, 'ACME_API_KEY')
+  assert.equal(custom.apiKeyEnv, 'ACME_API_KEY')
+  assert.equal(custom.reasoning, 'high', 'custom route carries provider reasoning')
+  assert.deepEqual(custom.models[0], {
+    id: 'think', name: 'Think', contextWindow: 200000, maxTokens: 16000, input: ['text'],
+    reasoningEfforts: { off: null, low: 'LOW', high: 'HIGH' },
+    compat: { supportsReasoningEffort: true, supportsTemperature: false },
+  }, 'custom model keeps sanitized efforts and compat')
+  assert.deepEqual(custom.models[1], { id: 'plain', name: 'Plain', input: ['text'], reasoningEfforts: false }, 'explicit false is preserved on a custom model')
+  assert.equal(Object.hasOwn(custom.models[2], 'reasoningEfforts'), false, 'invalid model efforts are omitted instead of written')
+
+  const catalog = routeProfileForProvider({
+    id: 'opencode-go', name: 'OpenCode Go', catalog: true, reasoning: 'medium',
+    models: [{ id: 'private-model', name: 'Private', input: ['text'], reasoningEfforts: { low: 'l', high: 'h' }, compat: { supportsStore: false } }],
+  }, 'OPENCODE_API_KEY')
+  assert.equal(catalog.reasoning, 'medium', 'catalog route carries provider reasoning')
+  assert.deepEqual(catalog.models[0].reasoningEfforts, { low: 'l', high: 'h' }, 'catalog explicit model carries reasoningEfforts')
+  assert.deepEqual(catalog.models[0].compat, { supportsStore: false }, 'catalog explicit model carries compat')
+  assert.equal(Object.hasOwn(catalog, 'modelOverrides'), false, 'explicit catalog models replace the bundled name overrides')
+
+  const invalid = routeProfileForProvider({ id: 'bad', catalog: false, reasoning: 'turbo', models: [{ id: 'm', reasoningEfforts: { off: null } }] }, 'BAD_API_KEY')
+  assert.equal(Object.hasOwn(invalid, 'reasoning'), false, 'invalid provider reasoning is omitted')
+  assert.equal(Object.hasOwn(invalid.models[0], 'reasoningEfforts'), false, 'off-only efforts are omitted instead of written')
+  console.log('ok 10 routeProfileForProvider carries provider reasoning and model reasoningEfforts/compat')
+}
+
+// 11. ensureManagedRoutes creates a custom route with reasoning and model efforts.
+{
+  const home = `${ROOT}/tmp-reconcile-8`
+  rmSync(home, { recursive: true, force: true })
+  const acme = {
+    id: 'acme-think', name: 'Acme Think', catalog: false,
+    api: 'openai-completions', baseURL: 'https://think.acme.example/v1',
+    reasoning: 'high',
+    models: [
+      { id: 'think-1', name: 'Think One', contextWindow: 200000, maxTokens: 32000, input: ['text'], reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' }, compat: { supportsReasoningEffort: true } },
+      { id: 'think-2', name: 'Think Two', contextWindow: 64000, maxTokens: 4096, input: ['text'], reasoningEfforts: false },
+    ],
+    balanceKind: 'none',
+    accounts: [{ id: 'a1', label: 'Primary', ref: 'ACME_THINK_API_KEY' }],
+  }
+  const host = await activate({ home, route: undefined, credentials: {}, providers: [acme] })
+  await settle()
+  assert.equal(host.edits.length, 1, 'one create edit')
+  const profile = host.edits[0].providers['acme-think']
+  assert.equal(profile.apiKeyEnv, 'ACME_THINK_API_KEY')
+  assert.equal(profile.reasoning, 'high', 'created route carries provider reasoning')
+  assert.deepEqual(profile.models, [
+    { id: 'think-1', name: 'Think One', contextWindow: 200000, maxTokens: 32000, input: ['text'], reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' }, compat: { supportsReasoningEffort: true } },
+    { id: 'think-2', name: 'Think Two', contextWindow: 64000, maxTokens: 4096, input: ['text'], reasoningEfforts: false },
+  ], 'created route carries every model reasoningEfforts/compat')
+  dispose(host)
+  console.log('ok 11 created custom route carries reasoning and model reasoningEfforts')
+}
+
+// 12. ensureManagedRoutes heals a live route missing provider reasoning and
+//     declared model reasoning fields, keeping its unrelated fields.
+{
+  const home = `${ROOT}/tmp-reconcile-9`
+  rmSync(home, { recursive: true, force: true })
+  const acme = {
+    id: 'acme-think', name: 'Acme Think', catalog: false,
+    api: 'openai-completions', baseURL: 'https://think.acme.example/v1',
+    reasoning: 'high',
+    models: [
+      { id: 'think-1', name: 'Think One', contextWindow: 200000, maxTokens: 32000, input: ['text'], reasoningEfforts: { low: 'low', medium: 'medium', high: 'high' }, compat: { supportsReasoningEffort: true } },
+    ],
+    balanceKind: 'none',
+    accounts: [{ id: 'a1', label: 'Primary', ref: 'ACME_THINK_API_KEY' }],
+  }
+  const host = await activate({
+    home,
+    route: { 'acme-think': { apiKeyEnv: 'ACME_THINK_API_KEY', displayName: 'Acme Think', api: 'openai-completions', baseURL: 'https://think.acme.example/v1', headers: { 'x-keep': 'yes' }, models: [{ id: 'think-1', name: 'Think One', contextWindow: 200000, maxTokens: 32000, input: ['text'] }] } },
+    credentials: {},
+    providers: [acme],
+  })
+  await settle()
+  assert.equal(host.edits.length, 1, 'one reasoning repair edit')
+  const profile = host.edits[0].providers['acme-think']
+  assert.equal(profile.reasoning, 'high', 'live route gains provider reasoning')
+  assert.deepEqual(profile.headers, { 'x-keep': 'yes' }, 'unrelated route fields survive the repair')
+  assert.deepEqual(profile.models[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high' }, 'live model gains declared reasoningEfforts')
+  assert.deepEqual(profile.models[0].compat, { supportsReasoningEffort: true }, 'live model gains declared compat')
+  assert.equal(profile.models[0].name, 'Think One', 'existing model fields survive the repair')
+  dispose(host)
+  console.log('ok 12 live route repairs missing reasoning and model capabilities')
 }
 
 console.log('\nALL RECONCILE CHECKS PASSED')

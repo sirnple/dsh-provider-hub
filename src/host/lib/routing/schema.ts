@@ -5,6 +5,9 @@
  */
 import z from '@deepseek-ai/schemastery'
 
+/** The thinking levels DSH's `llm-pi-ai` profile schema accepts. */
+const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
 export function createConfigSchema(maxProviderOverrides: number, maxAgentProviderOverrides: number): any {
   return z.object({
     /** Third-party providers; accounts are tried in their configured order. */
@@ -19,6 +22,8 @@ export function createConfigSchema(maxProviderOverrides: number, maxAgentProvide
       api: z.string(),
       /** Custom routes only: endpoint base URL. */
       baseURL: z.string(),
+      /** Default thinking level for every model of this route; omitted follows each model's default. */
+      reasoning: z.union(THINKING_LEVELS),
       /** Custom routes only: models the route serves. */
       models: z.array(z.object({
         id: z.string().required(),
@@ -26,6 +31,13 @@ export function createConfigSchema(maxProviderOverrides: number, maxAgentProvide
         contextWindow: z.natural(),
         maxTokens: z.natural(),
         input: z.array(z.string()),
+        /** `false` disables reasoning; a map declares the offered levels and their upstream wire values. */
+        reasoningEfforts: z.union([
+          z.const(false),
+          z.dict(z.union([z.string(), z.const(null)]), z.union(THINKING_LEVELS)),
+        ]),
+        /** Protocol compatibility switches forwarded to `llm-pi-ai` unchanged. */
+        compat: z.any(),
       })).default([]),
       /**
        * Optional balance/quota probe for this provider: `''` (none) or a known

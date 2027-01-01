@@ -1,7 +1,7 @@
 /** One account row from stored settings, or `undefined` when it names no reference. */
 import { COMPACTION_DEFAULTS, EXTERNAL_AGENT_COMPACTION, MAX_PROVIDER_OVERRIDES } from '../constants.ts'
 import { asString, positiveInteger } from './format.ts'
-import { normalizeModels, plainModel } from './models.ts'
+import { normalizeModels, normalizeReasoningLevel, plainModel } from './models.ts'
 export function normalizeAccount(raw: any) {
 	if (raw === null || typeof raw !== 'object') return undefined
 	const ref = asString(raw.ref)
@@ -18,6 +18,8 @@ export function normalizeProvider(raw: any) {
 	if (api !== undefined && api.length > 0) provider.api = api
 	const baseURL = asString(raw.baseURL)
 	if (baseURL !== undefined && baseURL.length > 0) provider.baseURL = baseURL
+	const reasoning = normalizeReasoningLevel(raw.reasoning)
+	if (reasoning !== undefined) provider.reasoning = reasoning
 	const models = normalizeModels(raw.models)
 	if (models !== undefined) provider.models = models
 	if (Array.isArray(raw.accounts)) provider.accounts = raw.accounts.map(normalizeAccount).filter((account: any) => account !== undefined)
@@ -86,6 +88,8 @@ export function credentialConfigured(credentials: any, ref: any) {
 export function routeProfileFor(provider: any, ref: any) {
 	const profile: any = { apiKeyEnv: ref }
 	if (typeof provider?.name === 'string' && provider.name.length > 0) profile.displayName = provider.name
+	const reasoning = normalizeReasoningLevel(provider?.reasoning)
+	if (reasoning !== undefined) profile.reasoning = reasoning
 	if (provider.api !== undefined) profile.api = provider.api
 	if (provider.baseURL !== undefined) profile.baseURL = provider.baseURL
 	if (provider.models !== undefined) profile.models = provider.models.map(plainModel)

@@ -364,6 +364,7 @@ select.pa-input{cursor:pointer;max-width:240px}
 .pah-modelId{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary)}
 .pah-modelName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 .pah-modelMeta{display:inline-flex;align-items:center;gap:4px;flex:none;min-width:0}
+.pah-modelReasoning{flex:0 1 auto;width:auto;max-width:132px;min-width:0;height:24px;padding:0 6px;font-size:11px;line-height:18px;text-overflow:ellipsis}
 .pah-modelTag{display:inline-flex;align-items:center;flex:none;padding:0 5px;height:18px;border:.5px solid var(--dsw-alias-border-l2,#e3e6eb);border-radius:999px;color:var(--dsw-alias-label-secondary);font-size:10px;line-height:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pah-modelRemove{flex:none;width:24px;height:24px;min-width:24px;padding:0;font-size:15px;line-height:1}
 .pah-modelEmpty{margin:0}

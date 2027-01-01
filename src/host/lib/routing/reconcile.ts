@@ -6,6 +6,117 @@
 import { usageKey, type UsageLedger } from '../usage/ledger.js'
 import { PI_AI_ENTRY_ID, currentRouteProfile, optionalService, piAiEntry } from './config.js'
 
+/** The thinking levels DSH's `llm-pi-ai` profile schema accepts, in escalation order. */
+export const THINKING_LEVELS: readonly string[] = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
+/** A valid provider-level thinking level, or `undefined` for default/invalid input. */
+export function normalizeReasoningLevel(raw: any): string | undefined {
+  return typeof raw === 'string' && THINKING_LEVELS.includes(raw) ? raw : undefined
+}
+
+/**
+ * Validate one model's `reasoningEfforts` against the exact `llm-pi-ai`
+ * contract. `false` explicitly disables reasoning; an object maps a subset of
+ * thinking levels to upstream wire values, only `off` may be `null`, and at
+ * least one level above `off` is required. Invalid values become `undefined`
+ * so they are omitted instead of being written to the live route.
+ */
+export function normalizeReasoningEfforts(raw: any): false | Record<string, string | null> | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (raw === false) return false
+  if (typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const keys = Object.keys(raw)
+  if (keys.some((key: string) => !THINKING_LEVELS.includes(key))) return undefined
+  const next: Record<string, string | null> = {}
+  let hasThinkingLevel = false
+  for (const level of THINKING_LEVELS) {
+    if (!Object.prototype.hasOwnProperty.call(raw, level)) continue
+    const wire = raw[level]
+    if (wire === null) {
+      if (level !== 'off') return undefined
+      next[level] = null
+      continue
+    }
+    if (typeof wire !== 'string' || wire.length === 0) return undefined
+    next[level] = wire
+    if (level !== 'off') hasThinkingLevel = true
+  }
+  return hasThinkingLevel ? next : undefined
+}
+
+function plainCompat(raw: any): Record<string, unknown> | undefined {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  return { ...raw }
+}
+
+function sameReasoningEfforts(left: any, right: any): boolean {
+  const normalized = normalizeReasoningEfforts(left)
+  if (right === false) return normalized === false
+  if (normalized === undefined || normalized === false) return false
+  const leftKeys = Object.keys(normalized)
+  const rightKeys = Object.keys(right)
+  return leftKeys.length === rightKeys.length && leftKeys.every((key) => normalized[key] === right[key])
+}
+
+function sameCompat(left: any, right: Record<string, unknown>): boolean {
+  const normalized = plainCompat(left)
+  if (normalized === undefined) return false
+  const leftKeys = Object.keys(normalized)
+  const rightKeys = Object.keys(right)
+  return leftKeys.length === rightKeys.length && leftKeys.every((key) => normalized[key] === right[key])
+}
+
+/** One pi-ai model profile with its reasoning fields sanitized for strict validation. */
+function routeModelProfile(model: any): Record<string, any> | undefined {
+  if (model === null || typeof model !== 'object') return undefined
+  if (typeof model.id !== 'string' || model.id.length === 0) return undefined
+  const next: Record<string, any> = { id: model.id }
+  if (typeof model.name === 'string') next.name = model.name
+  if (typeof model.contextWindow === 'number') next.contextWindow = model.contextWindow
+  if (typeof model.maxTokens === 'number') next.maxTokens = model.maxTokens
+  if (Array.isArray(model.input)) next.input = model.input.filter((entry: any) => entry === 'text' || entry === 'image')
+  const efforts = normalizeReasoningEfforts(model.reasoningEfforts)
+  if (efforts !== undefined) next.reasoningEfforts = typeof efforts === 'object' ? { ...efforts } : efforts
+  const compat = plainCompat(model.compat)
+  if (compat !== undefined) next.compat = compat
+  return next
+}
+
+/** Provider-level reasoning a live route is missing or disagrees on. */
+export function providerReasoningPatch(provider: any, profile: any): Record<string, any> {
+  const reasoning = normalizeReasoningLevel(provider?.reasoning)
+  if (reasoning === undefined || profile?.reasoning === reasoning) return {}
+  return { reasoning }
+}
+
+/**
+ * Carry a provider's declared model `reasoningEfforts`/`compat` onto matching
+ * models of an existing live route without touching any other route fields.
+ */
+export function mergeModelReasoning(provider: any, profile: any): any[] | undefined {
+  const desiredModels = Array.isArray(provider?.models) ? provider.models : []
+  if (desiredModels.length === 0 || !Array.isArray(profile?.models) || profile.models.length === 0) return undefined
+  let changed = false
+  const models = profile.models.map((existing: any) => {
+    if (existing === null || typeof existing !== 'object') return existing
+    const desired = desiredModels.find((model: any) => model?.id === existing.id)
+    if (desired === undefined) return existing
+    let next = existing
+    const efforts = normalizeReasoningEfforts(desired.reasoningEfforts)
+    if (efforts !== undefined && !sameReasoningEfforts(existing.reasoningEfforts, efforts)) {
+      next = { ...next, reasoningEfforts: typeof efforts === 'object' ? { ...efforts } : efforts }
+      changed = true
+    }
+    const compat = plainCompat(desired.compat)
+    if (compat !== undefined && !sameCompat(existing.compat, compat)) {
+      next = { ...next, compat }
+      changed = true
+    }
+    return next
+  })
+  return changed ? models : undefined
+}
+
 /**
  * Display-name corrections for models already described by the installed
  * pi-ai catalog. `from` is the bundled name our earlier profiles inherited; a
@@ -45,15 +156,18 @@ export function catalogNameOverridesFor(provider: any, profile: any): Record<str
 export function routeProfileForProvider(provider: any, ref: string): Record<string, any> {
   const profile: Record<string, any> = { apiKeyEnv: ref }
   if (typeof provider?.name === 'string' && provider.name.length > 0) profile.displayName = provider.name
-  const catalogNames = catalogNameOverridesFor(provider, undefined)
-  if (Object.keys(catalogNames).length > 0) profile.modelOverrides = catalogNames
+  const reasoning = normalizeReasoningLevel(provider?.reasoning)
+  if (reasoning !== undefined) profile.reasoning = reasoning
   if (provider?.catalog === false) {
     if (typeof provider.api === 'string' && provider.api.length > 0) profile.api = provider.api
     if (typeof provider.baseURL === 'string' && provider.baseURL.length > 0) profile.baseURL = provider.baseURL
-    if (Array.isArray(provider.models) && provider.models.length > 0) {
-      profile.models = provider.models.filter((model: any) => typeof model?.id === 'string' && model.id.length > 0)
-    }
   }
+  if (Array.isArray(provider?.models)) {
+    const models = provider.models.map(routeModelProfile).filter((model: any) => model !== undefined)
+    if (models.length > 0) profile.models = models
+  }
+  const catalogNames = catalogNameOverridesFor(provider, profile)
+  if (Object.keys(catalogNames).length > 0) profile.modelOverrides = catalogNames
   return profile
 }
 
@@ -172,8 +286,15 @@ export function createRouteReconciler(deps: RouteReconcilerDeps): RouteReconcile
         const unlabelled = typeof provider.name === 'string' && provider.name.length > 0
           && (typeof route.displayName !== 'string' || route.displayName.length === 0)
         const catalogNames = catalogNameOverridesFor(provider, route)
-        if (unlabelled || Object.keys(catalogNames).length > 0) {
-          repairs.push({ provider, action: unlabelled ? 'label' : 'catalog-names', ref, catalogNames })
+        const reasoning = providerReasoningPatch(provider, route)
+        const modelReasoning = mergeModelReasoning(provider, route) !== undefined
+        if (unlabelled || Object.keys(catalogNames).length > 0 || Object.keys(reasoning).length > 0 || modelReasoning) {
+          const action = unlabelled
+            ? 'label'
+            : Object.keys(catalogNames).length > 0
+              ? 'catalog-names'
+              : Object.keys(reasoning).length > 0 ? 'reasoning' : 'model-reasoning'
+          repairs.push({ provider, action, ref, catalogNames })
         }
         continue
       }
@@ -205,9 +326,11 @@ export function createRouteReconciler(deps: RouteReconcilerDeps): RouteReconcile
         const names = catalogNames !== undefined && Object.keys(catalogNames).length > 0
           ? { modelOverrides: { ...(profile.modelOverrides !== null && typeof profile.modelOverrides === 'object' ? profile.modelOverrides : {}), ...catalogNames } }
           : {}
+        const reasoning = providerReasoningPatch(provider, profile)
+        const models = mergeModelReasoning(provider, profile)
         next[provider.id] = action === 'label'
-          ? { ...profile, ...labeled, ...names }
-          : { ...profile, ...labeled, ...names, apiKeyEnv: ref }
+          ? { ...profile, ...labeled, ...names, ...reasoning, ...(models === undefined ? {} : { models }) }
+          : { ...profile, ...labeled, ...names, ...reasoning, ...(models === undefined ? {} : { models }), apiKeyEnv: ref }
       }
       return { ...current, providers: next }
     })

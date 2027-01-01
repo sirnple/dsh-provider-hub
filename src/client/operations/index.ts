@@ -11,7 +11,7 @@
  */
 import { ACCOUNT_REF_PATTERN, CREDENTIALS_CHUNK, CUSTOM_ID_PATTERN, LLM_NS, NS, PROTOCOLS, TEST_URL } from '../constants.ts'
 import { asString, messageOf } from '../lib/format.ts'
-import { apiKeyFailure, isHttpUrl, makeAccountId, normalizeModels, plainAccount, plainModel, refFromRoute } from '../lib/models.ts'
+import { apiKeyFailure, isHttpUrl, makeAccountId, normalizeModels, normalizeReasoningLevel, plainAccount, plainModel, refFromRoute } from '../lib/models.ts'
 import { isNativeProvider, nativeOAuthSpec } from '../lib/providers.ts'
 import { collectRefs, normalizeCompaction, normalizeFailover, normalizeProvider, normalizeRoutes, refUsedElsewhere, routeIdTaken, routeProfileFor } from '../lib/schema.ts'
 import type { Operations, Translator } from '../types.ts'
@@ -103,9 +103,12 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 	/** Point a provider's pi-ai route at one credential reference, creating the route when it is absent. */
 	async function pointRouteAt(provider: any, ref: any) {
 		const route = getSnapshot()?.routes?.[provider.id]
-		const ops = route === undefined
-			? [{ op: 'set', path: ['providers', provider.id], value: routeProfileFor(provider, ref) }]
-			: [{ op: 'set', path: ['providers', provider.id, 'apiKeyEnv'], value: ref }]
+		if (route === undefined) return mutate(LLM_NS, [{ op: 'set', path: ['providers', provider.id], value: routeProfileFor(provider, ref) }])
+		const ops: any[] = [{ op: 'set', path: ['providers', provider.id, 'apiKeyEnv'], value: ref }]
+		const reasoning = normalizeReasoningLevel(provider?.reasoning)
+		if (reasoning !== undefined && normalizeReasoningLevel(route.reasoning) !== reasoning) {
+			ops.push({ op: 'set', path: ['providers', provider.id, 'reasoning'], value: reasoning })
+		}
 		return mutate(LLM_NS, ops)
 	}
 	/** Validate the fields every account form shares. */
@@ -136,7 +139,7 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 	 * keep using built-in defaults unless baseURL/models overrides remain;
 	 * declarative providers create or remove their own route from the list.
 	 */
-	async function updateProviderRecord({ providerIndex, provider, name, baseURL, api, models, modelsOverridden }: any) {
+	async function updateProviderRecord({ providerIndex, provider, name, baseURL, api, models, modelsOverridden, reasoning }: any) {
 		const trimmedName = String(name ?? '').trim()
 		if (trimmedName.length === 0) return invalid('displayNameRequired')
 		const snapshot = getSnapshot()
@@ -149,6 +152,15 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 		const route = snapshot.routes?.[live.id]
 		const trimmedBaseURL = String(baseURL ?? '').trim()
 		const index = String(providerIndex)
+		// `reasoning === undefined` means a legacy caller did not manage the
+		// field: keep whatever the provider already declares. An explicit ''
+		// clears both copies back to the model default.
+		const reasoningExplicit = reasoning !== undefined
+		const providerReasoning = normalizeReasoningLevel(live.reasoning)
+		const desiredReasoning = reasoningExplicit ? normalizeReasoningLevel(reasoning) : providerReasoning
+		const routeReasoning = normalizeReasoningLevel(route?.reasoning)
+		const reasoningSetOp = { op: 'set', path: ['providers', live.id, 'reasoning'], value: desiredReasoning }
+		const reasoningUnsetOp = { op: 'unset', path: ['providers', live.id, 'reasoning'] }
 		const collectModels = () => {
 			const list = []
 			for (const model of Array.isArray(models) ? models : []) {
@@ -164,13 +176,17 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 			if (plainModels === undefined) return invalid('customModelsInvalid')
 			const storedModels = plainModels.map((model: any) => ({ ...model, input: [...(model.input ?? ['text'])] }))
 			const overridden = modelsOverridden === true && plainModels.length > 0
-			const llmNeeded = route !== undefined || trimmedBaseURL.length > 0 || overridden
+			const wantsReasoningSet = desiredReasoning !== undefined && routeReasoning !== desiredReasoning
+			const wantsReasoningUnset = reasoningExplicit && desiredReasoning === undefined && route?.reasoning !== undefined
+			const llmNeeded = route !== undefined || trimmedBaseURL.length > 0 || overridden || wantsReasoningSet
 			if (llmNeeded) {
 				const llmOps: any[] = [{ op: 'set', path: ['providers', live.id, 'displayName'], value: trimmedName }]
 				if (trimmedBaseURL.length > 0) llmOps.push({ op: 'set', path: ['providers', live.id, 'baseURL'], value: trimmedBaseURL })
 				else if (route?.baseURL !== undefined) llmOps.push({ op: 'unset', path: ['providers', live.id, 'baseURL'] })
 				if (overridden) llmOps.push({ op: 'set', path: ['providers', live.id, 'models'], value: plainModels })
 				else if (route?.models !== undefined) llmOps.push({ op: 'unset', path: ['providers', live.id, 'models'] })
+				if (wantsReasoningSet) llmOps.push(reasoningSetOp)
+				else if (wantsReasoningUnset) llmOps.push(reasoningUnsetOp)
 				const routed = await mutate(LLM_NS, llmOps)
 				if (routed.kind !== 'written') return routed
 			}
@@ -179,6 +195,13 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 			else if (live.baseURL !== undefined) ownOps.push({ op: 'unset', path: ['providers', index, 'baseURL'] })
 			if (overridden) ownOps.push({ op: 'set', path: ['providers', index, 'models'], value: storedModels })
 			else if (live.models !== undefined) ownOps.push({ op: 'unset', path: ['providers', index, 'models'] })
+			if (reasoningExplicit) {
+				if (desiredReasoning !== undefined) {
+					if (normalizeReasoningLevel(live.reasoning) !== desiredReasoning) ownOps.push({ op: 'set', path: ['providers', index, 'reasoning'], value: desiredReasoning })
+				} else if (live.reasoning !== undefined) {
+					ownOps.push({ op: 'unset', path: ['providers', index, 'reasoning'] })
+				}
+			}
 			const written = await mutate(NS, ownOps)
 			return written.kind === 'written' ? { kind: 'ok', routeActive: true } : written
 		}
@@ -189,10 +212,21 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 		const plainModels = collectModels()
 		if (plainModels === undefined) return invalid('customModelsInvalid')
 		const storedModels = plainModels.map((model: any) => ({ ...model, input: [...(model.input ?? ['text'])] }))
+		const nextRouteReasoning = reasoningExplicit ? desiredReasoning : (providerReasoning ?? routeReasoning)
 		if (plainModels.length > 0) {
 			const ref = asString(route?.apiKeyEnv) ?? live.accounts?.find((account: any) => typeof account?.ref === 'string' && account.ref.length > 0)?.ref
 			if (ref === undefined) return invalid('refInvalid')
-			const routed = await mutate(LLM_NS, [{ op: 'set', path: ['providers', live.id], value: { apiKeyEnv: ref, api, baseURL: trimmedBaseURL, displayName: trimmedName, models: plainModels } }])
+			const profile: any = {
+				...(route !== null && typeof route === 'object' ? route : {}),
+				apiKeyEnv: ref,
+				api,
+				baseURL: trimmedBaseURL,
+				displayName: trimmedName,
+				models: plainModels,
+			}
+			if (nextRouteReasoning !== undefined) profile.reasoning = nextRouteReasoning
+			else delete profile.reasoning
+			const routed = await mutate(LLM_NS, [{ op: 'set', path: ['providers', live.id], value: profile }])
 			if (routed.kind !== 'written') return routed
 		} else if (route !== undefined) {
 			const routed = await mutate(LLM_NS, [{ op: 'unset', path: ['providers', live.id] }])
@@ -203,6 +237,13 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 		if (live.api !== api) ownOps.push({ op: 'set', path: ['providers', index, 'api'], value: api })
 		if ((live.baseURL ?? '') !== trimmedBaseURL) ownOps.push({ op: 'set', path: ['providers', index, 'baseURL'], value: trimmedBaseURL })
 		ownOps.push({ op: 'set', path: ['providers', index, 'models'], value: storedModels })
+		if (reasoningExplicit) {
+			if (desiredReasoning !== undefined) {
+				if (normalizeReasoningLevel(live.reasoning) !== desiredReasoning) ownOps.push({ op: 'set', path: ['providers', index, 'reasoning'], value: desiredReasoning })
+			} else if (live.reasoning !== undefined) {
+				ownOps.push({ op: 'unset', path: ['providers', index, 'reasoning'] })
+			}
+		}
 		const written = await mutate(NS, ownOps)
 		return written.kind === 'written' ? { kind: 'ok', routeActive: plainModels.length > 0 } : written
 	}
@@ -415,9 +456,10 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 		}),
 
 		/** Create a catalog route and the page entry that fronts it. */
-		addCatalogProvider: guarded(async ({ preset, name, label, key, ref }: any) => {
+		addCatalogProvider: guarded(async ({ preset, name, label, key, ref, reasoning }: any) => {
 			const providerName = name.trim()
 			const accountRef = ref.trim()
+			const providerReasoning = normalizeReasoningLevel(reasoning)
 			if (providerName.length === 0) return invalid('displayNameRequired')
 			const failure = accountFailure({ label, ref: accountRef, key, provider: { accounts: [] }, editing: false })
 			if (failure !== undefined) return failure
@@ -425,10 +467,12 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 			const stored = await setKey(accountRef, key.trim())
 			if (stored.kind !== 'ok') return stored
 			// A catalog route needs only the reference: pi-ai supplies api, endpoint, and models.
-			const routed = await mutate(LLM_NS, [
+			const routeOps: any[] = [
 				{ op: 'set', path: ['providers', preset.id, 'apiKeyEnv'], value: accountRef },
 				{ op: 'set', path: ['providers', preset.id, 'displayName'], value: providerName },
-			])
+			]
+			if (providerReasoning !== undefined) routeOps.push({ op: 'set', path: ['providers', preset.id, 'reasoning'], value: providerReasoning })
+			const routed = await mutate(LLM_NS, routeOps)
 			if (routed.kind !== 'written') return routed
 			const account = { id: makeAccountId(preset.id, []), label: label.trim(), ref: accountRef }
 			const index = getSnapshot().providers.length
@@ -439,6 +483,7 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 					id: preset.id,
 					name: providerName,
 					catalog: true,
+					...(providerReasoning === undefined ? {} : { reasoning: providerReasoning }),
 					...(preset.balanceKind === undefined ? {} : { balanceKind: preset.balanceKind }),
 					accounts: [account],
 				},
@@ -447,10 +492,11 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 		}),
 
 		/** Create a hand-declared route plus the page entry that fronts it. */
-		addCustomProvider: guarded(async ({ id, name, api, baseURL, models, label, key, ref }: any) => {
+		addCustomProvider: guarded(async ({ id, name, api, baseURL, models, label, key, ref, reasoning }: any) => {
 			const routeId = id.trim()
 			const providerName = name.trim()
 			const accountRef = ref.trim()
+			const providerReasoning = normalizeReasoningLevel(reasoning)
 			if (!CUSTOM_ID_PATTERN.test(routeId)) return invalid('customIdInvalid')
 			if (routeIdTaken(getSnapshot().providers, getSnapshot().routes, routeId)) return invalid('customIdTaken')
 			if (providerName.length === 0) return invalid('displayNameRequired')
@@ -468,7 +514,9 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 			// resolver refuses a custom route with zero models, so keep the
 			// provider and key in this page's namespace until models are added.
 			if (plainModels.length > 0) {
-				const routed = await mutate(LLM_NS, [{ op: 'set', path: ['providers', routeId], value: { apiKeyEnv: accountRef, api, baseURL: endpoint, models: plainModels } }])
+				const profile: any = { apiKeyEnv: accountRef, api, baseURL: endpoint, models: plainModels }
+				if (providerReasoning !== undefined) profile.reasoning = providerReasoning
+				const routed = await mutate(LLM_NS, [{ op: 'set', path: ['providers', routeId], value: profile }])
 				if (routed.kind !== 'written') return routed
 			}
 			const account = { id: makeAccountId(routeId, []), label: label.trim(), ref: accountRef }
@@ -476,7 +524,16 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 			const written = await mutate(NS, [{
 				op: 'set',
 				path: ['providers', String(index)],
-				value: { id: routeId, name: providerName, catalog: false, api, baseURL: endpoint, models: plainModels.map((model: any) => ({ ...model, input: [...model.input ?? ['text']] })), accounts: [account] },
+				value: {
+					id: routeId,
+					name: providerName,
+					catalog: false,
+					api,
+					baseURL: endpoint,
+					models: plainModels.map((model: any) => ({ ...model, input: [...model.input ?? ['text']] })),
+					...(providerReasoning === undefined ? {} : { reasoning: providerReasoning }),
+					accounts: [account],
+				},
 			}])
 			return written.kind === 'written' ? { kind: 'ok', needsModels: plainModels.length === 0 } : written
 		}),
@@ -498,6 +555,7 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 				api: asString(live.api) ?? asString(route?.api) ?? '',
 				models,
 				modelsOverridden: true,
+				reasoning: normalizeReasoningLevel(live.reasoning),
 			})
 		}),
 
@@ -540,6 +598,8 @@ export function createOperations(ctx: any, getSnapshot: () => any, t: Translator
 				if (baseURL !== undefined) entry.baseURL = baseURL
 				const models = normalizeModels(route?.models)
 				if (models !== undefined) entry.models = models
+				const reasoning = normalizeReasoningLevel(route?.reasoning)
+				if (reasoning !== undefined) entry.reasoning = reasoning
 				return { op: 'set', path: ['providers', String(base + offset)], value: entry }
 			})
 			const written = await mutate(NS, ops)

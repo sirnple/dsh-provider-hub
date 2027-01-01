@@ -61,6 +61,35 @@ export const PROTOCOLS = [
 	{ value: 'openai-responses', key: 'protocolOpenAiResponses' },
 	{ value: 'anthropic-messages', key: 'protocolAnthropicMessages' },
 ]
+
+/** Every thinking level DSH's llm-pi-ai profile accepts, in escalation order. */
+export const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
+/**
+ * Per-model reasoningEfforts presets. `''` inherits the model/catalog default
+ * (the field is omitted); `'off'` explicitly disables reasoning (`false`); the
+ * rest map thinking levels to their upstream wire spellings. Only `off` may be
+ * valueless, and every object needs at least one level above `off`.
+ */
+export const REASONING_EFFORT_PRESETS = Object.freeze([
+	Object.freeze({ value: '', labelKey: 'modelReasoningDefault', efforts: undefined }),
+	Object.freeze({ value: 'off', labelKey: 'modelReasoningOff', efforts: false }),
+	Object.freeze({ value: 'standard', labelKey: 'modelReasoningStandard', efforts: Object.freeze({ low: 'low', medium: 'medium', high: 'high' }) }),
+	Object.freeze({ value: 'toggle-standard', labelKey: 'modelReasoningToggleStandard', efforts: Object.freeze({ off: null, low: 'low', medium: 'medium', high: 'high' }) }),
+	Object.freeze({ value: 'extended', labelKey: 'modelReasoningExtended', efforts: Object.freeze({ off: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' }) }),
+	Object.freeze({ value: 'full', labelKey: 'modelReasoningFull', efforts: Object.freeze({ off: null, minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' }) }),
+])
+
+/** Dictionary keys naming each provider-level thinking level. */
+export const THINKING_LEVEL_LABEL_KEYS: Readonly<Record<string, string>> = Object.freeze({
+	off: 'reasoningLevelOff',
+	minimal: 'reasoningLevelMinimal',
+	low: 'reasoningLevelLow',
+	medium: 'reasoningLevelMedium',
+	high: 'reasoningLevelHigh',
+	xhigh: 'reasoningLevelXHigh',
+	max: 'reasoningLevelMax',
+})
 /** Capacity defaults pi-ai applies to a hand-declared model with no numbers of its own. */
 export const DEFAULT_CONTEXT_WINDOW = 262144
 export const DEFAULT_MAX_TOKENS = 32768

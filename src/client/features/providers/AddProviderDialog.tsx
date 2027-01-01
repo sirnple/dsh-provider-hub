@@ -1,6 +1,6 @@
 /** Add a provider: catalog preset or hand-declared endpoint. */
 import { DialogActions, EnvVarListEditor, Field, KeyInput, ModelListEditor, deriveCustomAgentName, parseAcpArgsInput, rowsToCustomStaticEnv } from '../../components/shared.tsx'
-import { CHATGPT_PROVIDER, CHATGPT_URL, GROK_URL, PRESETS, PROTOCOLS } from '../../constants.ts'
+import { CHATGPT_PROVIDER, CHATGPT_URL, GROK_URL, PRESETS, PROTOCOLS, THINKING_LEVELS, THINKING_LEVEL_LABEL_KEYS } from '../../constants.ts'
 import { ExternalAgentAddBox } from '../agents/ExternalAgentAddBoxes.tsx'
 import { asString, copy, messageOf } from '../../lib/format.ts'
 import { apiKeyFailure, discoveredModel, isHttpUrl, mergeModelItems, presetModelValues, refFromRoute, selectedModelsOf } from '../../lib/models.ts'
@@ -28,6 +28,7 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 	const [label, setLabel] = React.useState(t('primaryAccountLabel'))
 	const [key, setKey] = React.useState('')
 	const [ref, setRef] = React.useState('')
+	const [catalogReasoning, setCatalogReasoning] = React.useState('')
 	// Custom mode draft.
 	const [customId, setCustomId] = React.useState('')
 	const [customName, setCustomName] = React.useState('')
@@ -38,6 +39,7 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 	const [customRef, setCustomRef] = React.useState('')
 	const [customItems, setCustomItems] = React.useState([])
 	const [customDraft, setCustomDraft] = React.useState('')
+	const [customReasoning, setCustomReasoning] = React.useState('')
 	// Custom Agent (ACP) mode draft.
 	const [acpAgentName, setAcpAgentName] = React.useState('')
 	const [acpCommand, setAcpCommand] = React.useState('')
@@ -79,6 +81,7 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 		setDeclaredItems(mergeModelItems([], presetModelValues(candidate.models), true))
 		setDeclaredBusy(false)
 		setDeclaredError(null)
+		setCatalogReasoning('')
 	}
 	const discover = async () => {
 		if (discovering) return
@@ -376,8 +379,9 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 							label,
 							key,
 							ref: ref.trim(),
+							reasoning: catalogReasoning,
 						})
-						: await operations.addCatalogProvider({ preset, name, label, key, ref: ref.trim() }))
+						: await operations.addCatalogProvider({ preset, name, label, key, ref: ref.trim(), reasoning: catalogReasoning }))
 			: await operations.addCustomProvider({
 				id: customId,
 				name: customName,
@@ -387,6 +391,7 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 				label: customLabel,
 				key: customKey,
 				ref: effectiveCustomRef,
+				reasoning: customReasoning,
 			})
 		setBusy(false)
 		if (result.kind === 'ok') {
@@ -454,6 +459,17 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 			onChange: (event: any) => onChange(event.target.value),
 		}))
 	const modelCount = (count: any, key: any) => count === 0 ? null : h('span', { key, className: 'pa-chip' }, copy(t('modelsReady'), { count }))
+	const reasoningField = (key: any, id: any, attribute: any, value: any, onChange: any) => h(Field, { key, id, label: t('providerReasoning'), hint: t('providerReasoningHint') },
+		h('select', {
+			id,
+			className: 'pa-input',
+			value,
+			disabled: busy,
+			[attribute]: 'true',
+			onChange: (event: any) => onChange(event.target.value),
+		},
+			h('option', { key: 'default', value: '' }, t('reasoningFollowModel')),
+			THINKING_LEVELS.map((level: any) => h('option', { key: level, value: level }, t(THINKING_LEVEL_LABEL_KEYS[level])))))
 	const declaredEndpoint = preset?.baseURL === undefined ? null : h(Field, { key: 'declared-endpoint', id: `${fieldId}-declared-url`, label: t('baseUrl'), hint: t('declaredEndpointHint') },
 			h('input', {
 				id: `${fieldId}-declared-url`,
@@ -530,6 +546,7 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 				declaredEndpoint,
 				preset?.oauth === true ? null : h(Field, { key: 'key', id: `${fieldId}-key`, label: t('accountKey'), hint: preset === undefined ? undefined : copy(t('presetEnvHint'), { env: preset.env }) },
 					h(KeyInput, { id: `${fieldId}-key`, value: key, onChange: setKey, disabled: busy, t, placeholder: t('accountKeyPlaceholder') })),
+				preset === undefined || preset.oauth === true ? null : reasoningField('catalog-reasoning', `${fieldId}-reasoning`, 'data-add-provider-reasoning', catalogReasoning, setCatalogReasoning),
 				declaredModelsSection,
 				preset === undefined || preset.oauth === true || preset.baseURL !== undefined ? null : h('div', { key: 'catalog-models', className: 'pah-modelsBlock' },
 					h('h3', { className: 'pah-sectionTitle' }, t('modelsSectionTitle')),
@@ -588,6 +605,7 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 				}))),
 		h(Field, { key: 'ckey', id: `${fieldId}-ckey`, label: t('accountKey') },
 			h(KeyInput, { id: `${fieldId}-ckey`, value: customKey, onChange: setCustomKey, disabled: busy, t, placeholder: t('accountKeyPlaceholder') })),
+		reasoningField('custom-reasoning', `${fieldId}-creasoning`, 'data-add-provider-reasoning', customReasoning, setCustomReasoning),
 		h('div', { key: 'models', className: 'pah-modelsBlock' },
 			h('div', { className: 'pah-sectionHead' },
 				h('div', { className: 'pah-modelsHeading' },

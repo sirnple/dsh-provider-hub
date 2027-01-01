@@ -1,8 +1,8 @@
 //#region shared UI
 /** Render inside a body portal when the module registry offers react-dom. */
-import { CUSTOM_AGENT_ENV_KEY_PATTERN } from '../constants.ts'
+import { CUSTOM_AGENT_ENV_KEY_PATTERN, REASONING_EFFORT_PRESETS } from '../constants.ts'
 import { copy, cx, formatContextK } from '../lib/format.ts'
-import { manualModelsFromText, mergeModelItems } from '../lib/models.ts'
+import { manualModelsFromText, mergeModelItems, reasoningEffortsForPreset, reasoningPresetOf } from '../lib/models.ts'
 import { DshTooltip, React, h, reactDom } from '../lib/react-env.ts'
 export function portal(node: any) {
 	if (reactDom !== undefined && typeof document !== 'undefined' && document.body !== null) return reactDom.createPortal(node, document.body)
@@ -238,6 +238,16 @@ export function ModelListEditor({ t, scope, items, onChange, draft, onDraftChang
 		update(next)
 		if (next.length === 0) setSearch('')
 	}
+	const setModelReasoning = (id: any, preset: any) => {
+		update(list.map((item: any) => {
+			if (item.model.id !== id) return item
+			const model = { ...item.model }
+			const efforts = reasoningEffortsForPreset(preset, item.model.reasoningEfforts)
+			if (efforts === undefined) delete model.reasoningEfforts
+			else model.reasoningEfforts = efforts
+			return { ...item, model }
+		}))
+	}
 	const setVisibleSelected = (selected: any) => {
 		const ids = new Set(visible.map((item: any) => item.model.id))
 		update(list.map((item: any) => ids.has(item.model.id) ? { ...item, selected } : item))
@@ -268,6 +278,7 @@ export function ModelListEditor({ t, scope, items, onChange, draft, onDraftChang
 		const context = contextTag(item.model)
 		const vision = visionTag(item.model)
 		const meta = context === null && vision === null ? null : h('span', { className: 'pah-modelMeta' }, context, vision)
+		const reasoningPreset = reasoningPresetOf(item.model.reasoningEfforts)
 		return h('li', {
 			key: item.model.id,
 			className: 'pah-modelRow',
@@ -286,6 +297,16 @@ export function ModelListEditor({ t, scope, items, onChange, draft, onDraftChang
 					? h('span', { className: 'pah-modelName' }, item.model.name)
 					: null),
 			meta,
+			h('select', {
+				className: 'pa-input pah-modelReasoning',
+				'data-model-reasoning': item.model.id,
+				'aria-label': copy(t('modelReasoningAria'), { model: item.model.id }),
+				value: reasoningPreset,
+				disabled,
+				onChange: (event: any) => setModelReasoning(item.model.id, event.target.value),
+			},
+				REASONING_EFFORT_PRESETS.map((preset: any) => h('option', { key: preset.value, value: preset.value }, t(preset.labelKey))),
+				reasoningPreset === 'custom' ? h('option', { key: 'custom', value: 'custom' }, t('modelReasoningCustom')) : null),
 			h('button', {
 				type: 'button',
 				className: 'ps-textBtn pah-modelRemove',

@@ -17,6 +17,8 @@ export interface ProviderModel {
 	contextWindow?: number
 	maxTokens?: number
 	reasoning?: boolean
+	reasoningEfforts?: false | Record<string, string | null>
+	compat?: Record<string, unknown>
 	input?: string[]
 	[key: string]: unknown
 }
@@ -26,6 +28,7 @@ export interface RouteProfile {
 	api?: string
 	baseURL?: string
 	displayName?: string
+	reasoning?: string
 	models?: ProviderModel[]
 	[key: string]: unknown
 }
@@ -37,6 +40,7 @@ export interface ProviderRecord {
 	api?: string
 	baseURL?: string
 	models?: ProviderModel[]
+	reasoning?: string
 	accounts: ProviderAccount[]
 	balanceKind?: string
 	loadBalance?: boolean
