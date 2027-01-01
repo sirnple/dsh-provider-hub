@@ -90,7 +90,7 @@
     "dsh": "^0.4.0-rc.2"
   },
   "dependencies": {
-    "@sirnple/dsh-acp-adapter": "0.4.0-rc.2.1-sirnple.1"
+    "@sirnple/dsh-acp-adapter": "0.4.0-rc.2.1-sirnple.2"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-compaction-basic": "^0.4.0-rc.2",
