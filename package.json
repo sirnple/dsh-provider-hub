@@ -1,6 +1,6 @@
 {
   "name": "@sirnple/dsh-provider-hub",
-  "version": "0.4.9",
+  "version": "0.4.10",
   "type": "module",
   "description": "Unified model and main-Agent provider hub for DeepSeek Harness with managed CLI installs, multi-account round-robin, usage tracking, and native ACP approval and slash-command integration.",
   "icon": "./assets/icon-180.png",
@@ -90,7 +90,7 @@
     "dsh": "^0.4.0-rc.2"
   },
   "dependencies": {
-    "@sirnple/dsh-acp-adapter": "0.4.0-rc.2.1-sirnple.2"
+    "@sirnple/dsh-acp-adapter": "0.4.0-rc.2.1-sirnple.3"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-compaction-basic": "^0.4.0-rc.2",
