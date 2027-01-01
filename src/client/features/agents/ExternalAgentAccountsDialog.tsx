@@ -174,6 +174,8 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 					authUrl: info.authUrl || prev?.authUrl || '',
 					deviceCode: info.deviceCode || prev?.deviceCode || '',
 					loginCommand: info.loginCommand || prev?.loginCommand || '',
+					inputPlaceholder: info.inputPlaceholder ?? prev?.inputPlaceholder ?? '',
+					submitLabel: info.submitLabel ?? prev?.submitLabel ?? '',
 					message: info.message ?? '已在浏览器中打开官方登录页，完成后将自动返回。',
 					error: '',
 				}))
@@ -231,6 +233,8 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 			authUrl: '',
 			deviceCode: '',
 			loginCommand: '',
+			inputPlaceholder: '',
+			submitLabel: '',
 			message: '正在启动官方登录…',
 			error: '',
 		})
@@ -286,6 +290,8 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 				authUrl: info.authUrl ?? '',
 				deviceCode: info.deviceCode ?? '',
 				loginCommand: info.loginCommand ?? '',
+				inputPlaceholder: info.inputPlaceholder ?? '',
+				submitLabel: info.submitLabel ?? '',
 				message: info.message ?? '已在浏览器中打开官方登录页，完成后将自动返回。',
 				error: '',
 			})
@@ -318,6 +324,7 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 			const info = body.login !== null && typeof body.login === 'object' ? body.login : {}
 			if (body.duplicate === true || info.status === 'duplicate') {
 				const message = body.error ?? info.error ?? info.message ?? '该账号已添加过，无需重复添加。'
+				setManualCode('')
 				setLoginFlow((prev: any) => ({ ...(prev ?? {}), phase: 'duplicate', error: message, message }))
 				return
 			}
@@ -325,6 +332,7 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 				finishAuthenticated(info, loginFlow?.isNew ?? true)
 				return
 			}
+			setManualCode('')
 			setLoginFlow((prev: any) => ({
 				...(prev ?? {}),
 				phase: 'failed',
@@ -332,6 +340,7 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 			}))
 		} catch (error) {
 			if (mounted.current) {
+				setManualCode('')
 				setLoginFlow((prev: any) => ({ ...(prev ?? {}), phase: 'failed', error: messageOf(error) }))
 			}
 		} finally {
@@ -372,6 +381,8 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 				authUrl: '',
 				deviceCode: '',
 				loginCommand: '',
+				inputPlaceholder: '',
+				submitLabel: '',
 				message: '',
 				error: '',
 			})
@@ -891,11 +902,11 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 						? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', minWidth: 0 } },
 							h('input', {
 								className: 'pa-input',
-								type: 'text',
+								type: loginFlow.strategy === 'cli-stdin-secret' ? 'password' : 'text',
 								value: manualCode,
 								disabled: busy,
-								placeholder: '粘贴授权码',
-								'aria-label': '粘贴授权码',
+								placeholder: loginFlow.inputPlaceholder || '粘贴授权码',
+								'aria-label': loginFlow.inputPlaceholder || '粘贴授权码',
 								'data-external-agent-manual-code': 'true',
 								style: { flex: '1 1 180px', minWidth: 0 },
 								onChange: (event: any) => setManualCode(event.target.value),
@@ -907,11 +918,11 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 								disabled: busy || !manualCode.trim(),
 								'data-external-agent-manual-submit': 'true',
 								onClick: () => { void submitManualAuthCode() },
-							}, '提交授权码'))
+							}, loginFlow.submitLabel || '提交授权码'))
 						: null,
 					h('div', { className: 'pah-loginFooter' },
 						loginFlow.authUrl
-							? h('a', { href: loginFlow.authUrl, target: '_blank', rel: 'noopener noreferrer', className: 'pah-loginFallback', 'data-external-agent-auth-url': 'true', style: { marginRight: 'auto' } }, '未弹出？重新打开')
+							? h('a', { href: loginFlow.authUrl, target: '_blank', rel: 'noopener noreferrer', className: 'pah-loginFallback', 'data-external-agent-auth-url': 'true', style: { marginRight: 'auto' } }, loginFlow.strategy === 'cli-stdin-secret' ? '前往获取 API Key' : '未弹出？重新打开')
 							: null,
 						h('button', { type: 'button', className: 'ps-textBtn', 'data-external-agent-login-cancel': 'true', onClick: () => { void cancelLoginFlow() } }, '取消')))
 				: null,

@@ -10,7 +10,7 @@
  */
 import { createInterface } from 'node:readline'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { spawnPipedChild } from '../core/process.js'
+import { prepareCommandSpawn, spawnPipedChild } from '../core/process.js'
 
 export interface AcpProxyIo {
   stdin: NodeJS.ReadableStream & { destroy?: () => void }
@@ -79,9 +79,10 @@ export interface RunAcpProxyOptions {
   /** Releases the account lease; safe to call repeatedly. */
   releaseLease?: () => void
   /**
-   * Permit launching `.cmd`/`.bat` shims through `shell: true` on Windows.
-   * Only proxies whose CLI is an npm `.cmd` shim should enable this; enabling
-   * it for a spawn target that takes paths with spaces lets cmd.exe split them.
+   * Permit launching `.cmd`/`.bat` shims on Windows. Batch targets run through
+   * `cmd.exe /d /s /c` with explicit quoting instead of Node `shell: true`, so
+   * shim paths and arguments with spaces stay intact. Only proxies whose CLI is
+   * an npm `.cmd` shim should enable this.
    */
   allowWindowsCmdShell?: boolean
   onClientLine?: AcpClientLineHook
@@ -115,10 +116,9 @@ export function runAcpProxy(options: RunAcpProxyOptions): ChildProcessWithoutNul
   const io: AcpProxyIo = options.io ?? process
   const usageTracker = options.usageTracker
   const releaseLease = options.releaseLease ?? (() => {})
-  const useShell =
-    options.allowWindowsCmdShell === true &&
-    process.platform === 'win32' &&
-    /\.(?:cmd|bat)$/i.test(command)
+  const spawnPlan: { command: string; args: string[]; shell: boolean; windowsVerbatimArguments?: boolean } = options.allowWindowsCmdShell === true
+    ? prepareCommandSpawn(command, args)
+    : { command, args: [...args], shell: false }
 
   // The lease file is written before runAcpProxy() starts, so an owner that
   // watches it can signal this process while spawnPipedChild() is still
@@ -169,10 +169,11 @@ export function runAcpProxy(options: RunAcpProxyOptions): ChildProcessWithoutNul
   process.on('SIGTERM', onSigterm)
 
   try {
-    child = spawnPipedChild(command, args, {
+    child = spawnPipedChild(spawnPlan.command, spawnPlan.args, {
       cwd: process.cwd(),
       env: options.env ?? process.env,
-      shell: useShell,
+      shell: spawnPlan.shell,
+      windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
     })
   } catch (error) {
     runCleanup()

@@ -736,6 +736,77 @@ async function main() {
     same(unknown.env, badEnv, 'unknown external provider env reference')
   })
 
+  await runSection('7b. Copilot readiness ignores seeded config.json without a login', async () => {
+    const home = makeDir(ROOT, 'copilot-seeded')
+    const fresh = makeDir(home, 'fresh')
+    const logged = makeDir(home, 'logged')
+    const users = makeDir(home, 'users')
+    const emptyUsers = makeDir(home, 'empty-users')
+    const hosts = makeDir(home, 'hosts')
+    const auth = makeDir(home, 'auth')
+    const tokens = makeDir(home, 'tokens')
+    // Every isolated home starts with the plaintext-storage flag seeded by
+    // ensureExternalAccountHome(); it is a setting, not proof of login.
+    for (const dir of [fresh, logged, users, emptyUsers, hosts, auth, tokens]) writeJson(join(dir, 'config.json'), { storeTokenPlaintext: true })
+    writeJson(join(logged, 'config.json'), { storeTokenPlaintext: true, last_logged_in_user: { login: 'ready-user' } })
+    writeJson(join(users, 'config.json'), { storeTokenPlaintext: true, logged_in_users: [{ login: 'second-user' }] })
+    writeJson(join(emptyUsers, 'config.json'), { storeTokenPlaintext: true, logged_in_users: [], last_logged_in_user: { login: '   ' } })
+    writeJson(join(hosts, 'hosts.json'), { 'github.com': { user: 'host-user' } })
+    writeJson(join(auth, 'auth.json'), { token: 'present' })
+    writeJson(join(tokens, 'config.json'), { storeTokenPlaintext: true, tokens: { 'github.com': { token: 'present' } } })
+    const account = (id, dir) => ({ id, label: id, source: 'isolated', system: false, home: dir })
+    const freshAccount = account('fresh', fresh)
+    const loggedAccount = account('logged', logged)
+    const balanceFor = (accounts) => {
+      writeStore(home, 'provider-external-agents.json', {
+        version: 1,
+        providers: { 'github-copilot': { enabled: true, loadBalance: true, active: 'fresh', accounts } },
+      })
+      const env = { DSH_HOME: home, COPILOT_HOME: fresh, KEEP: 'keep' }
+      const result = applyExternalLoadBalance({ providerId: 'github-copilot', args: ['--acp'], env, platform: 'win32' })
+      return { result, env }
+    }
+
+    const seededOnly = balanceFor([freshAccount, loggedAccount])
+    same(seededOnly.result.balanced, false, 'freshly seeded config.json is not a ready Copilot login')
+    same(seededOnly.result.readyCount, 1, 'only the real logged-in Copilot account counts as ready')
+    same(seededOnly.result.account, undefined, 'the seeded account is never selected')
+    same(seededOnly.result.env, seededOnly.env, 'unbalanced selection keeps the env reference')
+
+    const emptyUsersOnly = balanceFor([account('empty-users', emptyUsers), loggedAccount])
+    same(emptyUsersOnly.result.balanced, false, 'empty logged_in_users and blank login do not count as ready')
+    same(emptyUsersOnly.result.readyCount, 1, 'only the logged-in Copilot account is ready')
+
+    const usersReady = balanceFor([account('users', users), loggedAccount])
+    same(usersReady.result.balanced, true, 'logged_in_users[0].login makes a Copilot account ready')
+    same(usersReady.result.readyCount, 2, 'logged_in_users account joins the ready set')
+
+    const loggedReady = balanceFor([freshAccount, account('logged', logged), account('users', users)])
+    same(loggedReady.result.balanced, true, 'two real logins are balanced while the seeded account is skipped')
+    same(loggedReady.result.readyCount, 2, 'seeded account is excluded from readyCount')
+
+    const hostsOnly = balanceFor([account('hosts', hosts), loggedAccount])
+    same(hostsOnly.result.balanced, true, 'hosts.json alone proves a Copilot login')
+    same(hostsOnly.result.readyCount, 2, 'hosts.json account is ready')
+
+    const authOnly = balanceFor([account('auth', auth), loggedAccount])
+    same(authOnly.result.balanced, true, 'auth.json alone proves a Copilot login')
+    same(authOnly.result.readyCount, 2, 'auth.json account is ready')
+
+    const seededAgainstHosts = balanceFor([freshAccount, account('hosts', hosts)])
+    same(seededAgainstHosts.result.balanced, false, 'seed-only account is not ready even next to hosts.json')
+    same(seededAgainstHosts.result.readyCount, 1, 'only the hosts.json account is ready')
+    same(seededAgainstHosts.result.accountId, undefined, 'no account is selected when only one is ready')
+
+    const tokensOnly = balanceFor([account('tokens', tokens), loggedAccount])
+    same(tokensOnly.result.balanced, true, 'a non-empty tokens entry proves a Copilot login')
+    same(tokensOnly.result.readyCount, 2, 'tokens account is ready')
+
+    const seededAgainstTokens = balanceFor([freshAccount, account('tokens', tokens)])
+    same(seededAgainstTokens.result.balanced, false, 'seed-only account stays unready next to a token-bearing config')
+    same(seededAgainstTokens.result.readyCount, 1, 'only the token-bearing config is ready')
+  })
+
   await runSection('8. real agy-acp-proxy.js child processes rotate accounts', async () => {
     const home = makeDir(ROOT, 'proxy-google')
     const one = makeDir(home, 'account-one')

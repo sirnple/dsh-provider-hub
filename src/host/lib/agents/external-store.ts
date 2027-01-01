@@ -7,7 +7,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
-import { removeDirIfEmpty } from '../core/fs-atomic.js'
+import { atomicWriteFileSync, removeDirIfEmpty } from '../core/fs-atomic.js'
+import { resolveWindowsNpxCli } from '../core/process.js'
 import { resolveHostDshHome } from '../core/paths.js'
 import {
   GOOGLE_PROVIDER_ID,
@@ -317,9 +318,23 @@ export function resolveExternalAgentLaunch(spec: any, configuredCommand = '', en
   }
   if (typeof spec.npxPackage === 'string' && spec.npxPackage.length > 0) {
     const npx = findExecutableOnHost(['npx'], env, platform)
+    const npxArgs = ['-y', spec.npxPackage, ...(spec.npxArgs ?? spec.acpArgs)]
+    if (platform === 'win32' && npx !== undefined) {
+      // Prefer running the npm CLI entry through Node instead of letting
+      // cmd.exe parse a `.cmd` path that may contain spaces.
+      const viaNode = resolveWindowsNpxCli(npx)
+      if (viaNode !== undefined) {
+        return {
+          command: viaNode.command,
+          args: [...viaNode.argsPrefix, ...npxArgs],
+          source: 'npx',
+          cliPresent: true,
+        }
+      }
+    }
     return {
       command: npx ?? (platform === 'win32' ? 'npx.cmd' : 'npx'),
-      args: ['-y', spec.npxPackage, ...(spec.npxArgs ?? spec.acpArgs)],
+      args: npxArgs,
       source: 'npx',
       cliPresent: npx !== undefined,
     }
@@ -350,6 +365,16 @@ export function ensureExternalAccountHome(spec: any, home: string, platform = pr
     mkdirSync(join(home, 'AppData', 'Local'), { recursive: true })
     mkdirSync(join(home, 'AppData', 'Roaming'), { recursive: true })
   }
+  if (spec.id === 'github-copilot') {
+    // Copilot stores tokens in the OS credential store by default, which is
+    // shared across COPILOT_HOME directories on Windows and unavailable in
+    // headless sessions. Plaintext per-home storage keeps every isolated
+    // account inside its own directory. Never overwrite an existing config.
+    const configPath = join(home, 'config.json')
+    if (!existsSync(configPath)) {
+      atomicWriteFileSync(configPath, `${JSON.stringify({ storeTokenPlaintext: true }, null, 2)}\n`, platform === 'win32' ? {} : { mode: 0o600 })
+    }
+  }
 }
 
 /**
@@ -375,6 +400,16 @@ export function buildInteractiveLoginCommand(spec: any, launch: any, account: an
 function defaultAccountDirectory(spec: any, env: any = process.env, platform = process.platform): string | undefined {
   const iso = spec.isolation
   if (!iso) return undefined
+  if (spec.id === 'amp') {
+    // amp-acp 0.13.0 resolves credentials through getConfigDir():
+    // %APPDATA%\amp-acp on Windows, $XDG_CONFIG_HOME/amp-acp on POSIX.
+    if (platform === 'win32') {
+      const appData = env.APPDATA || join(env.USERPROFILE || env.HOME || homedir(), 'AppData', 'Roaming')
+      return join(appData, 'amp-acp')
+    }
+    const configHome = env.XDG_CONFIG_HOME || join(env.HOME || homedir(), '.config')
+    return join(configHome, 'amp-acp')
+  }
   if ((iso.mode === 'env' || iso.mode === 'env-home') && iso.envVar && typeof env[iso.envVar] === 'string' && env[iso.envVar].trim()) {
     return env[iso.envVar].trim()
   }
@@ -489,6 +524,10 @@ export function inspectExternalAccountAuth(spec: any, account: any, env: any = p
   const markers = Array.isArray(spec.authMarkers) ? spec.authMarkers : []
   let authPresent = false
   for (const rel of markers) {
+    // Copilot's config.json also holds non-auth settings (for example the
+    // seeded `storeTokenPlaintext` flag); it only proves a login when it
+    // carries a logged-in user or token entry, checked below.
+    if (spec.identityKind === 'copilot' && String(rel).replace(/\\/g, '/').toLowerCase() === 'config.json') continue
     const candidate = join(baseDir, rel)
     try {
       if (statSync(candidate).size > 0) {
@@ -541,11 +580,20 @@ export function inspectExternalAccountAuth(spec: any, account: any, env: any = p
         publicIdentity = { publicLabel: login, identityKey: `copilot:${login.toLowerCase()}` }
         authPresent = true
       }
+      const nonEmptyToken = (value: any): boolean => {
+        if (typeof value === 'string') return value.trim().length > 0
+        if (Array.isArray(value)) return value.length > 0
+        if (value !== null && typeof value === 'object') return Object.keys(value).length > 0
+        return false
+      }
+      if (['copilot_tokens', 'tokens', 'oauth_token', 'token'].some((key) => nonEmptyToken(parsed?.[key]))) {
+        authPresent = true
+      }
     } catch {}
   } else if (spec.id !== 'codebuddy') {
     const candidates: any[] = []
     for (const rel of markers) {
-      if (!/\.json$/i.test(rel) || /(^|[\\/])secrets?\.json$/i.test(rel)) continue
+      if (!/\.json$/i.test(rel) || /(^|[\\/])(?:secrets?|credentials)\.json$/i.test(rel)) continue
       try {
         const candidatePath = join(baseDir, rel)
         if (statSync(candidatePath).size <= 0) continue

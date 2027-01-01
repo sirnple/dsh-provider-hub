@@ -476,6 +476,7 @@ let activeLoginFlow = null
 let loginFlowDuplicate = false
 const googleLoginState = { startCalls: 0, statusCalls: 0, submitCalls: 0, cancelCalls: 0, mode: 'manual' }
 const grokLoginState = { startCalls: 0, statusCalls: 0, cancelCalls: 0 }
+const ampLoginState = { startCalls: 0, submitCalls: 0, lastCode: '', validKey: 'amp_dom_secret_key_42' }
 let grokLoadBalance = false
 const chatgptOAuthState = { startCalls: 0, pollCalls: 0 }
 const geminiOAuthState = { startCalls: 0, completeCalls: 0 }
@@ -888,6 +889,108 @@ async function mockFetch(url, init = {}) {
         command: provider?.resolvedCommand ?? '',
         source: provider?.launchSource ?? 'custom',
         providers,
+      })
+    }
+    if (input?.provider === 'amp' && input?.action === 'login-flow-start') {
+      ampLoginState.startCalls += 1
+      return reply({
+        ok: true,
+        login: {
+          jobId: `flow-amp-${ampLoginState.startCalls}`,
+          provider: 'amp',
+          strategy: 'cli-stdin-secret',
+          mode: 'manual',
+          autoOpensBrowser: false,
+          browserOpened: false,
+          accountId: `amp-live-${ampLoginState.startCalls}`,
+          accountLabel: '',
+          isNew: true,
+          methodId: '',
+          methodLabel: '',
+          status: 'waiting',
+          authUrl: 'https://ampcode.com/settings',
+          deviceCode: '',
+          loginCommand: '',
+          inputPlaceholder: '粘贴 Amp API Key',
+          submitLabel: '保存并添加',
+          message: '请前往 Amp 设置页复制 API Key，粘贴到下方提交完成登录。',
+        },
+        providers: snapshotProviders(),
+      })
+    }
+    if (input?.provider === 'amp' && input?.action === 'login-flow-submit') {
+      ampLoginState.submitCalls += 1
+      const code = typeof input.code === 'string' ? input.code.trim() : ''
+      ampLoginState.lastCode = code
+      if (!code) {
+        return reply({
+          ok: false,
+          authenticated: false,
+          error: 'API Key 不能为空。',
+          login: {
+            provider: 'amp',
+            strategy: 'cli-stdin-secret',
+            mode: 'manual',
+            status: 'waiting',
+            authUrl: 'https://ampcode.com/settings',
+            inputPlaceholder: '粘贴 Amp API Key',
+            submitLabel: '保存并添加',
+            message: '请前往 Amp 设置页复制 API Key，粘贴到下方提交完成登录。',
+            error: 'API Key 不能为空。',
+          },
+          providers: snapshotProviders(),
+        })
+      }
+      if (code !== ampLoginState.validKey) {
+        const failure = 'Amp API Key 校验未通过（exit 1）：Invalid API key: ***'
+        return reply({
+          ok: false,
+          authenticated: false,
+          error: failure,
+          login: {
+            provider: 'amp',
+            strategy: 'cli-stdin-secret',
+            mode: 'manual',
+            status: 'failed',
+            authUrl: 'https://ampcode.com/settings',
+            message: failure,
+            error: failure,
+          },
+          providers: snapshotProviders(),
+        })
+      }
+      const nextId = `amp-live-${ampLoginState.startCalls}`
+      serverStore = mutateExternalAgentStore(serverStore, {
+        action: 'add-account',
+        provider: 'amp',
+        id: nextId,
+        label: 'Amp Work',
+        activate: true,
+      }, serverEnv)
+      const addedAmp = serverStore.providers.amp.accounts.find((account) => account.id === nextId)
+      if (addedAmp?.home) {
+        const credentialsDir = process.platform === 'win32'
+          ? join(addedAmp.home, 'AppData', 'Roaming', 'amp-acp')
+          : join(addedAmp.home, '.config', 'amp-acp')
+        mkdirSync(credentialsDir, { recursive: true })
+        writeFileSync(join(credentialsDir, 'credentials.json'), JSON.stringify({ apiKey: code }))
+      }
+      saveExternalAgentStore(serverStore, serverEnv)
+      return reply({
+        ok: true,
+        authenticated: true,
+        login: {
+          provider: 'amp',
+          strategy: 'cli-stdin-secret',
+          mode: 'manual',
+          accountId: nextId,
+          accountLabel: 'Amp Work',
+          isNew: true,
+          status: 'authenticated',
+          authUrl: '',
+          message: '已完成登录并添加账号「Amp Work」。',
+        },
+        providers: snapshotProviders(),
       })
     }
     if (input?.action === 'login-flow-start' || input?.action === 'acp-login-start') {
@@ -3074,7 +3177,7 @@ try {
   await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Antigravity 账号弹窗（统一卡片场景）')
   check(await waitFor(() => dialog() === null, 2000), 'Antigravity 账号弹窗关闭后返回主页面')
 
-  // --- 6c. ExternalAgentAccountsDialog login CLI hints (Amp separate CLI / npx-only fallback) ---
+  // --- 6c. ExternalAgentAccountsDialog login CLI hints (Amp shares amp-acp / npx-only fallback) ---
   writeFileSync(join(dirs.bin, `npx${exeSuffix}`), 'fake npx CLI\n')
   serverStore = mutateExternalAgentStore(serverStore, { action: 'enable', provider: 'amp', command: '' }, serverEnv)
   serverStore = mutateExternalAgentStore(serverStore, { action: 'enable', provider: 'auggie', command: '' }, serverEnv)
@@ -3084,8 +3187,8 @@ try {
   const ampSnapshot = snapshotProviders().find((row) => row.id === 'amp')
   const auggieSnapshot = snapshotProviders().find((row) => row.id === 'auggie')
   check(
-    ampSnapshot?.loginSharesCli === false && ampSnapshot?.loginCliPresent === false && ampSnapshot?.loginViaNpx === false,
-    'Snapshot: Amp loginSharesCli=false, loginCliPresent=false, loginViaNpx=false',
+    ampSnapshot?.loginSharesCli === true && ampSnapshot?.loginCliPresent === false && ampSnapshot?.loginViaNpx === false,
+    'Snapshot: Amp loginSharesCli=true (managed amp-acp --setup), loginCliPresent=false, loginViaNpx=false',
     JSON.stringify({ shares: ampSnapshot?.loginSharesCli, present: ampSnapshot?.loginCliPresent, viaNpx: ampSnapshot?.loginViaNpx }),
   )
   check(
@@ -3093,16 +3196,10 @@ try {
     'Snapshot: Auggie loginSharesCli=true, loginCliPresent=false, loginViaNpx=true',
     JSON.stringify({ shares: auggieSnapshot?.loginSharesCli, present: auggieSnapshot?.loginCliPresent, viaNpx: auggieSnapshot?.loginViaNpx, source: auggieSnapshot?.launchSource }),
   )
-  await click(mainRow('amp')?.querySelector('[data-external-agent-manage="amp"]') ?? null, '打开 Amp 账号弹窗验证 separate CLI hint')
+  await click(mainRow('amp')?.querySelector('[data-external-agent-manage="amp"]') ?? null, '打开 Amp 账号弹窗验证不再提示独立 amp CLI')
   check(await waitFor(() => dialog() !== null && dialogTitle() === 'Amp 账号', 3000), 'Amp 账号弹窗打开')
   const ampSeparateHint = () => dialog()?.querySelector('[data-external-agent-login-cli-hint="separate"]') ?? null
-  check(
-    ampSeparateHint()?.tagName === 'P'
-      && ampSeparateHint()?.classList.contains('pa-hint') === true
-      && ampSeparateHint()?.textContent === '登录需本机安装官方 amp CLI 并加入 PATH（托管包与自定义命令路径仅用于运行入口）。',
-    'Amp 账号弹窗渲染 separate 登录 CLI 提示文案',
-    ampSeparateHint()?.outerHTML,
-  )
+  check(ampSeparateHint() === null, 'Amp 账号弹窗不再渲染 separate 登录 CLI 提示（登录共用 amp-acp）', ampSeparateHint()?.outerHTML)
   check(dialog()?.querySelector('[data-external-agent-login-cli-hint="npx"]') === null, 'Amp 账号弹窗不渲染 npx 提示')
   await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Amp 账号弹窗')
   check(await waitFor(() => dialog() === null, 2000), 'Amp 账号弹窗关闭')
@@ -3119,6 +3216,101 @@ try {
   check(dialog()?.querySelector('[data-external-agent-login-cli-hint="separate"]') === null, 'Auggie 账号弹窗不渲染 separate 提示')
   await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Auggie 账号弹窗')
   check(await waitFor(() => dialog() === null, 2000), 'Auggie 账号弹窗关闭')
+
+  // --- 6d. Amp managed amp-acp --setup: password API-key input, manual submit, redacted failure and retry ---
+  const ampStartsBefore = ampLoginState.startCalls
+  const ampSubmitsBefore = ampLoginState.submitCalls
+  const ampPollCallsBefore = loginFlowStatusCalls
+  await click(mainRow('amp')?.querySelector('[data-external-agent-manage="amp"]') ?? null, '打开 Amp 账号弹窗验证 API Key 登录')
+  check(await waitFor(() => dialog() !== null && dialogTitle() === 'Amp 账号', 3000), 'Amp 账号弹窗打开（API Key 登录场景）')
+  await click(buttonByText(dialog(), '添加账号'), 'Amp 点击添加账号')
+  const ampLoginModal = () => document.querySelector('[data-external-agent-login-modal="amp"]')
+  const ampKeyInput = () => ampLoginModal()?.querySelector('[data-external-agent-manual-code="true"]') ?? null
+  const ampKeySubmit = () => ampLoginModal()?.querySelector('[data-external-agent-manual-submit="true"]') ?? null
+  const ampAuthLink = () => ampLoginModal()?.querySelector('[data-external-agent-auth-url="true"]') ?? null
+  check(await waitFor(() => ampKeyInput() !== null && ampKeySubmit() !== null, 3000), 'Amp 添加账号直接进入 API Key 输入等待态（无需终端命令）', ampLoginModal()?.outerHTML?.slice(0, 900))
+  check(ampLoginState.startCalls === ampStartsBefore + 1, 'Amp 添加账号发送 login-flow-start', JSON.stringify(ampLoginState))
+  check(ampLoginState.submitCalls === ampSubmitsBefore, 'Amp login-flow-start 不提交任何凭据')
+  check(ampKeyInput()?.getAttribute('type') === 'password', 'Amp API Key 输入框为 password 类型', ampKeyInput()?.outerHTML)
+  check(ampKeyInput()?.getAttribute('placeholder') === '粘贴 Amp API Key', 'Amp API Key 输入框 placeholder 为「粘贴 Amp API Key」', ampKeyInput()?.getAttribute('placeholder'))
+  check(ampKeyInput()?.getAttribute('aria-label') === '粘贴 Amp API Key', 'Amp API Key 输入框 aria-label 为「粘贴 Amp API Key」', ampKeyInput()?.getAttribute('aria-label'))
+  check(ampKeySubmit()?.textContent.trim() === '保存并添加', 'Amp 提交按钮文案为「保存并添加」', ampKeySubmit()?.textContent)
+  check(ampKeySubmit()?.disabled === true, 'Amp API Key 为空时提交按钮禁用')
+  check(
+    ampAuthLink()?.textContent === '前往获取 API Key' && ampAuthLink()?.getAttribute('href') === 'https://ampcode.com/settings',
+    'Amp 等待态展示「前往获取 API Key」链接指向 Amp 设置页',
+    ampAuthLink()?.outerHTML,
+  )
+  check(
+    ampLoginModal()?.querySelector('[data-external-agent-login-status="waiting"]')?.textContent === '请前往 Amp 设置页复制 API Key，粘贴到下方提交完成登录。',
+    'Amp 等待态展示复制 API Key 的提示文案',
+    ampLoginModal()?.querySelector('[data-external-agent-login-status="waiting"]')?.textContent,
+  )
+  await sleep(800)
+  check(loginFlowStatusCalls === ampPollCallsBefore, 'Amp manual API Key 等待态不轮询 login-flow-status', `${ampPollCallsBefore} -> ${loginFlowStatusCalls}`)
+  check(ampLoginModal()?.querySelector('[data-external-agent-login-command="true"]') === null, 'Amp 登录等待态不再展示终端命令')
+
+  const ampWrongKey = 'amp_wrong_key_dom_001'
+  await setInput(ampKeyInput(), ampWrongKey, 'Amp 输入错误 API Key')
+  await click(ampKeySubmit(), 'Amp 提交错误 API Key')
+  check(
+    await waitFor(() => ampLoginModal()?.querySelector('[data-external-agent-login-status="failed"]') !== null, 3000),
+    'Amp 错误 API Key 响应触发失败态',
+    ampLoginModal()?.outerHTML?.slice(0, 700),
+  )
+  const ampFailureText = ampLoginModal()?.querySelector('[data-external-agent-login-error="true"]')?.textContent ?? ''
+  check(
+    ampLoginState.submitCalls === ampSubmitsBefore + 1 && ampLoginState.lastCode === ampWrongKey,
+    'Amp 提交错误 Key 发送 login-flow-submit 携带 code',
+    JSON.stringify(ampLoginState),
+  )
+  check(
+    ampFailureText.includes('Invalid API key') && ampFailureText.includes('***') && !ampFailureText.includes(ampWrongKey),
+    'Amp 失败提示展示脱敏后的校验错误且不回显提交的 Key',
+    ampFailureText,
+  )
+  check(ampKeyInput() === null, 'Amp 失败终态隐藏密码输入框')
+
+  await click(ampLoginModal()?.querySelector('[data-external-agent-login-retry="true"]'), 'Amp 失败后点击重试')
+  check(
+    await waitFor(() => ampLoginState.startCalls === ampStartsBefore + 2 && ampKeyInput() !== null && ampLoginModal()?.querySelector('[data-external-agent-login-status="waiting"]') !== null, 3000),
+    'Amp 点击重试重新发起 login-flow-start 并回到 API Key 输入态',
+    JSON.stringify({ ampLoginState, html: ampLoginModal()?.outerHTML?.slice(0, 500) }),
+  )
+  check(ampKeyInput()?.getAttribute('type') === 'password' && ampKeySubmit()?.textContent.trim() === '保存并添加', 'Amp 重试后仍保留 password 输入框与「保存并添加」按钮')
+  const ampAccountId = `amp-live-${ampLoginState.startCalls}`
+  await setInput(ampKeyInput(), `  ${ampLoginState.validKey}  `, 'Amp 输入有效 API Key（带首尾空格）')
+  await click(ampKeySubmit(), 'Amp 提交有效 API Key')
+  check(
+    await waitFor(() => ampLoginModal() === null && ampLoginState.submitCalls === ampSubmitsBefore + 2, 4000),
+    'Amp 有效 API Key 提交成功后关闭登录弹窗',
+    JSON.stringify({ ampLoginState, modal: ampLoginModal()?.outerHTML?.slice(0, 300) }),
+  )
+  check(ampLoginState.lastCode === ampLoginState.validKey, 'Amp login-flow-submit 提交 trim 后的 API Key', ampLoginState.lastCode)
+  check(
+    await waitFor(() => dialog()?.querySelector(`[data-external-agent-account="${ampAccountId}"]`) !== null, 3000),
+    'Amp 登录成功后账号弹窗即时展示新账号',
+    dialog()?.textContent?.slice(0, 400),
+  )
+  check(
+    dialog()?.querySelector(`[data-external-agent-account="${ampAccountId}"] .ps-accountName`)?.textContent === 'Amp Work',
+    'Amp 新账号展示登录时提交的备注名',
+    dialog()?.querySelector(`[data-external-agent-account="${ampAccountId}"]`)?.textContent,
+  )
+  const ampAfterLogin = snapshotProviders().find((row) => row.id === 'amp')
+  check(
+    ampAfterLogin?.accounts?.some((account) => account.id === ampAccountId && account.authPresent === true) === true,
+    'Amp 新账号通过 APPDATA/XDG_CONFIG_HOME 下的 credentials.json 报告 authPresent=true',
+    JSON.stringify(ampAfterLogin?.accounts),
+  )
+  check(
+    JSON.stringify(ampAfterLogin ?? {}).includes(ampLoginState.validKey) === false
+      && JSON.stringify(serverStore).includes(ampLoginState.validKey) === false,
+    'Amp snapshot 与持久化 Store 均不包含提交的 API Key',
+  )
+  check(loginFlowStatusCalls === ampPollCallsBefore, 'Amp 整个 manual UI 提交流程未发起 login-flow-status 轮询', `${ampPollCallsBefore} -> ${loginFlowStatusCalls}`)
+  await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Amp 账号弹窗（API Key 登录场景）')
+  check(await waitFor(() => dialog() === null, 2000), 'Amp 账号弹窗关闭（API Key 登录场景）')
   window.removeEventListener('dsh-provider-hub:open-agent-accounts', onOpenAccounts)
 
   // =======================================================================

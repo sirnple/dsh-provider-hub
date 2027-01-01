@@ -6,6 +6,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { prepareCommandSpawn } from '../core/process.js'
 import {
   AGENT_CLIENT_SPECS,
   CLIENT_PROVIDER_IDS,
@@ -148,12 +149,15 @@ function extractVersionToken(text: unknown): string {
 export function probeExecutableVersion(file: unknown, { timeoutMs = DEFAULT_PROBE_TIMEOUT_MS, platform = process.platform, env }: any = {}): string {
   if (typeof file !== 'string' || file.length === 0) return ''
   try {
-    const result = spawnSync(file, ['--version'], {
+    const probeEnv = env && typeof env === 'object' ? env : process.env
+    const spawnPlan = prepareCommandSpawn(file, ['--version'], platform, { ...process.env, ...probeEnv })
+    const result = spawnSync(spawnPlan.command, spawnPlan.args, {
       encoding: 'utf8',
       timeout: Math.max(1, Number(timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS),
       windowsHide: true,
-      shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(file),
-      env: env && typeof env === 'object' ? env : process.env,
+      shell: spawnPlan.shell,
+      windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
+      env: probeEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const text = `${result?.stdout ?? ''}\n${result?.stderr ?? ''}`
@@ -186,10 +190,13 @@ export function probeExecutableVersionAsync(file: unknown, { timeoutMs = DEFAULT
       resolvePromise(value)
     }
     try {
-      child = spawn(file, ['--version'], {
+      const probeEnv = env && typeof env === 'object' ? env : process.env
+      const spawnPlan = prepareCommandSpawn(file, ['--version'], platform, { ...process.env, ...probeEnv })
+      child = spawn(spawnPlan.command, spawnPlan.args, {
         windowsHide: true,
-        shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(file),
-        env: env && typeof env === 'object' ? env : process.env,
+        shell: spawnPlan.shell,
+        windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
+        env: probeEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
     } catch {

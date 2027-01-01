@@ -7,9 +7,11 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { checkAccountInUse, decrementInFlight, incrementInFlight } from './account-leases.js'
-import { applyAccountStore, buildGrokUpstreamConfig, grokIdentityKey, listAccounts, loadStore, mutateAccounts, readAuthIdentity, routeOf, saveStore } from './agent-accounts.js'
+import { buildGrokUpstreamConfig, grokIdentityKey, listAccounts, loadStore, mutateAccounts, readAuthIdentity, routeOf, saveStore } from './agent-accounts.js'
 import { projectGoogleAcp, registerGoogleAgent, resolveAgy, snapshotGoogleAgentProvider, executeGoogleAccountAction } from './google-agent.js'
 import { loadExternalAgentStore, projectExternalAgentsAcp, registerExternalAgents } from './external-agents.js'
+import { preserveAcpReasoningDefaults } from './lib/agents/external-acp.js'
+import { prepareCommandSpawn } from './lib/core/process.js'
 import { openSystemBrowser } from './browser-open.js'
 import { normalizedTokenUsage, usageAttempt, usageOutcome } from './usage-hooks.js'
 import { subscribeExternalCompaction } from './external-compaction.js'
@@ -158,18 +160,28 @@ export function resolveGrokCommand(configured: any, env: any = process.env) {
  * `launchMode: 'node'` run through the current Node binary with the JS entry
  * as argv[1], so Windows never needs `shell: true` (and never EINVAL on .cmd).
  */
-export function grokSpawnSpec(settings: any, argv: any) {
+export function grokSpawnSpec(settings: any, argv: any): { command: string; args: string[]; shell: boolean; windowsVerbatimArguments?: boolean } {
 	const launch = settings?.managedLaunch
 	if (launch?.installed === true && launch.launchMode === 'node') {
 		return { command: launch.command, args: [...launch.argsPrefix, ...argv], shell: false }
 	}
 	const command = settings.command
-	return { command, args: argv, shell: process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(command) }
+	return prepareCommandSpawn(command, Array.isArray(argv) ? argv : [], process.platform, process.env)
 }
 
 /** ACP profile projection for a managed node-mode Grok client (no shell, no .cmd). */
 export function buildManagedGrokNodeUpstreamConfig(current: any, store: any, compaction: any, launch: any) {
-	return buildGrokUpstreamConfig(current, store, compaction, [launch.command, ...launch.argsPrefix])
+	return preserveGrokReasoningDefaults(current, buildGrokUpstreamConfig(current, store, compaction, [launch.command, ...launch.argsPrefix]))
+}
+
+/** Keep user-configured reasoning defaults on the projected `agents.grok` profile. */
+function preserveGrokReasoningDefaults(current: any, next: any) {
+	if (!next || typeof next !== 'object' || !next.agents || typeof next.agents !== 'object') return next
+	const previous = current?.agents?.grok
+	if (previous && typeof previous === 'object' && next.agents.grok && typeof next.agents.grok === 'object') {
+		next.agents.grok = preserveAcpReasoningDefaults(next.agents.grok, previous)
+	}
+	return next
 }
 
 async function applyManagedGrokNodeAccounts(ctx: any, store: any, compaction: any, launch: any) {
@@ -187,7 +199,17 @@ async function projectGrokAccounts(ctx: any, settings: any, store: any, compacti
 	if (launch?.installed === true && launch.launchMode === 'node') {
 		return applyManagedGrokNodeAccounts(ctx, store, compaction, launch)
 	}
-	return applyAccountStore(ctx, settings, store, compaction)
+	// Same projection as agent-accounts applyAccountStore, wrapped so the
+	// upstream Grok profile keeps defaultReasoningEffort overrides.
+	const editor = resolveConfigEditor(ctx)
+	if (typeof editor?.edit !== 'function' || typeof editor?.entries !== 'function') throw new Error('profile configEditor is unavailable')
+	const entry = findAcpAdapterEntry(editor)
+	if (!entry) throw new Error('dsh-acp-adapter profile row is missing')
+	await editor.edit(entry, (current: any) => preserveGrokReasoningDefaults(
+		current,
+		buildGrokUpstreamConfig(current, store, compaction, [settings.command]),
+	))
+	saveStore(store)
 }
 
 /** 校验配置里的 cwd 覆盖：必须是绝对路径，且装配时就能进入。 */
@@ -381,6 +403,7 @@ class GrokSubagentProvider {
 			env: { ...process.env, ...(settings.env ?? {}) },
 			windowsHide: true,
 			shell: grokSpawn.shell,
+			windowsVerbatimArguments: grokSpawn.windowsVerbatimArguments,
 		})
 		const ledgerStore = loadStore()
 		const ledgerAccount = ledgerStore.accounts.find((account: any) => account.active) ?? ledgerStore.accounts[0]
@@ -798,6 +821,7 @@ export function apply(ctx: any, config: any) {
 						stdio: ['ignore', 'pipe', 'pipe'],
 						windowsHide: true,
 						shell: loginSpawn.shell,
+						windowsVerbatimArguments: loginSpawn.windowsVerbatimArguments,
 					}, cleanupHome)
 				} catch (error: any) {
 					const message = String(error?.message ?? error)

@@ -710,6 +710,14 @@ function externalIsolationEnv(rule: any, account: any, platform: any = process.p
 function defaultExternalAccountDirectory(rule: any, hostEnv: any, platform: any) {
   const iso = rule.isolation
   if (!iso) return undefined
+  if (rule.id === 'amp') {
+    // amp-acp reads its credentials from %APPDATA%\amp-acp on Windows and
+    // $XDG_CONFIG_HOME/amp-acp on POSIX for host-synced accounts.
+    if (platform === 'win32') {
+      return join(hostEnv.APPDATA || join(hostEnv.USERPROFILE || hostEnv.HOME || hostHome(), 'AppData', 'Roaming'), 'amp-acp')
+    }
+    return join(hostEnv.XDG_CONFIG_HOME || join(hostEnv.HOME || hostHome(), '.config'), 'amp-acp')
+  }
   if ((iso.mode === 'env' || iso.mode === 'env-home') && iso.envVar && typeof hostEnv[iso.envVar] === 'string' && hostEnv[iso.envVar].trim()) {
     return hostEnv[iso.envVar].trim()
   }
@@ -753,8 +761,13 @@ function isExternalAccountReady(rule: any, account: any, hostEnv: any, platform:
   }
   const baseDir = externalMarkerBase(rule, account, hostEnv, platform)
   if (!baseDir) return false
+  const copilot = rule.identityKind === 'copilot' || rule.id === 'github-copilot'
   let authPresent = false
   for (const marker of rule.authMarkers ?? []) {
+    // Copilot's config.json also holds non-auth settings (the seeded
+    // `storeTokenPlaintext` flag); only a logged-in user or token entry in it
+    // proves a login, checked below.
+    if (copilot && String(marker).replace(/\\/g, '/').toLowerCase() === 'config.json') continue
     try {
       if (statSync(join(baseDir, marker)).size > 0) {
         authPresent = true
@@ -788,7 +801,7 @@ function isExternalAccountReady(rule: any, account: any, hostEnv: any, platform:
       } catch {}
     }
   }
-  if (!authPresent && rule.identityKind === 'copilot') {
+  if (!authPresent && copilot) {
     try {
       const parsed = JSON.parse(readFileSync(join(baseDir, 'config.json'), 'utf8'))
       const login = typeof parsed?.last_logged_in_user?.login === 'string'
@@ -797,6 +810,13 @@ function isExternalAccountReady(rule: any, account: any, hostEnv: any, platform:
           ? parsed.logged_in_users[0].login.trim()
           : ''
       if (login.length > 0) authPresent = true
+      const nonEmptyToken = (value: any): boolean => {
+        if (typeof value === 'string') return value.trim().length > 0
+        if (Array.isArray(value)) return value.length > 0
+        if (value !== null && typeof value === 'object') return Object.keys(value).length > 0
+        return false
+      }
+      if (['copilot_tokens', 'tokens', 'oauth_token', 'token'].some((key) => nonEmptyToken(parsed?.[key]))) authPresent = true
     } catch {}
   }
   return authPresent

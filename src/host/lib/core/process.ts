@@ -2,7 +2,8 @@
  * Process helpers shared by the ACP proxies and the agent client manager.
  */
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams, type SpawnOptionsWithStdioTuple, type StdioPipe } from 'node:child_process'
-import { realpathSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** True only for a positive integer pid that currently exists (EPERM still counts). */
@@ -186,7 +187,7 @@ export function terminateChildTreeAsync(
 export function spawnPipedChild(
   command: string,
   args: readonly string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; shell?: boolean } = {},
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; shell?: boolean; windowsVerbatimArguments?: boolean } = {},
 ): ChildProcessWithoutNullStreams {
   const spawnOptions: SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioPipe> = {
     cwd: options.cwd ?? process.cwd(),
@@ -194,6 +195,110 @@ export function spawnPipedChild(
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
     shell: options.shell ?? false,
+    windowsVerbatimArguments: options.windowsVerbatimArguments ?? false,
   }
   return spawn(command, args, spawnOptions)
+}
+
+/**
+ * Resolve an npm `npx.cmd` / `npx.bat` shim to the Node entry it wraps.
+ *
+ * Running `npx-cli.js` through the current Node binary avoids cmd.exe
+ * entirely, so a shim in a directory with spaces (for example
+ * `C:\Program Files\nodejs\npx.cmd`) can never be split on the space and no
+ * `shell: true` is needed. Returns `undefined` when the shim is not a batch
+ * wrapper or no sibling npm CLI exists.
+ */
+export function resolveWindowsNpxCli(
+  npxPath: string,
+  execPath: string = process.execPath,
+  exists: (path: string) => boolean = existsSync,
+): { command: string; argsPrefix: string[] } | undefined {
+  if (typeof npxPath !== 'string' || !/npx\.(?:cmd|bat)$/i.test(npxPath)) return undefined
+  const candidates = [
+    join(dirname(npxPath), 'node_modules', 'npm', 'bin', 'npx-cli.js'),
+    join(dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js'),
+  ]
+  for (const candidate of new Set(candidates)) {
+    try {
+      if (exists(candidate)) return { command: execPath, argsPrefix: [candidate] }
+    } catch {}
+  }
+  return undefined
+}
+
+function assertNoCmdLineBreaks(value: string): void {
+  // cmd.exe treats CR/LF as command separators; they cannot be escaped safely.
+  if (/[\r\n]/.test(value)) throw new TypeError('cmd.exe commands and arguments cannot contain line breaks')
+}
+
+/**
+ * Quote one argument for cmd.exe and the Microsoft C runtime. Backslashes are
+ * only special before a double quote, so runs of them are doubled when they
+ * precede a quote or the closing quote; embedded quotes are emitted through
+ * `escapedQuote` (doubled for batch files, whose `%*` / `%~1` re-parses them).
+ */
+function quoteCmdArgument(arg: string, escapedQuote: string): string {
+  let quoted = '"'
+  let backslashes = 0
+  for (const char of arg) {
+    if (char === '\\') {
+      backslashes += 1
+      continue
+    }
+    if (char === '"') quoted += '\\'.repeat(backslashes * 2) + escapedQuote
+    else quoted += '\\'.repeat(backslashes) + char
+    backslashes = 0
+  }
+  return `${quoted}${'\\'.repeat(backslashes * 2)}"`
+}
+
+// %VAR% expands even inside double quotes and after ^ escapes. Replacing `%`
+// with an empty substring of the %cd% dynamic variable interrupts expansion.
+function escapeCmdPercent(value: string): string {
+  return value.replace(/%/g, '%%cd:~,%')
+}
+
+function quoteWindowsBatchCommand(command: string): string {
+  assertNoCmdLineBreaks(command)
+  // Command names cannot contain double quotes, so quoting keeps spaces and
+  // cmd.exe meta characters literal for both the initial and batch re-parse.
+  return `"${escapeCmdPercent(command)}"`
+}
+
+function quoteWindowsBatchArgument(arg: string): string {
+  assertNoCmdLineBreaks(arg)
+  // Batch shims proxy arguments through %* or %~1, which makes cmd.exe parse
+  // them a second time after ^ escapes are already gone. Relying on balanced
+  // double quotes (the BatBadBut mitigation) keeps meta characters literal in
+  // both parses.
+  return escapeCmdPercent(quoteCmdArgument(arg, '""'))
+}
+
+/**
+ * Build argv for spawning a command without a shell. On Windows a `.cmd` /
+ * `.bat` target is batch, which CreateProcess cannot start directly, so run it
+ * through `cmd.exe /d /s /c` with the whole command line explicitly quoted and
+ * passed verbatim. Paths and arguments with spaces stay intact and no
+ * Node `shell: true` quoting hazard (DEP0190) is involved.
+ */
+export function prepareCommandSpawn(
+  command: string,
+  args: readonly string[] = [],
+  platform: string = process.platform,
+  env: any = process.env,
+): { command: string; args: string[]; shell: boolean; windowsVerbatimArguments?: boolean } {
+  if (platform !== 'win32' || typeof command !== 'string' || !/\.(?:cmd|bat)$/i.test(command)) {
+    return { command, args: [...args], shell: false }
+  }
+  const shellCommand = [
+    quoteWindowsBatchCommand(command),
+    ...args.map((arg) => quoteWindowsBatchArgument(String(arg))),
+  ].join(' ')
+  return {
+    command: env?.ComSpec || 'cmd.exe',
+    args: ['/d', '/s', '/c', `"${shellCommand}"`],
+    shell: false,
+    windowsVerbatimArguments: true,
+  }
 }

@@ -3,11 +3,12 @@
  * external Agent Providers and custom ACP Agents.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { projectAcpAgentsConfig } from './acp-projection.js'
+import { prepareCommandSpawn, resolveWindowsNpxCli } from '../core/process.js'
 import * as agentClientsModule from '../../agent-clients.js'
 import * as browserOpen from '../../browser-open.js'
 import * as usageSpool from '../../usage-spool.js'
@@ -50,6 +51,26 @@ import {
 
 const PROXY_PATH = fileURLToPath(new URL('../../external-acp-proxy.js', import.meta.url))
 const { USAGE_ENV, usageSpoolDir } = usageSpool
+
+/**
+ * Copy user-configured ACP reasoning defaults from the previous profile onto a
+ * freshly projected one. The ACP adapter stores these on `agents.<id>`, so a
+ * projection that replaces the profile would otherwise reset them.
+ */
+export function preserveAcpReasoningDefaults(profile: any, previous: any): any {
+  if (profile === null || typeof profile !== 'object' || Array.isArray(profile)) return profile
+  if (previous === null || typeof previous !== 'object' || Array.isArray(previous)) return profile
+  const out: any = { ...profile }
+  for (const key of ['defaultReasoningEffort', 'modelDefaultReasoningEfforts'] as const) {
+    if (!Object.prototype.hasOwnProperty.call(previous, key)) continue
+    const value = previous[key]
+    if (value === undefined) continue
+    out[key] = key === 'modelDefaultReasoningEfforts' && value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? { ...value }
+      : value
+  }
+  return out
+}
 
 /** Build one `dsh-acp-adapter` agent profile for one external Agent Provider account. */
 export function buildExternalAgentProfile(
@@ -111,6 +132,9 @@ export function buildExternalAgentsUpstreamConfig(
 ): any {
   const base = current !== null && typeof current === 'object' ? current : {}
   const agents: Record<string, any> = { ...(base.agents ?? {}) }
+  // Snapshot before removing stale projected profiles so reasoning defaults the
+  // user configured on a managed route survive re-projection.
+  const previousAgents: Record<string, any> = { ...(base.agents ?? {}) }
   const previousManaged = new Set(Array.isArray(store.managedRouteKeys) ? store.managedRouteKeys : [])
   // Remove only keys previously projected by this module.
   for (const key of previousManaged as Set<string>) {
@@ -137,7 +161,10 @@ export function buildExternalAgentsUpstreamConfig(
     }
     if (accounts.length === 0) continue
     const active = accounts.find((account: any) => account.id === entry.active) ?? accounts[0]
-    agents[spec.id] = buildExternalAgentProfile(spec, entry, active, true, env, platform)
+    agents[spec.id] = preserveAcpReasoningDefaults(
+      buildExternalAgentProfile(spec, entry, active, true, env, platform),
+      previousAgents[spec.id],
+    )
     nextManaged.push(spec.id)
   }
   return {
@@ -225,11 +252,13 @@ export function probeExternalAgentHandshake(
       resolve({ ...result, elapsedMs: Date.now() - started, command: launch.command, source: launch.source })
     }
     try {
-      child = spawn(launch.command, launch.args, {
+      const spawnPlan = prepareCommandSpawn(launch.command, launch.args, platform, { ...process.env, ...env })
+      child = spawn(spawnPlan.command, spawnPlan.args, {
         env: childEnv,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
-        shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(launch.command),
+        shell: spawnPlan.shell,
+        windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
       })
     } catch (error: any) {
       done({ ok: false, error: `启动失败：${error.message}` })
@@ -299,6 +328,81 @@ function extractAuthUrlFromMessage(msg: any): string {
   return ''
 }
 
+/** Extract the log file path a CLI announces on stderr (e.g. Junie). */
+function extractAnnouncedLogFile(text: any): string {
+  const clean = stripAnsi(String(text ?? '')).replace(/\r/g, '')
+  const lines = clean.split('\n')
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const match = /log file:\s*(.+\.log)\s*$/i.exec(lines[index] as string)
+    if (match) {
+      const candidate = String(match[1]).trim()
+      if (candidate.length > 0) return candidate
+    }
+  }
+  return ''
+}
+
+/**
+ * Parse only the public `Username:` / `Email:` status lines printed by
+ * `qodercli status`. Every other line is ignored, so tokens or secrets that a
+ * status command might print are never captured, stored or logged.
+ */
+export function extractQoderPublicIdentity(text: any): any {
+  const clean = stripAnsi(String(text ?? '')).replace(/\r/g, '')
+  const usernameMatch = /^Username:[ \t]*(.+?)[ \t]*$/mi.exec(clean)
+  const emailMatch = /^Email:[ \t]*([^\s]+@[^\s]+)[ \t]*$/mi.exec(clean)
+  const username = usernameMatch ? String(usernameMatch[1]).trim() : ''
+  const email = emailMatch ? String(emailMatch[1]).trim() : ''
+  const publicLabel = username || email
+  const identityKey = email ? `email:${email.toLowerCase()}` : username ? `user:${username.toLowerCase()}` : ''
+  return {
+    ...(publicLabel ? { publicLabel: publicLabel.slice(0, 80) } : {}),
+    ...(email ? { email } : {}),
+    ...(identityKey ? { identityKey } : {}),
+  }
+}
+
+/** Run the short-lived public `status` probe for Qoder; failures are non-fatal. */
+function runQoderStatusProbe(launch: any, env: any, platform: any, timeoutMs = 3000): Promise<string> {
+  return new Promise((resolve) => {
+    let settled = false
+    let child: any
+    let timer: any
+    let output = ''
+    const finish = (value: string) => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) { clearTimeout(timer); timer = undefined }
+      terminateChildProcess(child, platform)
+      resolve(value)
+    }
+    try {
+      const spawnPlan = prepareCommandSpawn(
+        launch.command,
+        Array.isArray(launch.args) ? launch.args : [],
+        platform,
+        { ...process.env, ...env },
+      )
+      child = spawn(spawnPlan.command, spawnPlan.args, {
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        shell: spawnPlan.shell,
+        windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
+      })
+    } catch {
+      resolve('')
+      return
+    }
+    timer = setTimeout(() => finish(''), timeoutMs)
+    timer.unref?.()
+    child.stdout?.on('data', (chunk: any) => { output = appendBoundedOutput(output, chunk, 4000) })
+    child.stderr?.on('data', (chunk: any) => { output = appendBoundedOutput(output, chunk, 4000) })
+    child.on('error', () => finish(''))
+    child.on('close', () => finish(output))
+  })
+}
+
 /**
  * Start an official ACP `authenticate` login session over stdio.
  * Supports both creating a brand-new isolated account (only persisted after
@@ -329,6 +433,14 @@ export function startExternalAcpLoginJob({
   if (!method) {
     throw new Error(`不支持的登录方式：${requestedMethod}`)
   }
+  // The chosen method can override whether the vendor CLI opens the browser
+  // itself. Existing CodeBuddy ACP login defaults to true; Junie opts out so
+  // the Host opens the auth URL discovered in its log file.
+  const acpFlow = spec?.loginFlow ?? {}
+  const acpFlowMethods = Array.isArray(acpFlow.methods) ? acpFlow.methods : []
+  const acpFlowMethod = acpFlowMethods.find((item: any) => item && item.id === method.id)
+  const autoPreference = acpFlowMethod?.autoOpensBrowser ?? acpFlow.autoOpensBrowser
+  const autoOpensBrowser = typeof autoPreference === 'boolean' ? autoPreference : true
   const launch = launchOverride ?? resolveExternalAgentLaunch(spec, entry?.command ?? '', env, platform)
   if (!launch.cliPresent && launch.source === 'missing') {
     throw new Error(`未检测到 ${spec.executables.join(' / ')} 可执行文件，请先安装托管客户端或填写自定义命令路径。`)
@@ -366,6 +478,9 @@ export function startExternalAcpLoginJob({
     methodLabel: method.label,
     status: 'waiting',
     authUrl: '',
+    deviceCode: '',
+    autoOpensBrowser,
+    browserOpened: autoOpensBrowser,
     error: '',
     message: `正在等待 ${spec.name}（${method.label}）完成官方登录…`,
     committed: false,
@@ -381,6 +496,61 @@ export function startExternalAcpLoginJob({
   let stderrRaw = ''
   let child: any
   let authSent = false
+  let logPollTimer: any = null
+  let logPollPath = ''
+
+  const stopLogPoll = () => {
+    if (logPollTimer !== null) {
+      clearInterval(logPollTimer)
+      logPollTimer = null
+    }
+  }
+
+  const publishAuthUrl = (url: string) => {
+    if (!url || state.authUrl) return
+    state.authUrl = url
+    state.message = `请在浏览器中完成 ${spec.name}（${method.label}）官方登录。`
+    stopLogPoll()
+    if (!state.autoOpensBrowser && !state.browserOpened) {
+      state.browserOpened = browserOpen.openSystemBrowser(url, { env, platform, disabled: Boolean(launchOverride) })
+    }
+    notifyWaiters()
+  }
+
+  const captureDeviceCode = (text: any) => {
+    if (state.deviceCode) return
+    const code = extractDeviceCodeFromText(stripAnsi(String(text ?? '')))
+    if (!code) return
+    state.deviceCode = code
+    if (state.status === 'waiting') {
+      state.message = state.browserOpened
+        ? '已在浏览器中打开登录页，请输入下方设备码完成授权。'
+        : '请在官方登录页输入下方设备码完成授权。'
+    }
+    notifyWaiters()
+  }
+
+  const startLogPoll = (logPath: string) => {
+    if (!logPath || logPollPath === logPath) return
+    logPollPath = logPath
+    const poll = () => {
+      if (state.settled || state.authUrl) {
+        stopLogPoll()
+        return
+      }
+      try {
+        const contents = readFileSync(logPath, 'utf8')
+        const url = extractUrlFromText(contents)
+        if (url) publishAuthUrl(url)
+      } catch {
+        // The vendor may announce the log path before creating the file.
+      }
+    }
+    poll()
+    if (state.settled || state.authUrl) return
+    logPollTimer = setInterval(poll, 300)
+    logPollTimer.unref?.()
+  }
 
   const cleanupTempHome = () => {
     if (isNew && !state.committed && targetAccount.home && targetAccount.home.startsWith(authRoot(env))) {
@@ -393,6 +563,7 @@ export function startExternalAcpLoginJob({
     if (state.settled) return
     state.settled = true
     clearLoginTimeout(state)
+    stopLogPoll()
     terminateChildProcess(child, platform)
     cleanupTempHome()
     state.status = 'failed'
@@ -406,11 +577,13 @@ export function startExternalAcpLoginJob({
     ...(spec.staticEnv ?? {}),
     ...accountIsolationEnv(spec, targetAccount, platform),
   }
-  child = spawnLoginProcess(launch.command, launch.args, {
+  const spawnPlan = prepareCommandSpawn(launch.command, launch.args, platform, { ...process.env, ...env })
+  child = spawnLoginProcess(spawnPlan.command, spawnPlan.args, {
     env: childEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
-    shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(launch.command),
+    shell: spawnPlan.shell,
+    windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
   }, cleanupTempHome)
 
   scheduleLoginTimeout(state, timeoutMs, () => {
@@ -420,12 +593,13 @@ export function startExternalAcpLoginJob({
   child.stderr?.on('data', (chunk: any) => {
     const text = String(chunk)
     stderrRaw += text
+    captureDeviceCode(stderrRaw)
     if (!state.authUrl) {
-      const url = extractUrlFromText(stderrRaw)
-      if (url) {
-        state.authUrl = url
-        state.message = `请在浏览器中完成 ${spec.name}（${method.label}）官方登录。`
-        notifyWaiters()
+      const announcedLog = extractAnnouncedLogFile(stderrRaw)
+      if (announcedLog) startLogPoll(announcedLog)
+      if (!state.authUrl) {
+        const url = extractUrlFromText(stderrRaw)
+        if (url) publishAuthUrl(url)
       }
     }
     stderr = appendBoundedOutput(stderr, text, 1200)
@@ -441,21 +615,15 @@ export function startExternalAcpLoginJob({
     } catch {
       if (!state.authUrl) {
         const url = extractUrlFromText(line)
-        if (url) {
-          state.authUrl = url
-          state.message = `请在浏览器中完成 ${spec.name}（${method.label}）官方登录。`
-          notifyWaiters()
-        }
+        if (url) publishAuthUrl(url)
       }
+      captureDeviceCode(line)
       return
     }
     if (msg && msg.id === undefined) {
       const url = extractAuthUrlFromMessage(msg)
-      if (url && !state.authUrl) {
-        state.authUrl = url
-        state.message = `请在浏览器中完成 ${spec.name}（${method.label}）官方登录。`
-        notifyWaiters()
-      }
+      if (url && !state.authUrl) publishAuthUrl(url)
+      captureDeviceCode(JSON.stringify(msg))
       return
     }
     if (msg?.id === 1 && !authSent) {
@@ -485,7 +653,20 @@ export function startExternalAcpLoginJob({
       if (state.settled) return
       state.settled = true
       clearLoginTimeout(state)
+      stopLogPoll()
       terminateChildProcess(child, platform)
+      const receiptMarker = (Array.isArray(spec.authMarkers) ? spec.authMarkers : [])
+        .find((marker: any) => typeof marker === 'string' && /(?:^|[\\/])\.dsh-auth-ok$/i.test(marker))
+      if (receiptMarker && typeof targetAccount.home === 'string' && targetAccount.home.length > 0) {
+        try {
+          const receiptPath = join(targetAccount.home, receiptMarker)
+          mkdirSync(dirname(receiptPath), { recursive: true })
+          // Local, non-secret receipt: the CLI may keep its tokens outside the
+          // account directory (OS secure storage / keyring), so this marker
+          // only records which login succeeded and when.
+          writeFileSync(receiptPath, JSON.stringify({ authenticatedAt: new Date().toISOString(), methodId: method.id }), 'utf8')
+        } catch {}
+      }
       const acpIdentity = extractPublicAcpIdentity(msg.result)
       const publicName = acpIdentity.publicName
       const newIdentityKey = acpIdentity.identityKey || inspectExternalAccountAuth(spec, targetAccount, env, platform).identityKey || ''
@@ -563,8 +744,8 @@ export function startExternalAcpLoginJob({
         jobId: state.jobId,
         provider: state.provider,
         strategy: 'acp-auth',
-        autoOpensBrowser: true,
-        browserOpened: true,
+        autoOpensBrowser: state.autoOpensBrowser,
+        browserOpened: state.browserOpened,
         accountId: state.accountId,
         accountLabel: state.accountLabel,
         isNew: state.isNew,
@@ -572,7 +753,7 @@ export function startExternalAcpLoginJob({
         methodLabel: state.methodLabel,
         status: state.status,
         authUrl: state.authUrl,
-        deviceCode: '',
+        deviceCode: state.deviceCode,
         loginCommand: '',
         message: state.message,
         ...(state.error ? { error: state.error } : {}),
@@ -596,6 +777,7 @@ export function startExternalAcpLoginJob({
       if (state.settled) return
       state.settled = true
       clearLoginTimeout(state)
+      stopLogPoll()
       terminateChildProcess(child, platform)
       cleanupTempHome()
       state.status = 'cancelled'
@@ -656,9 +838,23 @@ function resolveExternalLoginLaunch(
   if (sharesCli && typeof spec.npxPackage === 'string' && spec.npxPackage.length > 0) {
     const npx = findExecutableOnHost(['npx'], env, platform)
     if (npx !== undefined) {
+      const npxArgs = ['-y', spec.npxPackage, ...loginArgs]
+      if (platform === 'win32') {
+        // Run npm's npx entry through Node so a `.cmd` path with spaces never
+        // reaches cmd.exe for parsing.
+        const viaNode = resolveWindowsNpxCli(npx)
+        if (viaNode !== undefined) {
+          return {
+            command: viaNode.command,
+            args: [...viaNode.argsPrefix, ...npxArgs],
+            source: 'npx',
+            cliPresent: true,
+          }
+        }
+      }
       return {
         command: npx,
-        args: ['-y', spec.npxPackage, ...loginArgs],
+        args: npxArgs,
         source: 'npx',
         cliPresent: true,
       }
@@ -675,10 +871,12 @@ function resolveExternalLoginLaunch(
 
 /**
  * Unified login-first job engine across all 10 external Agent Providers:
- * - `acp-auth`: official ACP `authenticate` with `authUrl` notification (CodeBuddy)
+ * - `acp-auth`: official ACP `authenticate` with `authUrl` notification or a
+ *   stderr-announced vendor log file (CodeBuddy, Junie)
  * - `cli-device`: official OAuth device-code CLI parsing `authUrl` + `deviceCode` (Copilot, Kiro device, Droid, Muse)
- * - `cli-browser`: official OAuth browser + loopback callback CLI (Kiro browser, Devin, Qoder, Auggie, Amp)
- * - `cli-interactive`: isolated directory watcher for TUI-only CLIs (Junie)
+ * - `cli-browser`: official OAuth browser + loopback callback CLI (Kiro browser, Devin, Qoder, Auggie)
+ * - `cli-stdin-secret`: vendor CLI that accepts a pasted API key on stdin (Amp `amp-acp --setup`)
+ * - `cli-interactive`: isolated directory watcher for TUI-only custom CLIs
  *
  * New accounts are NEVER added to the store until official authentication succeeds;
  * cancelling or failing removes the temporary isolated directory cleanly.
@@ -746,6 +944,7 @@ export function startExternalLoginFlowJob({
 
   const jobId = `${spec.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
   const loginCommand = accountLoginHint(spec, targetAccount, platform)
+  const isStdinSecret = strategy === 'cli-stdin-secret'
   const state: any = {
     jobId,
     provider: spec.id,
@@ -758,15 +957,22 @@ export function startExternalLoginFlowJob({
     methodId: chosenMethod?.id ?? '',
     methodLabel: chosenMethod?.label ?? '',
     status: 'waiting',
-    authUrl: '',
+    authUrl: isStdinSecret && typeof flow.authUrl === 'string' ? flow.authUrl : '',
     deviceCode: '',
     loginCommand: strategy === 'cli-interactive' ? loginCommand : '',
+    ...(isStdinSecret ? {
+      mode: 'manual',
+      inputPlaceholder: `粘贴 ${spec.name} API Key`,
+      submitLabel: '保存并添加',
+    } : {}),
     error: '',
     message: strategy === 'cli-interactive'
       ? `请在终端运行以下命令完成 ${spec.name} 登录；检测到登录凭据后会自动添加账号。`
-      : strategy === 'cli-device'
-        ? `正在获取 ${spec.name} 设备登录码…`
-        : `正在启动 ${spec.name} 浏览器登录…`,
+      : isStdinSecret
+        ? `请前往 ${spec.name} 设置页复制 API Key，粘贴到下方提交完成登录。`
+        : strategy === 'cli-device'
+          ? `正在获取 ${spec.name} 设备登录码…`
+          : `正在启动 ${spec.name} 浏览器登录…`,
     committed: false,
     settled: false,
     startedAt: Date.now(),
@@ -779,6 +985,36 @@ export function startExternalLoginFlowJob({
   let child: any = null
   let output = ''
   let pollTimer: any = null
+  let completionPromise: Promise<any> | null = null
+  let stdinLoginLaunch: any = null
+  const childEnv = {
+    ...env,
+    ...(spec.staticEnv ?? {}),
+    ...accountIsolationEnv(spec, targetAccount, platform),
+  }
+
+  const snapshot = () => ({
+    jobId: state.jobId,
+    provider: state.provider,
+    strategy: state.strategy,
+    autoOpensBrowser: state.autoOpensBrowser,
+    browserOpened: state.browserOpened,
+    accountId: state.accountId,
+    accountLabel: state.accountLabel,
+    isNew: state.isNew,
+    methodId: state.methodId,
+    methodLabel: state.methodLabel,
+    status: state.status,
+    authUrl: state.authUrl,
+    deviceCode: state.deviceCode,
+    loginCommand: state.loginCommand,
+    message: state.message,
+    ...(state.mode ? { mode: state.mode } : {}),
+    ...(state.inputPlaceholder ? { inputPlaceholder: state.inputPlaceholder } : {}),
+    ...(state.submitLabel ? { submitLabel: state.submitLabel } : {}),
+    ...(state.error ? { error: state.error } : {}),
+    ...(state.duplicate ? { duplicate: true, existingAccount: state.existingAccount } : {}),
+  })
 
   const cleanupTempHome = () => {
     if (isNew && !state.committed && targetAccount.home && targetAccount.home.startsWith(authRoot(env))) {
@@ -804,32 +1040,71 @@ export function startExternalLoginFlowJob({
     notifyWaiters()
   }
 
-  const complete = (authInfo: any) => {
-    if (state.settled) return
+  /**
+   * Qoder CLI 1.1.92 stores its session in the non-JSON `.qoder/.auth/user`
+   * file. After a successful CLI login only, try the public `status` command
+   * for a display name and duplicate-detection key. Every failure is ignored.
+   */
+  const enrichQoderIdentity = async (info: any): Promise<any> => {
+    if (spec.id !== 'qoder') return info
+    try {
+      let statusLaunch: any = null
+      if (launchOverride) {
+        if (launchOverride.supportsStatus !== true) return info
+        statusLaunch = {
+          ...launchOverride,
+          args: [...(Array.isArray(launchOverride.args) ? launchOverride.args : []), 'status'],
+        }
+      } else {
+        statusLaunch = resolveExternalLoginLaunch(spec, entry?.command ?? '', ['status'], env, platform)
+      }
+      if (!statusLaunch || (!statusLaunch.cliPresent && statusLaunch.source === 'missing')) return info
+      const outputText = await runQoderStatusProbe(statusLaunch, childEnv, platform)
+      const parsed = extractQoderPublicIdentity(outputText)
+      if (!parsed.publicLabel && !parsed.identityKey) return info
+      const merged: any = { ...info }
+      if (!merged.publicLabel && parsed.publicLabel) merged.publicLabel = parsed.publicLabel
+      if (!merged.identityKey && parsed.identityKey) merged.identityKey = parsed.identityKey
+      if (!merged.email && parsed.email) merged.email = parsed.email
+      return merged
+    } catch {
+      return info
+    }
+  }
+
+  const complete = (authInfo: any): Promise<any> => {
+    if (completionPromise !== null) return completionPromise
+    if (state.settled) return Promise.resolve(snapshot())
     state.settled = true
     stopTimers()
     terminateChildProcess(child, platform)
-    const publicName = typeof authInfo?.publicLabel === 'string' ? authInfo.publicLabel.trim() : ''
-    const newIdentityKey = (typeof authInfo?.identityKey === 'string' && authInfo.identityKey.trim())
-      || inspectExternalAccountAuth(spec, targetAccount, env, platform).identityKey
-      || ''
-    if (isNew && newIdentityKey.length > 0) {
-      const existing = findDuplicateExternalAccount(spec, entry, env, platform, newIdentityKey)
-      if (existing) {
-        cleanupTempHome()
-        const message = duplicateMessage(existing.label || existing.id)
-        state.status = 'duplicate'
-        state.duplicate = true
-        state.existingAccount = { id: existing.id, label: existing.label }
-        state.error = message
-        state.message = message
-        notifyWaiters()
-        return
+    completionPromise = (async () => {
+      let info: any = authInfo && typeof authInfo === 'object' ? { ...authInfo } : {}
+      if (spec.id === 'qoder' && (!info.publicLabel || !info.identityKey)) {
+        info = await enrichQoderIdentity(info)
       }
-    }
-    Promise.resolve()
-      .then(() => (typeof onComplete === 'function' ? onComplete({ isNew, targetAccount, rawLabel, publicName, methodId: state.methodId, identityKey: newIdentityKey }) : undefined))
-      .then((committed: any) => {
+      const publicName = typeof info?.publicLabel === 'string' ? info.publicLabel.trim() : ''
+      const newIdentityKey = (typeof info?.identityKey === 'string' && info.identityKey.trim())
+        || inspectExternalAccountAuth(spec, targetAccount, env, platform).identityKey
+        || ''
+      if (isNew && newIdentityKey.length > 0) {
+        const existing = findDuplicateExternalAccount(spec, entry, env, platform, newIdentityKey)
+        if (existing) {
+          cleanupTempHome()
+          const message = duplicateMessage(existing.label || existing.id)
+          state.status = 'duplicate'
+          state.duplicate = true
+          state.existingAccount = { id: existing.id, label: existing.label }
+          state.error = message
+          state.message = message
+          notifyWaiters()
+          return snapshot()
+        }
+      }
+      try {
+        const committed = await (typeof onComplete === 'function'
+          ? onComplete({ isNew, targetAccount, rawLabel, publicName, methodId: state.methodId, identityKey: newIdentityKey })
+          : undefined)
         state.committed = true
         if (committed?.label) state.accountLabel = committed.label
         else if (rawLabel || publicName) state.accountLabel = rawLabel || publicName
@@ -838,8 +1113,7 @@ export function startExternalLoginFlowJob({
           ? `已完成登录并添加账号「${state.accountLabel || targetAccount.id}」。`
           : `已完成「${state.accountLabel || targetAccount.id}」官方登录。`
         notifyWaiters()
-      })
-      .catch((error: any) => {
+      } catch (error: any) {
         cleanupTempHome()
         if (error?.duplicate === true || error?.code === 'ACCOUNT_ALREADY_EXISTS') {
           state.status = 'duplicate'
@@ -848,13 +1122,16 @@ export function startExternalLoginFlowJob({
           state.error = String(error?.message ?? duplicateMessage(error.existingAccount?.label || '')).slice(0, 500)
           state.message = state.error
           notifyWaiters()
-          return
+          return snapshot()
         }
         state.status = 'failed'
         state.error = String(error?.message ?? error).slice(0, 500)
         state.message = state.error
         notifyWaiters()
-      })
+      }
+      return snapshot()
+    })()
+    return completionPromise
   }
 
   scheduleLoginTimeout(state, timeoutMs, () => {
@@ -874,9 +1151,24 @@ export function startExternalLoginFlowJob({
     pollTimer = setInterval(() => {
       if (state.settled) return
       const auth = inspectExternalAccountAuth(spec, targetAccount, env, platform)
-      if (auth.authPresent === true) complete(auth)
+      if (auth.authPresent === true) void complete(auth)
     }, 600)
     pollTimer.unref?.()
+  } else if (strategy === 'cli-stdin-secret') {
+    // Amp: `amp-acp --setup` prompts for an API key on stdin. The process is
+    // spawned only when the user submits the secret through `job.submit()`.
+    const launch = launchOverride ?? resolveExternalLoginLaunch(spec, entry?.command ?? '', loginArgs, env, platform)
+    if (!launch.cliPresent && launch.source === 'missing') {
+      stopTimers()
+      cleanupTempHome()
+      const loginCliList = spec.loginCli ?? spec.executables
+      const sharesCli = loginCliList.some((name: string) => spec.executables.includes(name))
+      const names = loginCliList.join(' / ')
+      throw new Error(sharesCli
+        ? `未检测到 ${names} 可执行文件，请先安装官方 CLI 或填写自定义命令路径。`
+        : `${spec.name} 登录需要独立安装官方 ${names} CLI 并加入 PATH（托管包与自定义命令路径仅用于运行入口 ${spec.executables.join(' / ')}）。`)
+    }
+    stdinLoginLaunch = launch
   } else {
     const launch = launchOverride ?? resolveExternalLoginLaunch(spec, entry?.command ?? '', loginArgs, env, platform)
     if (!launch.cliPresent && launch.source === 'missing') {
@@ -889,16 +1181,13 @@ export function startExternalLoginFlowJob({
         ? `未检测到 ${names} 可执行文件，请先安装官方 CLI 或填写自定义命令路径。`
         : `${spec.name} 登录需要独立安装官方 ${names} CLI 并加入 PATH（托管包与自定义命令路径仅用于运行入口 ${spec.executables.join(' / ')}）。`)
     }
-    const childEnv = {
-      ...env,
-      ...(spec.staticEnv ?? {}),
-      ...accountIsolationEnv(spec, targetAccount, platform),
-    }
-    child = spawnLoginProcess(launch.command, launch.args, {
+    const spawnPlan = prepareCommandSpawn(launch.command, launch.args, platform, { ...process.env, ...env })
+    child = spawnLoginProcess(spawnPlan.command, spawnPlan.args, {
       env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
-      shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(launch.command),
+      shell: spawnPlan.shell,
+      windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
     }, () => {
       stopTimers()
       cleanupTempHome()
@@ -937,7 +1226,7 @@ export function startExternalLoginFlowJob({
       if (state.settled) return
       const auth = inspectExternalAccountAuth(spec, targetAccount, env, platform)
       if (code === 0 || auth.authPresent === true) {
-        complete(auth)
+        void complete(auth)
       } else {
         const tail = output.trim().slice(-300)
         fail(`官方登录未完成（exit ${code ?? -1}）${tail ? `：${tail}` : ''}`)
@@ -945,39 +1234,119 @@ export function startExternalLoginFlowJob({
     })
   }
 
+  /**
+   * Pipe one submitted secret to `amp-acp --setup` over stdin. The trimmed
+   * value is held only in this closure for the lifetime of the child: it is
+   * never logged, returned in snapshots, persisted, or echoed in errors.
+   */
+  const submitStdinSecret = (secret: string): Promise<any> => {
+    if (state.settled) return Promise.resolve(snapshot())
+    const submitted = typeof secret === 'string' ? secret.trim() : ''
+    if (!submitted) return Promise.resolve({ ...snapshot(), error: 'API Key 不能为空。' })
+    const launch = stdinLoginLaunch
+    if (!launch) {
+      fail('当前登录流程不可用，请重新发起登录。')
+      return Promise.resolve(snapshot())
+    }
+    const redact = (value: any) => {
+      let text = String(value ?? '')
+      if (submitted.length > 0) text = text.split(submitted).join('***')
+      return text
+    }
+    return new Promise((resolve) => {
+      let finished = false
+      let setupChild: any = null
+      let setupTimer: any = null
+      let outputText = ''
+      const finish = () => {
+        if (finished) return
+        finished = true
+        if (setupTimer !== null) {
+          clearTimeout(setupTimer)
+          setupTimer = null
+        }
+        resolve(snapshot())
+      }
+      try {
+        const spawnPlan = prepareCommandSpawn(
+          launch.command,
+          Array.isArray(launch.args) ? launch.args : [],
+          platform,
+          { ...process.env, ...env },
+        )
+        setupChild = spawnLoginProcess(
+          spawnPlan.command,
+          spawnPlan.args,
+          {
+            env: childEnv,
+            stdio: ['pipe', 'pipe', 'pipe'],
+            windowsHide: true,
+            shell: spawnPlan.shell,
+            windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
+          },
+          cleanupTempHome,
+        )
+      } catch (error: any) {
+        fail(`保存凭据失败：${redact(error?.message ?? error)}`)
+        finish()
+        return
+      }
+      child = setupChild
+      setupTimer = setTimeout(() => {
+        setupTimer = null
+        terminateChildProcess(setupChild, platform)
+        fail(`保存 ${spec.name} API Key 超时（15 秒），请重试。`)
+        finish()
+      }, 15_000)
+      setupTimer.unref?.()
+      setupChild.stdout?.on('data', (chunk: any) => {
+        outputText = appendBoundedOutput(outputText, chunk, 1200)
+      })
+      setupChild.stderr?.on('data', (chunk: any) => {
+        outputText = appendBoundedOutput(outputText, redact(chunk), 1200)
+      })
+      setupChild.on('error', (error: any) => {
+        fail(`保存凭据失败：${redact(error?.message ?? error)}`)
+        finish()
+      })
+      setupChild.on('close', (code: number) => {
+        if (state.settled) {
+          finish()
+          return
+        }
+        const auth = inspectExternalAccountAuth(spec, targetAccount, env, platform)
+        if (code === 0 && auth.authPresent === true) {
+          void complete(auth).then(() => finish())
+          return
+        }
+        const tail = outputText.trim().slice(-300)
+        fail(`${spec.name} API Key 校验未通过（exit ${code ?? -1}）${tail ? `：${redact(tail)}` : ''}`)
+        finish()
+      })
+      try {
+        setupChild.stdin.write(`${submitted}\n`)
+        setupChild.stdin.end()
+      } catch (error: any) {
+        terminateChildProcess(setupChild, platform)
+        fail(`提交凭据失败：${redact(error?.message ?? error)}`)
+        finish()
+      }
+    })
+  }
+
   return {
     get status() { return state.status },
-    snapshot() {
-      return {
-        jobId: state.jobId,
-        provider: state.provider,
-        strategy: state.strategy,
-        autoOpensBrowser: state.autoOpensBrowser,
-        browserOpened: state.browserOpened,
-        accountId: state.accountId,
-        accountLabel: state.accountLabel,
-        isNew: state.isNew,
-        methodId: state.methodId,
-        methodLabel: state.methodLabel,
-        status: state.status,
-        authUrl: state.authUrl,
-        deviceCode: state.deviceCode,
-        loginCommand: state.loginCommand,
-        message: state.message,
-        ...(state.error ? { error: state.error } : {}),
-        ...(state.duplicate ? { duplicate: true, existingAccount: state.existingAccount } : {}),
-      }
-    },
+    snapshot,
     waitInitial(ms = 2500) {
       const ready = state.status !== 'waiting'
         || state.strategy === 'cli-interactive'
         || (state.strategy === 'cli-device' ? Boolean(state.authUrl && state.deviceCode) : Boolean(state.authUrl))
-      if (ready) return Promise.resolve(this.snapshot())
+      if (ready) return Promise.resolve(snapshot())
       return new Promise((resolve) => {
         const done = () => {
           clearTimeout(t)
           waiters.delete(done)
-          resolve(this.snapshot())
+          resolve(snapshot())
         }
         const t = setTimeout(done, ms)
         t.unref?.()
@@ -994,5 +1363,6 @@ export function startExternalLoginFlowJob({
       state.message = '已取消官方登录。'
       notifyWaiters()
     },
+    ...(isStdinSecret ? { submit: submitStdinSecret } : {}),
   }
 }

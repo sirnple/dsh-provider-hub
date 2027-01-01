@@ -34,7 +34,13 @@ import { installUsageHooks, uninstallUsageHooks, usageAttempt, usageOutcome } fr
 import { atomicWriteFileSync, atomicWriteJsonSync, readJsonFileSafe, removeDirIfEmpty } from '../../dist/lib/core/fs-atomic.js'
 import { JSON_HEADERS, jsonResponse, readJsonBody } from '../../dist/lib/core/http-route.js'
 import { comparablePath, resolveHostDshHome, resolveHostHome } from '../../dist/lib/core/paths.js'
-import { collectDescendantPids, isPidAlive, terminateChildTreeAsync } from '../../dist/lib/core/process.js'
+import {
+  collectDescendantPids,
+  isPidAlive,
+  prepareCommandSpawn,
+  resolveWindowsNpxCli,
+  terminateChildTreeAsync,
+} from '../../dist/lib/core/process.js'
 import { resolveExternalLeaseAccountId, usageRefForExternalAccountLite } from '../../dist/lib/proxy/external-store-lite.js'
 
 const here = (relative) => fileURLToPath(new URL(relative, import.meta.url))
@@ -848,6 +854,230 @@ try {
     try { hookChild.kill() } catch {}
     ok(outcome !== 'timeout', 'hook child closes after stdin ends instead of hanging the suite')
     eq(outcome.code, 0, 'hook child exits cleanly with code 0')
+  }
+
+  // =========================================================================
+  // 13. Windows .cmd/.bat spawn helpers: spaces in paths and args stay intact
+  // =========================================================================
+  {
+    const npxWin = 'C:\\Program Files\\nodejs\\npx.cmd'
+    const comspec = 'C:\\Windows\\System32\\cmd.exe'
+
+    // Non-win32 platforms never wrap batch-looking names in cmd.exe.
+    deep(
+      prepareCommandSpawn(npxWin, ['-y', 'pkg'], 'linux', { ComSpec: comspec }),
+      { command: npxWin, args: ['-y', 'pkg'], shell: false },
+      'non-win32 keeps the direct command with shell:false',
+    )
+    deep(
+      prepareCommandSpawn('C:\\Program Files\\nodejs\\node.exe', ['--version'], 'win32', { ComSpec: comspec }),
+      { command: 'C:\\Program Files\\nodejs\\node.exe', args: ['--version'], shell: false },
+      'win32 non-batch executables run directly without a shell',
+    )
+
+    deep(
+      prepareCommandSpawn(npxWin, ['-y', '@scope/pkg', '--note', 'two words'], 'win32', { ComSpec: comspec }),
+      {
+        command: comspec,
+        args: [
+          '/d',
+          '/s',
+          '/c',
+          '""C:\\Program Files\\nodejs\\npx.cmd" "-y" "@scope/pkg" "--note" "two words""',
+        ],
+        shell: false,
+        windowsVerbatimArguments: true,
+      },
+      'win32 batch target uses cmd.exe /d /s /c with outer quotes, explicit shim quoting and shell:false',
+    )
+
+    deep(
+      prepareCommandSpawn('C:\\tools\\run.CMD', [], 'win32', {}),
+      {
+        command: 'cmd.exe',
+        args: ['/d', '/s', '/c', '""C:\\tools\\run.CMD""'],
+        shell: false,
+        windowsVerbatimArguments: true,
+      },
+      'win32 batch detection is case-insensitive and falls back to cmd.exe without ComSpec',
+    )
+    deep(
+      prepareCommandSpawn('C:\\tools\\my tool.Bat', ['one arg'], 'win32', { ComSpec: comspec }),
+      {
+        command: comspec,
+        args: ['/d', '/s', '/c', '""C:\\tools\\my tool.Bat" "one arg""'],
+        shell: false,
+        windowsVerbatimArguments: true,
+      },
+      'win32 .Bat targets are quoted like .cmd targets',
+    )
+    deep(
+      prepareCommandSpawn('C:\\tools\\my tool.bat', ['a "quoted" b', 'trail\\', '100% done'], 'win32', { ComSpec: comspec }),
+      {
+        command: comspec,
+        args: [
+          '/d',
+          '/s',
+          '/c',
+          '""C:\\tools\\my tool.bat" "a ""quoted"" b" "trail\\\\" "100%%cd:~,% done""',
+        ],
+        shell: false,
+        windowsVerbatimArguments: true,
+      },
+      'embedded quotes are doubled and trailing backslashes / percent signs are escaped for cmd.exe',
+    )
+    assert.throws(
+      () => prepareCommandSpawn('C:\\tools\\x.cmd', ['bad\narg'], 'win32', { ComSpec: comspec }),
+      TypeError,
+      'cmd.exe targets reject line breaks in arguments',
+    )
+    checks += 1
+    assert.throws(
+      () => prepareCommandSpawn('C:\\tools\\bad\r.cmd', [], 'win32', { ComSpec: comspec }),
+      TypeError,
+      'cmd.exe targets reject line breaks in the command path',
+    )
+    checks += 1
+
+    // resolveWindowsNpxCli: sibling npm CLI next to npx.cmd wins, case-insensitive.
+    const npxShimDir = join(ROOT, 'npx shim with space')
+    const npxShimCli = join(npxShimDir, 'node_modules', 'npm', 'bin', 'npx-cli.js')
+    mkdirSync(join(npxShimDir, 'node_modules', 'npm', 'bin'), { recursive: true })
+    writeFileSync(npxShimCli, [
+      "process.stdout.write(JSON.stringify(process.argv.slice(2)))",
+      '',
+    ].join('\n'), 'utf8')
+    const fakeNpxCmd = join(npxShimDir, 'npx.cmd')
+    writeFileSync(fakeNpxCmd, '@echo off\r\n', 'utf8')
+    const fakeNodeExe = join(npxShimDir, 'node.exe')
+    deep(
+      resolveWindowsNpxCli(fakeNpxCmd, fakeNodeExe),
+      { command: fakeNodeExe, argsPrefix: [npxShimCli] },
+      'resolveWindowsNpxCli resolves the sibling node_modules/npm/bin/npx-cli.js to node.exe',
+    )
+    deep(
+      resolveWindowsNpxCli(join(npxShimDir, 'NPX.BAT'), fakeNodeExe),
+      { command: fakeNodeExe, argsPrefix: [npxShimCli] },
+      'resolveWindowsNpxCli matches npx.cmd / npx.bat case-insensitively',
+    )
+    eq(
+      resolveWindowsNpxCli(join(npxShimDir, 'npm.cmd'), fakeNodeExe),
+      undefined,
+      'resolveWindowsNpxCli ignores non-npx shims',
+    )
+    eq(resolveWindowsNpxCli(join(npxShimDir, 'npx'), fakeNodeExe), undefined, 'resolveWindowsNpxCli requires a .cmd/.bat shim')
+    eq(resolveWindowsNpxCli(join(npxShimDir, 'npx.exe'), fakeNodeExe), undefined, 'resolveWindowsNpxCli ignores native npx.exe')
+
+    // No sibling next to the shim: fall back to the Node install's own npm CLI.
+    const bareShimDir = join(ROOT, 'npx shim without npm')
+    mkdirSync(bareShimDir, { recursive: true })
+    const bareShim = join(bareShimDir, 'npx.cmd')
+    const nodeInstallDir = join(ROOT, 'node install with space')
+    const nodeInstallCli = join(nodeInstallDir, 'node_modules', 'npm', 'bin', 'npx-cli.js')
+    mkdirSync(join(nodeInstallDir, 'node_modules', 'npm', 'bin'), { recursive: true })
+    writeFileSync(nodeInstallCli, '// node bundled npm cli\n', 'utf8')
+    const nodeInstallExe = join(nodeInstallDir, 'node.exe')
+    deep(
+      resolveWindowsNpxCli(bareShim, nodeInstallExe),
+      { command: nodeInstallExe, argsPrefix: [nodeInstallCli] },
+      'resolveWindowsNpxCli falls back to the running Node binary sibling npm CLI',
+    )
+    eq(
+      resolveWindowsNpxCli(join(ROOT, 'nowhere', 'npx.cmd'), join(ROOT, 'nowhere', 'node.exe')),
+      undefined,
+      'resolveWindowsNpxCli returns undefined when neither sibling npm CLI exists',
+    )
+
+    // Resolved invocation runs through Node directly with shell:false.
+    const resolvedForRun = resolveWindowsNpxCli(fakeNpxCmd, process.execPath)
+    ok(resolvedForRun !== undefined, 'resolveWindowsNpxCli resolves a runnable Node entry')
+    const nodePlan = prepareCommandSpawn(resolvedForRun.command, [...resolvedForRun.argsPrefix, '-y', 'pkg with space'], 'win32', { ComSpec: comspec })
+    eq(nodePlan.command, process.execPath, 'resolved npx command is the Node executable')
+    eq(nodePlan.shell, false, 'resolved npx invocation never enables a shell')
+    eq(nodePlan.windowsVerbatimArguments, undefined, 'resolved npx invocation is not routed through cmd.exe')
+    deep(nodePlan.args.slice(0, 1), [npxShimCli], 'resolved npx invocation passes npx-cli.js as argv[1]')
+    const nodeRun = spawnSync(nodePlan.command, nodePlan.args, {
+      encoding: 'utf8',
+      timeout: 20000,
+      windowsHide: true,
+      shell: nodePlan.shell,
+    })
+    eq(nodeRun.status, 0, `resolved npx-cli.js runs through node; stderr=${nodeRun.stderr}`)
+    deep(JSON.parse(nodeRun.stdout), ['-y', 'pkg with space'], 'resolved npx-cli.js receives arguments with spaces intact')
+
+    if (process.platform === 'win32') {
+      // Real cmd.exe: a .cmd file inside a directory whose name contains a
+      // space must spawn through prepareCommandSpawn and echo every argument
+      // back unchanged, including spaces, quotes, trailing backslashes, %,
+      // ampersands and pipes.
+      const spacedDir = join(ROOT, 'dir with space')
+      mkdirSync(spacedDir, { recursive: true })
+      const printerPath = join(spacedDir, 'print argv.mjs')
+      writeFileSync(printerPath, "process.stdout.write(JSON.stringify(process.argv.slice(2)))\n", 'utf8')
+      const batchPath = join(spacedDir, 'echo test.cmd')
+      writeFileSync(batchPath, `@echo off\r\n"${process.execPath}" "${printerPath}" %*\r\n`, 'utf8')
+      const args = [
+        'hello world',
+        '--flag=two words',
+        'C:\\Program Files\\nodejs\\npx.cmd',
+        'trailing\\',
+        '100% done',
+        'a&b|c',
+        'quoted "inner" value',
+      ]
+      const plan = prepareCommandSpawn(batchPath, args, 'win32', process.env)
+      eq(plan.shell, false, 'real .cmd spawn does not use Node shell:true (no DEP0190 / unquoted path)')
+      eq(plan.windowsVerbatimArguments, true, 'real .cmd spawn passes the pre-quoted command line verbatim')
+      eq(plan.args.slice(0, 3).join(' '), '/d /s /c', 'real .cmd spawn uses cmd.exe /d /s /c')
+      const spawned = spawnSync(plan.command, plan.args, {
+        encoding: 'utf8',
+        timeout: 20000,
+        windowsHide: true,
+        shell: plan.shell,
+        windowsVerbatimArguments: plan.windowsVerbatimArguments,
+      })
+      eq(spawned.status, 0, `real .cmd in a directory with spaces exits 0; stderr=${spawned.stderr}`)
+      deep(JSON.parse(spawned.stdout), args, 'real .cmd receives spaced and quoted arguments verbatim')
+
+      // runtime.ts allowWindowsCmdShell uses the same quoted cmd.exe handoff,
+      // so a proxy backed by an npm .cmd shim in a spaced directory starts.
+      const { PassThrough } = await import('node:stream')
+      const { runAcpProxy } = await import(moduleUrl('../../dist/lib/proxy/runtime.js'))
+      const runtimeDir = join(ROOT, 'runtime dir with space')
+      mkdirSync(runtimeDir, { recursive: true })
+      const runtimeChild = join(runtimeDir, 'acp child.mjs')
+      writeFileSync(runtimeChild, [
+        "process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'ready', params: { argv: process.argv.slice(2) } }) + '\\n')",
+        'process.stdin.resume()',
+        "process.stdin.on('end', () => process.exit(0))",
+        '',
+      ].join('\n'), 'utf8')
+      const runtimeBatch = join(runtimeDir, 'acp proxy.cmd')
+      writeFileSync(runtimeBatch, `@echo off\r\n"${process.execPath}" "${runtimeChild}" %*\r\n`, 'utf8')
+      const runtimeInput = new PassThrough()
+      const runtimeOutput = new PassThrough()
+      const runtimeError = new PassThrough()
+      let runtimeOut = ''
+      let runtimeErr = ''
+      runtimeOutput.on('data', (chunk) => { runtimeOut += String(chunk) })
+      runtimeError.on('data', (chunk) => { runtimeErr += String(chunk) })
+      const runtimeChildProcess = runAcpProxy({
+        name: 'cmd-proxy-test',
+        label: 'cmd proxy test',
+        argv: [runtimeBatch, 'arg with space'],
+        io: { stdin: runtimeInput, stdout: runtimeOutput, stderr: runtimeError },
+        allowWindowsCmdShell: true,
+      })
+      const runtimeDeadline = Date.now() + 8000
+      while (Date.now() < runtimeDeadline && !runtimeOut.includes('"method":"ready"') && runtimeChildProcess.exitCode === null) await sleep(20)
+      ok(runtimeOut.includes('"method":"ready"'), `allowWindowsCmdShell starts a .cmd shim in a spaced directory; out=${runtimeOut.slice(0, 200)} err=${runtimeErr.slice(0, 200)}`)
+      ok(runtimeOut.includes('"arg with space"'), 'allowWindowsCmdShell preserves spaced arguments for the .cmd child')
+      const runtimeClosed = new Promise((resolvePromise) => runtimeChildProcess.once('close', () => resolvePromise('closed')))
+      runtimeInput.end()
+      const runtimeOutcome = await Promise.race([runtimeClosed, sleep(5000).then(() => 'timeout')])
+      try { runtimeChildProcess.kill() } catch {}
+      ok(runtimeOutcome !== 'timeout', 'allowWindowsCmdShell child exits after stdin ends instead of hanging')
+    }
   }
 
   console.log(`core-and-spool: ${checks} checks passed`)

@@ -35,6 +35,7 @@ import {
   createLoginJobRegistry,
   spawnLoginProcess,
 } from './lib/agents/login-runner.js'
+import { prepareCommandSpawn } from './lib/core/process.js'
 import {
   accountIsolationEnv as _accountIsolationEnv,
   assertAllowedExternalAgent,
@@ -291,6 +292,22 @@ export function registerExternalAgents(ctx: any, bridges: ExternalAgentsBridges 
 
           const spec = assertAllowedExternalAgent(input?.provider, store)
 
+          if (input?.action === 'login-flow-submit') {
+            const job = acpLoginJobs.get(spec.id)
+            if (!job || typeof job.submit !== 'function') {
+              return jsonReply({ ok: false, error: '当前没有等待提交凭据的登录流程。' }, 400)
+            }
+            const login = await job.submit(input.code)
+            if (login.status !== 'waiting') acpLoginJobs.delete(spec.id)
+            return jsonReply({
+              ok: login.status !== 'failed' && login.status !== 'duplicate' && !login.error,
+              authenticated: login.status === 'authenticated',
+              ...(login.error ? { error: login.error } : {}),
+              login,
+              providers: await buildAllProvidersSnapshot(loadExternalAgentStore()),
+            })
+          }
+
           if (input?.action === 'test') {
             if (probing) return jsonReply({ ok: false, error: '已有连接探测正在运行，请稍候' })
             probing = true
@@ -435,11 +452,13 @@ export function registerExternalAgents(ctx: any, bridges: ExternalAgentsBridges 
             const targetAccount = account ?? { id: 'host', source: 'synced', system: false, home: '' }
             const jobKey = `${spec.id}:${targetAccount.id}`
             loginJobs.remove(jobKey)
-            const proc = spawnLoginProcess(loginBin, loginArgs, {
+            const loginSpawn = prepareCommandSpawn(loginBin, loginArgs, process.platform, process.env)
+            const proc = spawnLoginProcess(loginSpawn.command, loginSpawn.args, {
               env: { ...process.env, ...(spec.staticEnv ?? {}), ..._accountIsolationEnv(spec, targetAccount) },
               stdio: ['ignore', 'pipe', 'pipe'],
               windowsHide: true,
-              shell: process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(loginBin),
+              shell: loginSpawn.shell,
+              windowsVerbatimArguments: loginSpawn.windowsVerbatimArguments,
             })
             const job: any = { child: proc, output: '', exitCode: null, startedAt: Date.now() }
             const collect = (chunk: any) => { job.output = appendBoundedOutput(job.output, chunk, 2000) }

@@ -19,6 +19,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -65,6 +66,7 @@ import { openSystemBrowser } from '../../dist/browser-open.js'
 import { acquireAccountLease } from '../../dist/account-leases.js'
 import { buildUpstreamConfig } from '../../dist/agent-accounts.js'
 import { projectGoogleAcp } from '../../dist/google-agent.js'
+import { ensureExternalAccountHome } from '../../dist/lib/agents/external-store.js'
 import {
   ACP_USAGE_PROVIDERS,
   EXTERNAL_ACP_USAGE_PROVIDERS,
@@ -242,7 +244,7 @@ async function main() {
       ok(Array.isArray(spec.authMarkers) && spec.authMarkers.length > 0, `${spec.id}: authMarkers`)
       same(spec.isolation?.supportsIsolatedAccounts, true, `${spec.id}: supportsIsolatedAccounts`)
       ok(typeof spec.summary === 'string' && spec.summary.length > 0, `${spec.id}: summary`)
-      ok(['acp-auth', 'cli-device', 'cli-browser', 'cli-interactive'].includes(spec.loginFlow?.strategy), `${spec.id}: valid loginFlow.strategy`)
+      ok(['acp-auth', 'cli-device', 'cli-browser', 'cli-interactive', 'cli-stdin-secret'].includes(spec.loginFlow?.strategy), `${spec.id}: valid loginFlow.strategy`)
       ok(typeof spec.loginFlow?.autoOpensBrowser === 'boolean', `${spec.id}: boolean loginFlow.autoOpensBrowser`)
       ok(Array.isArray(spec.loginFlow?.methods), `${spec.id}: loginFlow.methods array`)
       ok(Object.isFrozen(spec), `${spec.id}: spec frozen`)
@@ -291,9 +293,43 @@ async function main() {
     same(devin.loginCommandText, 'devin auth login')
 
     const amp = externalAgentSpec('amp')
-    same(amp.isolation.mode, 'xdg-data')
-    same(amp.isolation.winEnvVar, undefined, 'amp uses XDG_DATA_HOME only on win32')
-    same(amp.loginCommandText, 'amp login')
+    same(amp.isolation.mode, 'home-full')
+    same(amp.isolation.defaultSubdir, '.config/amp-acp')
+    same(amp.isolation.supportsIsolatedAccounts, true)
+    eq([...amp.loginCli], ['amp-acp'], 'amp login shares the managed amp-acp executable')
+    eq([...amp.loginArgs], ['--setup'])
+    same(amp.loginCommandText, 'amp-acp --setup')
+    same(amp.loginFlow.strategy, 'cli-stdin-secret')
+    same(amp.loginFlow.autoOpensBrowser, false)
+    eq([...amp.loginFlow.args], ['--setup'])
+    same(amp.loginFlow.authUrl, 'https://ampcode.com/settings')
+    eq([...amp.loginFlow.methods], [])
+    eq([...amp.authMarkers], [
+      'AppData/Roaming/amp-acp/credentials.json',
+      '.config/amp-acp/credentials.json',
+      'amp-acp/credentials.json',
+      'credentials.json',
+      'secrets.json',
+    ])
+    includes(amp.summary, 'amp-acp --setup')
+    includes(amp.summary, 'API Key')
+    includes(amp.summary, '隔离')
+
+    const junie = externalAgentSpec('junie')
+    same(junie.loginFlow.strategy, 'acp-auth')
+    same(junie.loginFlow.autoOpensBrowser, false)
+    eq([...junie.loginFlow.args], [])
+    eq([...junie.acpAuthMethods], [{ id: 'jetbrains-account', label: 'JetBrains 账号浏览器登录' }])
+    eq([...junie.loginFlow.methods], [{
+      id: 'jetbrains-account',
+      label: 'JetBrains 账号浏览器登录',
+      strategy: 'acp-auth',
+      autoOpensBrowser: false,
+    }])
+    eq([...junie.authMarkers], ['.junie/.dsh-auth-ok', '.junie/auth.json', '.junie/config.json'])
+
+    const qoder = externalAgentSpec('qoder')
+    eq([...qoder.authMarkers], ['.qoder/.auth/user', '.qoder/auth.json', 'auth.json'])
 
     // EXTERNAL_ACP_USAGE_PROVIDERS <-> EXTERNAL_AGENT_IDS one-to-one, 10 external + 2 built-in = 12.
     same(EXTERNAL_ACP_USAGE_PROVIDERS.length, 10, 'EXTERNAL_ACP_USAGE_PROVIDERS length')
@@ -632,7 +668,18 @@ async function main() {
   // =========================================================================
   await runSection('4. accountIsolationEnv and accountLoginHint (10 providers)', async () => {
     const homeOnly = (home) => ({ HOME: home, USERPROFILE: home })
+    const junieHome = (home) => ({ HOME: home, USERPROFILE: home, JAVA_TOOL_OPTIONS: `-Duser.home=${home}` })
     const homeXdgConfig = (home) => ({ HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config') })
+    const homeFull = (home, platform) => ({
+      HOME: home,
+      USERPROFILE: home,
+      XDG_CONFIG_HOME: join(home, '.config'),
+      XDG_DATA_HOME: join(home, '.local', 'share'),
+      XDG_CACHE_HOME: join(home, '.cache'),
+      ...(platform === 'win32'
+        ? { APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') }
+        : {}),
+    })
     const expectations = {
       'github-copilot': (home) => ({ COPILOT_HOME: home }),
       codebuddy: (home, platform) => ({
@@ -645,11 +692,11 @@ async function main() {
       }),
       kiro: (home) => ({ KIRO_HOME: home }),
       devin: (home, platform) => (platform === 'win32' ? { XDG_DATA_HOME: home, APPDATA: home } : { XDG_DATA_HOME: home }),
-      amp: (home) => ({ XDG_DATA_HOME: home }),
+      amp: homeFull,
       qoder: homeOnly,
       auggie: homeOnly,
-      'factory-droid': homeOnly,
-      junie: homeOnly,
+      'factory-droid': (home) => ({ HOME: home, USERPROFILE: home, FACTORY_DISABLE_KEYRING: '1' }),
+      junie: junieHome,
       'muse-code': homeXdgConfig,
     }
     eq(Object.keys(expectations).sort(), [...EXTERNAL_AGENT_IDS].sort(), 'isolation expectations cover exactly the 10 providers')
@@ -680,12 +727,31 @@ async function main() {
     eq(accountIsolationEnv(externalAgentSpec('kiro'), { system: false, home: 'C:\\kiro-home' }, 'win32'), { KIRO_HOME: 'C:\\kiro-home' })
     eq(accountIsolationEnv(externalAgentSpec('devin'), { system: false, home: 'C:\\devin-home' }, 'win32'), { XDG_DATA_HOME: 'C:\\devin-home', APPDATA: 'C:\\devin-home' })
     eq(accountIsolationEnv(externalAgentSpec('devin'), { system: false, home: '/devin-home' }, 'linux'), { XDG_DATA_HOME: '/devin-home' })
-    eq(accountIsolationEnv(externalAgentSpec('amp'), { system: false, home: 'C:\\amp-home' }, 'win32'), { XDG_DATA_HOME: 'C:\\amp-home' })
-    eq(accountIsolationEnv(externalAgentSpec('amp'), { system: false, home: '/amp-home' }, 'linux'), { XDG_DATA_HOME: '/amp-home' })
+    eq(accountIsolationEnv(externalAgentSpec('amp'), { system: false, home: 'C:\\amp-home' }, 'win32'), {
+      HOME: 'C:\\amp-home',
+      USERPROFILE: 'C:\\amp-home',
+      XDG_CONFIG_HOME: join('C:\\amp-home', '.config'),
+      XDG_DATA_HOME: join('C:\\amp-home', '.local', 'share'),
+      XDG_CACHE_HOME: join('C:\\amp-home', '.cache'),
+      APPDATA: join('C:\\amp-home', 'AppData', 'Roaming'),
+      LOCALAPPDATA: join('C:\\amp-home', 'AppData', 'Local'),
+    })
+    eq(accountIsolationEnv(externalAgentSpec('amp'), { system: false, home: '/amp-home' }, 'linux'), {
+      HOME: '/amp-home',
+      USERPROFILE: '/amp-home',
+      XDG_CONFIG_HOME: join('/amp-home', '.config'),
+      XDG_DATA_HOME: join('/amp-home', '.local', 'share'),
+      XDG_CACHE_HOME: join('/amp-home', '.cache'),
+    })
     eq(accountIsolationEnv(externalAgentSpec('qoder'), { system: false, home: '/qoder-home' }, 'win32'), { HOME: '/qoder-home', USERPROFILE: '/qoder-home' })
     eq(accountIsolationEnv(externalAgentSpec('auggie'), { system: false, home: '/auggie-home' }, 'linux'), { HOME: '/auggie-home', USERPROFILE: '/auggie-home' })
-    eq(accountIsolationEnv(externalAgentSpec('factory-droid'), { system: false, home: '/droid-home' }, 'linux'), { HOME: '/droid-home', USERPROFILE: '/droid-home' })
-    eq(accountIsolationEnv(externalAgentSpec('junie'), { system: false, home: '/junie-home' }, 'linux'), { HOME: '/junie-home', USERPROFILE: '/junie-home' })
+    eq(accountIsolationEnv(externalAgentSpec('factory-droid'), { system: false, home: '/droid-home' }, 'linux'), { HOME: '/droid-home', USERPROFILE: '/droid-home', FACTORY_DISABLE_KEYRING: '1' })
+    eq(accountIsolationEnv(externalAgentSpec('junie'), { system: false, home: '/junie-home' }, 'linux'), { HOME: '/junie-home', USERPROFILE: '/junie-home', JAVA_TOOL_OPTIONS: '-Duser.home=/junie-home' })
+    eq(accountIsolationEnv(externalAgentSpec('junie'), { system: false, home: '/junie-home' }, 'win32'), { HOME: '/junie-home', USERPROFILE: '/junie-home', JAVA_TOOL_OPTIONS: '-Duser.home=/junie-home' })
+    eq(accountIsolationEnv(externalAgentSpec('junie'), { system: false, home: '/junie-home' }, 'darwin'), { HOME: '/junie-home', USERPROFILE: '/junie-home', JAVA_TOOL_OPTIONS: '-Duser.home=/junie-home' })
+    notOk('JAVA_TOOL_OPTIONS' in accountIsolationEnv(externalAgentSpec('junie'), { system: false, home: '/we"ird\\nname' }, 'win32'), 'junie omits JAVA_TOOL_OPTIONS when home contains a double quote')
+    notOk('JAVA_TOOL_OPTIONS' in accountIsolationEnv(externalAgentSpec('junie'), { system: false, home: '/line\nbreak' }, 'linux'), 'junie omits JAVA_TOOL_OPTIONS when home contains a newline')
+    notOk('JAVA_TOOL_OPTIONS' in accountIsolationEnv(externalAgentSpec('auggie'), { system: false, home: '/auggie-home' }, 'win32'), 'other home-isolated providers do not get JAVA_TOOL_OPTIONS')
     eq(accountIsolationEnv(externalAgentSpec('muse-code'), { system: false, home: '/muse-home' }, 'linux'), { HOME: '/muse-home', USERPROFILE: '/muse-home', XDG_CONFIG_HOME: join('/muse-home', '.config') })
 
     // Login hints: exact win32 (`set "K=V" && ...`) and POSIX (`K="V" ...`) formats.
@@ -743,12 +809,8 @@ async function main() {
       'XDG_DATA_HOME="/home/dev/devin" devin auth login',
     )
     same(
-      accountLoginHint(externalAgentSpec('amp'), { system: false, home: 'C:\\Users\\dev\\amp' }, 'win32'),
-      'set "XDG_DATA_HOME=C:\\Users\\dev\\amp" && amp login',
-    )
-    same(
       accountLoginHint(externalAgentSpec('amp'), { system: false, home: '/home/dev/amp' }, 'linux'),
-      'XDG_DATA_HOME="/home/dev/amp" amp login',
+      `HOME="/home/dev/amp" USERPROFILE="/home/dev/amp" XDG_CONFIG_HOME=${JSON.stringify(join('/home/dev/amp', '.config'))} XDG_DATA_HOME=${JSON.stringify(join('/home/dev/amp', '.local', 'share'))} XDG_CACHE_HOME=${JSON.stringify(join('/home/dev/amp', '.cache'))} amp-acp --setup`,
     )
     same(
       accountLoginHint(externalAgentSpec('qoder'), { system: false, home: 'C:\\Users\\dev\\qoder' }, 'win32'),
@@ -756,15 +818,15 @@ async function main() {
     )
     same(
       accountLoginHint(externalAgentSpec('auggie'), { system: false, home: '/home/dev/auggie' }, 'linux'),
-      'HOME="/home/dev/auggie" USERPROFILE="/home/dev/auggie" auggie auth login',
+      'HOME="/home/dev/auggie" USERPROFILE="/home/dev/auggie" auggie auth login --headless',
     )
     same(
       accountLoginHint(externalAgentSpec('junie'), { system: false, home: '/home/dev/junie' }, 'linux'),
-      'HOME="/home/dev/junie" USERPROFILE="/home/dev/junie" junie',
+      'HOME="/home/dev/junie" USERPROFILE="/home/dev/junie" JAVA_TOOL_OPTIONS="-Duser.home=/home/dev/junie" junie',
     )
     same(
       accountLoginHint(externalAgentSpec('factory-droid'), { system: false, home: '/home/dev/droid' }, 'linux'),
-      'HOME="/home/dev/droid" USERPROFILE="/home/dev/droid" droid login',
+      'HOME="/home/dev/droid" USERPROFILE="/home/dev/droid" FACTORY_DISABLE_KEYRING="1" droid',
     )
     same(
       accountLoginHint(externalAgentSpec('muse-code'), { system: false, home: '/home/dev/muse' }, 'linux'),
@@ -838,8 +900,8 @@ async function main() {
     writeFileSync(join(invalidJsonHome, 'config.json'), '{ not valid json')
     eq(
       inspectExternalAccountAuth(copilotSpec, { id: 'bad', system: false, home: invalidJsonHome }, launchEnv(), process.platform),
-      { authPresent: true },
-      'non-empty config.json marks auth present; unparsable identity yields no publicLabel',
+      { authPresent: false },
+      'Copilot config.json only counts as auth when it carries a logged-in user or token entry',
     )
 
     const codebuddyHome = join(identityRoot, 'codebuddy-settings')
@@ -2000,6 +2062,12 @@ async function main() {
       agents: {
         'my-custom': { name: 'Mine', catalogId: 'my-custom' },
         'grok-build': { name: 'Grok', catalogId: 'grok-build', runtime: 'grok' },
+        'google-ai-plan': {
+          name: 'Stale Antigravity',
+          runtime: 'antigravity',
+          defaultReasoningEffort: 'medium',
+          modelDefaultReasoningEfforts: { 'gemini-3-pro': 'medium' },
+        },
       },
       aiApproval: true,
       customTop: 7,
@@ -2059,12 +2127,18 @@ async function main() {
     same(googleProfile.env.ANTIGRAVITY_APP_DATA_DIR, join(googleAccountDir, '.app'))
     same(googleProfile.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, '1')
     same(googleProfile.loginHint, `agy acp --login（隔离目录 ${googleAccountDir}）`)
+    same(googleProfile.defaultReasoningEffort, 'medium', 'projectGoogleAcp preserves defaultReasoningEffort on re-projection')
+    eq(googleProfile.modelDefaultReasoningEfforts, { 'gemini-3-pro': 'medium' }, 'projectGoogleAcp preserves modelDefaultReasoningEfforts on re-projection')
+    notOk(
+      googleProfile.modelDefaultReasoningEfforts === googleCurrent.agents['google-ai-plan'].modelDefaultReasoningEfforts,
+      'projectGoogleAcp copies the preserved modelDefaultReasoningEfforts map',
+    )
     eq(googleNext.agents['my-custom'], googleBaseline.agents['my-custom'], 'projectGoogleAcp preserves other agent profiles')
     eq(googleNext.agents['grok-build'], googleBaseline.agents['grok-build'], 'projectGoogleAcp preserves grok-build profile')
     same(googleNext.aiApproval, true)
     same(googleNext.customTop, 7)
     eq(googleCurrent, googleBaseline, 'projectGoogleAcp does not mutate its input current config')
-    eq(googleCurrent.agents['google-ai-plan'], undefined)
+    eq(googleCurrent.agents['google-ai-plan'], googleBaseline.agents['google-ai-plan'], 'projectGoogleAcp leaves the existing profile object untouched in the input config')
 
     // 11c. All 12 projected Agent Provider catalogIds hit the icon manifest
     // shipped by dsh-acp-adapter: icons.json in a local checkout, or the
@@ -2391,49 +2465,105 @@ async function main() {
     includes(kiroFail.snapshot().error, 'callback cancelled')
     notOk(existsSync(join(loginRoot, 'provider-agent-auth', 'kiro', kiroFailId)), 'failed cli-browser cleans up temp dir')
 
-    // 12g. startExternalLoginFlowJob cli-interactive (Junie): watches isolated dir marker and commits without placeholder on cancel.
+    // 12g. JetBrains Junie uses native ACP browser login: stderr announces the log file,
+    // the log file carries the authUrl, and id:2 success writes a non-secret local receipt.
     const junieSpec = externalAgentSpec('junie')
-    const junieLaunchOverride = {
-      command: join(ROOT, 'Junie Managed Tools', 'junie.exe'),
-      args: ['--acp=true', '--profile', 'Junie Work'],
-      source: 'managed',
-      cliPresent: true,
-    }
+    same(junieSpec.loginFlow.strategy, 'acp-auth')
+    const mockJunie = join(ROOT, 'mock-junie-acp-auth.mjs')
+    writeFileSync(
+      mockJunie,
+      [
+        "import { appendFileSync, writeFileSync } from 'node:fs'",
+        "import { createInterface } from 'node:readline'",
+        "const logPath = process.env.JUNIE_MOCK_LOG || ''",
+        "const envDump = process.env.JUNIE_MOCK_ENV_DUMP || ''",
+        "const state = process.env.JUNIE_MOCK_STATE || 'fixture-state'",
+        "const hang = process.env.JUNIE_MOCK_HANG === '1'",
+        "if (envDump) writeFileSync(envDump, JSON.stringify({ HOME: process.env.HOME || '', USERPROFILE: process.env.USERPROFILE || '', JAVA_TOOL_OPTIONS: process.env.JAVA_TOOL_OPTIONS || '', LOG: logPath }))",
+        "const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })",
+        "rl.on('line', (line) => {",
+        '  let msg',
+        '  try { msg = JSON.parse(line) } catch { return }',
+        "  if (msg.method === 'initialize') {",
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, authMethods: [{ id: 'jetbrains-account', name: 'JetBrains Account' }] } }) + '\\n')",
+        '    return',
+        '  }',
+        "  if (msg.method !== 'authenticate') return",
+        "  if (msg.params?.methodId !== 'jetbrains-account') {",
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'unsupported auth method' } }) + '\\n')",
+        '    return',
+        '  }',
+        "  process.stderr.write('[INFO] JetBrains Junie login started\\n')",
+        "  process.stderr.write('log file: ' + logPath + '\\n')",
+        "  setTimeout(() => { appendFileSync(logPath, '\\nOpen the browser: https://junie.jetbrains.com/cli-auth?state=' + state + ' and finish sign in\\n') }, 120)",
+        '  if (hang) return',
+        "  setTimeout(() => { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }) + '\\n') }, 430)",
+        '})',
+        '',
+      ].join('\n'),
+    )
+    const junieLog = join(ROOT, 'mock-junie-auth.log')
+    const junieEnvDump = join(ROOT, 'mock-junie-env.json')
     let junieCommitted = null
+    let junieCompleted = 0
     const junieFlow = startExternalLoginFlowJob({
       spec: junieSpec,
       entry: { enabled: true, command: '', active: '', accounts: [] },
       label: 'Junie Lab',
-      env: loginEnv,
-      launchOverride: junieLaunchOverride,
+      env: { ...loginEnv, JUNIE_MOCK_LOG: junieLog, JUNIE_MOCK_ENV_DUMP: junieEnvDump },
+      launchOverride: { command: process.execPath, args: [mockJunie], source: 'custom', cliPresent: true },
       onComplete: async (payload) => {
         junieCommitted = payload
+        junieCompleted += 1
         return { label: payload.rawLabel || 'Junie' }
       },
     })
-    const junieSnap = junieFlow.snapshot()
-    same(junieSnap.strategy, 'cli-interactive')
-    includes(junieSnap.loginCommand, 'junie', 'cli-interactive provides isolated loginCommand')
-    const junieTempDir = join(loginRoot, 'provider-agent-auth', 'junie', junieSnap.accountId)
-    mkdirSync(join(junieTempDir, '.junie'), { recursive: true })
-    writeFileSync(join(junieTempDir, '.junie', 'auth.json'), '{"ok":true}')
-    const junieDeadline = Date.now() + 4000
-    while (junieFlow.status === 'waiting' && Date.now() < junieDeadline) await sleep(100)
-    same(junieFlow.status, 'authenticated', 'cli-interactive detects auth marker and completes')
+    same(typeof junieFlow.submit, 'undefined', 'Junie ACP job exposes no secret submit()')
+    const junieSnap = await junieFlow.waitInitial(2500)
+    same(junieSnap.strategy, 'acp-auth')
+    same(junieSnap.methodId, 'jetbrains-account')
+    same(junieSnap.methodLabel, 'JetBrains 账号浏览器登录')
+    same(junieSnap.autoOpensBrowser, false, 'Junie ACP login lets the Host open the discovered URL')
+    same(junieSnap.browserOpened, false, 'launchOverride suppresses opening a real browser')
+    same(junieSnap.status, 'waiting')
+    same(junieSnap.authUrl, 'https://junie.jetbrains.com/cli-auth?state=fixture-state', 'authUrl is read from the stderr-announced Junie log file')
+    includes(junieSnap.message, '请在浏览器中完成 JetBrains Junie')
+    const junieDeadline = Date.now() + 6000
+    while (junieFlow.status === 'waiting' && Date.now() < junieDeadline) await sleep(60)
+    same(junieFlow.status, 'authenticated', `expected Junie authenticated; got ${JSON.stringify(junieFlow.snapshot())}`)
+    same(junieCompleted, 1, 'Junie onComplete runs once after authenticate id:2')
     same(junieCommitted?.rawLabel, 'Junie Lab')
+    same(junieCommitted?.methodId, 'jetbrains-account')
+    same(junieCommitted?.publicName, '')
+    const junieHome = junieCommitted.targetAccount.home
+    const junieReceiptPath = join(junieHome, '.junie', '.dsh-auth-ok')
+    ok(existsSync(junieReceiptPath), 'Junie authenticate success writes .junie/.dsh-auth-ok receipt')
+    const junieReceipt = JSON.parse(readFileSync(junieReceiptPath, 'utf8'))
+    eq(Object.keys(junieReceipt).sort(), ['authenticatedAt', 'methodId'], 'Junie receipt has only non-secret fields')
+    same(junieReceipt.methodId, 'jetbrains-account')
+    ok(Number.isFinite(Date.parse(junieReceipt.authenticatedAt)), 'Junie receipt carries an ISO timestamp')
+    eq(inspectExternalAccountAuth(junieSpec, junieCommitted.targetAccount, loginEnv, process.platform), { authPresent: true }, 'Junie receipt makes authPresent true without an OS secure-storage file in the account home')
+    const dumpedJunieEnv = JSON.parse(readFileSync(junieEnvDump, 'utf8'))
+    same(dumpedJunieEnv.HOME, junieHome, 'Junie isolated child receives HOME')
+    same(dumpedJunieEnv.USERPROFILE, junieHome, 'Junie isolated child receives USERPROFILE')
+    same(dumpedJunieEnv.JAVA_TOOL_OPTIONS, `-Duser.home=${junieHome}`, 'Junie isolated child receives JAVA_TOOL_OPTIONS for the JVM user.home')
 
+    const junieCancelLog = join(ROOT, 'mock-junie-cancel.log')
     const junieCancel = startExternalLoginFlowJob({
       spec: junieSpec,
       entry: { enabled: true, command: '', active: '', accounts: [] },
       label: 'Junie Cancel',
-      env: loginEnv,
-      launchOverride: junieLaunchOverride,
+      env: { ...loginEnv, JUNIE_MOCK_LOG: junieCancelLog, JUNIE_MOCK_STATE: 'cancel-state', JUNIE_MOCK_HANG: '1' },
+      launchOverride: { command: process.execPath, args: [mockJunie], source: 'custom', cliPresent: true },
     })
-    const junieCancelDir = join(loginRoot, 'provider-agent-auth', 'junie', junieCancel.snapshot().accountId)
-    ok(existsSync(junieCancelDir))
+    const junieCancelSnap = await junieCancel.waitInitial(2500)
+    same(junieCancelSnap.authUrl, 'https://junie.jetbrains.com/cli-auth?state=cancel-state', 'cancel fixture also discovers the log-file URL')
+    same(junieCancel.status, 'waiting')
+    const junieCancelDir = join(loginRoot, 'provider-agent-auth', 'junie', junieCancelSnap.accountId)
+    ok(existsSync(junieCancelDir), 'Junie ACP temp dir exists while waiting')
     junieCancel.cancel()
     same(junieCancel.status, 'cancelled')
-    notOk(existsSync(junieCancelDir), 'cli-interactive cancel removes temp dir')
+    notOk(existsSync(junieCancelDir), 'Junie ACP cancel removes the temp dir and stops log polling')
   })
 
   await runSection('13. openSystemBrowser platform launch, invalid URL rejection and suppression', async () => {
@@ -2704,7 +2834,7 @@ async function main() {
     const cmdRoot = join(ROOT, 'interactive-login-command')
     mkdirSync(cmdRoot, { recursive: true })
     const junieAccount = { id: 'junie-work', label: 'Junie Work', source: 'isolated', home: join(cmdRoot, 'junie-work'), usageRef: 'JUNIE_AGENT_JUNIE_WORK' }
-    const winPrefix = `set "HOME=${junieAccount.home}" && set "USERPROFILE=${junieAccount.home}" && `
+    const winPrefix = `set "HOME=${junieAccount.home}" && set "USERPROFILE=${junieAccount.home}" && set "JAVA_TOOL_OPTIONS=-Duser.home=${junieAccount.home}" && `
     const managedCommand = 'C:\\Program Files\\JetBrains\\Junie\\junie.cmd'
     const managedArgs = ['--acp=true', '--profile', 'My Profile']
     eq(
@@ -2721,10 +2851,10 @@ async function main() {
     )
     eq(
       buildInteractiveLoginCommand(junieSpec, { command: '/opt/Junie Tools/junie', args: ['--acp=true', 'two words'], source: 'custom', cliPresent: true }, junieAccount, 'linux'),
-      `HOME="${junieAccount.home}" USERPROFILE="${junieAccount.home}" "/opt/Junie Tools/junie" "--acp=true" "two words"`,
+      `HOME="${junieAccount.home}" USERPROFILE="${junieAccount.home}" JAVA_TOOL_OPTIONS="-Duser.home=${junieAccount.home}" "/opt/Junie Tools/junie" "--acp=true" "two words"`,
       'buildInteractiveLoginCommand quotes the command and args with POSIX isolation env',
     )
-    const binaryHint = `set "HOME=${junieAccount.home}" && set "USERPROFILE=${junieAccount.home}" && junie`
+    const binaryHint = `set "HOME=${junieAccount.home}" && set "USERPROFILE=${junieAccount.home}" && set "JAVA_TOOL_OPTIONS=-Duser.home=${junieAccount.home}" && junie`
     same(accountLoginHint(junieSpec, junieAccount, 'win32'), binaryHint, 'junie binary login hint literal sets the isolation env and runs junie')
     same(
       buildInteractiveLoginCommand(junieSpec, { command: 'C:\\Tools\\junie.exe', args: ['--acp=true'], source: 'binary', cliPresent: true }, junieAccount, 'win32'),
@@ -2732,7 +2862,7 @@ async function main() {
       'buildInteractiveLoginCommand returns accountLoginHint for a PATH binary',
     )
 
-    // 15b. Missing Junie login CLI throws immediately and removes its empty account parent; a sibling dir keeps the parent.
+    // 15b. Missing Junie acp-auth CLI throws immediately before creating any temp account directory; a sibling dir stays untouched.
     const makeCleanEnv = (base) => {
       for (const sub of ['bin', 'home', 'local', 'appdata', 'dsh', 'xdg']) mkdirSync(join(base, sub), { recursive: true })
       return {
@@ -2759,11 +2889,11 @@ async function main() {
     ok(missingJunieError instanceof Error, 'missing Junie CLI throws synchronously')
     same(
       missingJunieError?.message,
-      '未检测到 junie 可执行文件，请先点击上方「安装」获取托管版，或安装官方 CLI 后重试。',
-      'missing Junie CLI error names the managed install path and official CLI',
+      '未检测到 junie 可执行文件，请先安装托管客户端或填写自定义命令路径。',
+      'missing Junie acp-auth CLI reports the standard missing-CLI error',
     )
-    notOk(existsSync(junieParent), 'missing Junie CLI removes the empty provider-agent-auth/junie parent directory')
-    notOk(existsSync(join(missingJunieEnv.DSH_HOME, 'provider-agent-auth', 'junie', 'junie-1')), 'missing Junie CLI removes the temporary account dir')
+    notOk(existsSync(junieParent), 'missing Junie acp-auth CLI creates no empty provider-agent-auth/junie parent directory')
+    notOk(existsSync(join(missingJunieEnv.DSH_HOME, 'provider-agent-auth', 'junie', 'junie-1')), 'missing Junie acp-auth CLI creates no temporary account dir')
 
     const siblingDir = join(junieParent, 'sibling-account')
     mkdirSync(siblingDir, { recursive: true })
@@ -2778,24 +2908,45 @@ async function main() {
     ok(existsSync(join(siblingDir, 'keep.txt')), 'missing Junie CLI keeps the existing sibling account dir')
     eq(readdirSync(junieParent), ['sibling-account'], 'missing Junie CLI cleanup leaves only the sibling account under provider-agent-auth/junie')
 
-    // 15c. Missing Amp login binary: custom amp-acp entry does not satisfy login; exact error and empty parent cleanup.
+    // 15c. Amp now shares amp-acp for login (`amp-acp --setup`): missing CLI uses the standard shared-CLI error and cleans temp dirs.
     const missingAmpEnv = makeCleanEnv(join(ROOT, 'missing-amp-login'))
     const customAmpAcp = join(missingAmpEnv.HOME, 'custom-amp', 'amp-acp.exe')
     mkdirSync(join(missingAmpEnv.HOME, 'custom-amp'), { recursive: true })
     writeFileSync(customAmpAcp, 'fixture custom amp-acp')
     const missingAmpError = catchError(() => startExternalLoginFlowJob({
       spec: ampSpec,
-      entry: { enabled: true, command: customAmpAcp, active: '', accounts: [] },
+      entry: { enabled: true, command: '', active: '', accounts: [] },
       label: 'Missing Amp',
       env: missingAmpEnv,
     }))
     ok(missingAmpError instanceof Error, 'missing Amp login binary throws synchronously')
     same(
       missingAmpError?.message,
-      'Amp 登录需要独立安装官方 amp CLI 并加入 PATH（托管包与自定义命令路径仅用于运行入口 amp-acp）。',
-      'missing Amp login binary error explains the separate amp CLI requirement',
+      '未检测到 amp-acp 可执行文件，请先安装官方 CLI 或填写自定义命令路径。',
+      'missing Amp login binary reports the standard shared-CLI error',
     )
     notOk(existsSync(join(missingAmpEnv.DSH_HOME, 'provider-agent-auth', 'amp')), 'missing Amp login binary removes the empty provider-agent-auth/amp parent directory')
+    const customAmpJob = startExternalLoginFlowJob({
+      spec: ampSpec,
+      entry: { enabled: true, command: customAmpAcp, active: '', accounts: [] },
+      label: 'Custom Amp Pending',
+      env: missingAmpEnv,
+    })
+    same(customAmpJob.status, 'waiting', 'custom amp-acp path is accepted for the stdin-secret login flow')
+    same(customAmpJob.snapshot().mode, 'manual')
+    same(customAmpJob.snapshot().strategy, 'cli-stdin-secret')
+    same(customAmpJob.snapshot().inputPlaceholder, '粘贴 Amp API Key')
+    same(customAmpJob.snapshot().submitLabel, '保存并添加')
+    same(customAmpJob.snapshot().authUrl, 'https://ampcode.com/settings')
+    same(customAmpJob.snapshot().autoOpensBrowser, false)
+    same(customAmpJob.snapshot().browserOpened, false)
+    same(customAmpJob.snapshot().message, '请前往 Amp 设置页复制 API Key，粘贴到下方提交完成登录。')
+    same(typeof customAmpJob.submit, 'function', 'cli-stdin-secret job exposes submit()')
+    const customAmpTempDir = join(missingAmpEnv.DSH_HOME, 'provider-agent-auth', 'amp', customAmpJob.snapshot().accountId)
+    ok(existsSync(customAmpTempDir), 'pending Amp login keeps its temp isolated account dir')
+    customAmpJob.cancel()
+    same(customAmpJob.status, 'cancelled')
+    notOk(existsSync(customAmpTempDir), 'cancelling a pending Amp stdin-secret login removes the temp dir')
 
     // 15d. snapshotExternalAgents loginSharesCli and loginViaNpx flags.
     const snapBase = join(ROOT, 'snapshot-login-flags')
@@ -2812,16 +2963,16 @@ async function main() {
         devin: true,
         qoder: true,
         auggie: true,
-        amp: false,
+        amp: true,
         'factory-droid': true,
         junie: true,
         'muse-code': true,
       },
-      'snapshot loginSharesCli is false only for Amp',
+      'every provider including Amp shares its login CLI with the ACP executable',
     )
     ok(
-      emptySnap.every((row) => row.loginSharesCli === false ? row.id === 'amp' : row.loginSharesCli === true),
-      'all nine non-Amp providers report loginSharesCli=true',
+      emptySnap.every((row) => row.loginSharesCli === true),
+      'all ten providers report loginSharesCli=true',
     )
     ok(emptySnap.every((row) => row.loginCliPresent === false), 'no login binary is present in the empty snapshot environment')
     const expectedNpxLoginFlags = {
@@ -4008,6 +4159,826 @@ async function main() {
       else process.env.DSH_PROVIDER_HUB_NO_BROWSER = previousNoBrowser
     }
   })
+
+  // =========================================================================
+  // 19. Qoder non-JSON auth/login identity, Junie isolation env, Amp managed
+  //     `amp-acp --setup` stdin-secret onboarding and real credentials isolation
+  // =========================================================================
+  await runSection('19. Qoder non-JSON auth + public status identity and Amp managed amp-acp --setup stdin-secret login', async () => {
+    const fixRoot = join(ROOT, 'auth-login-fixes')
+    mkdirSync(fixRoot, { recursive: true })
+    const makeEnv = (name) => {
+      const base = join(fixRoot, name)
+      for (const sub of ['bin', 'home', 'local', 'appdata', 'dsh', 'xdg-config', 'xdg-data']) {
+        mkdirSync(join(base, sub), { recursive: true })
+      }
+      return {
+        PATH: join(base, 'bin'),
+        HOME: join(base, 'home'),
+        USERPROFILE: join(base, 'home'),
+        LOCALAPPDATA: join(base, 'local'),
+        APPDATA: join(base, 'appdata'),
+        DSH_HOME: join(base, 'dsh'),
+        XDG_CONFIG_HOME: join(base, 'xdg-config'),
+        XDG_DATA_HOME: join(base, 'xdg-data'),
+      }
+    }
+    const qoderSpec = externalAgentSpec('qoder')
+    const ampSpec = externalAgentSpec('amp')
+
+    // -----------------------------------------------------------------------
+    // 19a. Qoder CLI 1.1.92 writes .qoder/.auth/user (non-JSON bytes), not auth.json.
+    // -----------------------------------------------------------------------
+    eq([...qoderSpec.authMarkers], ['.qoder/.auth/user', '.qoder/auth.json', 'auth.json'], 'qoder authMarkers prefer the 1.1.92 non-JSON session file')
+    eq([...qoderSpec.loginFlow.args], ['login'], 'qoder still logs in with the managed qodercli login command')
+    const qoderMarkerHome = join(fixRoot, 'qoder-marker-home')
+    mkdirSync(join(qoderMarkerHome, '.qoder', '.auth'), { recursive: true })
+    writeFileSync(
+      join(qoderMarkerHome, '.qoder', '.auth', 'user'),
+      Buffer.from([0x00, 0x01, 0xff, 0xfe, 0x7b, 0x22, 0x71, 0x6f, 0x64, 0x65, 0x72]),
+    )
+    eq(
+      inspectExternalAccountAuth(qoderSpec, { id: 'work', label: 'Work', source: 'isolated', system: false, home: qoderMarkerHome }, {}, process.platform),
+      { authPresent: true },
+      'qoder .qoder/.auth/user non-JSON encoded bytes make inspectExternalAccountAuth report authPresent=true without parsing',
+    )
+    const qoderLegacyHome = join(fixRoot, 'qoder-legacy-marker')
+    mkdirSync(join(qoderLegacyHome, '.qoder'), { recursive: true })
+    writeFileSync(join(qoderLegacyHome, '.qoder', 'auth.json'), '{"user":{"email":"legacy@example.test"}}')
+    same(
+      inspectExternalAccountAuth(qoderSpec, { id: 'legacy', label: 'Legacy', source: 'isolated', system: false, home: qoderLegacyHome }, {}, process.platform).authPresent,
+      true,
+      'qoder legacy .qoder/auth.json marker remains accepted',
+    )
+
+    const mockQoder = join(fixRoot, 'mock-qoder-cli.mjs')
+    writeFileSync(
+      mockQoder,
+      [
+        "import { mkdirSync, writeFileSync } from 'node:fs'",
+        "import { join } from 'node:path'",
+        "const mode = process.env.QODER_MOCK_MODE || 'ok'",
+        "const statusMarker = process.env.QODER_STATUS_MARKER || ''",
+        "if (process.argv.includes('status')) {",
+        "  if (statusMarker) writeFileSync(statusMarker, 'status ran')",
+        "  if (mode === 'status-fail') { process.stderr.write('status is unavailable right now\\n'); process.exit(3) }",
+        "  process.stdout.write('Qoder CLI status\\nUsername: qoder_alice\\nEmail: Alice.Qoder@Example.Test\\nToken: super-secret-token-should-not-leak\\nSession: opaque-cookie-value\\n')",
+        '  process.exit(0)',
+        '}',
+        "const home = process.env.HOME || process.env.USERPROFILE || ''",
+        "mkdirSync(join(home, '.qoder', '.auth'), { recursive: true })",
+        "writeFileSync(join(home, '.qoder', '.auth', 'user'), Buffer.from([0x00, 0x01, 0xff, 0xfe, 0x71, 0x6f, 0x64, 0x65, 0x72]))",
+        "process.stdout.write('Open https://qoder.test/login to sign in\\n')",
+        'setTimeout(() => process.exit(0), 140)',
+        '',
+      ].join('\n'),
+    )
+    const qoderEnv = makeEnv('qoder-status-ok')
+    let qoderPayload = null
+    const qoderJob = startExternalLoginFlowJob({
+      spec: qoderSpec,
+      entry: { enabled: true, command: '', active: '', accounts: [] },
+      label: 'Qoder Work',
+      env: { ...qoderEnv, QODER_MOCK_MODE: 'ok' },
+      launchOverride: { command: process.execPath, args: [mockQoder], source: 'custom', cliPresent: true, supportsStatus: true },
+      onComplete: async (payload) => {
+        qoderPayload = payload
+        return { label: payload.publicName || payload.rawLabel || 'Qoder' }
+      },
+    })
+    const qoderInit = await qoderJob.waitInitial(2000)
+    same(qoderInit.strategy, 'cli-browser')
+    same(qoderInit.authUrl, 'https://qoder.test/login')
+    const qoderDeadline = Date.now() + 5000
+    while (qoderJob.status === 'waiting' && Date.now() < qoderDeadline) await sleep(50)
+    same(qoderJob.status, 'authenticated', `expected Qoder authenticated; got ${JSON.stringify(qoderJob.snapshot())}`)
+    ok(qoderPayload !== null, 'qoder login completion delivered a payload')
+    same(qoderPayload?.publicName, 'qoder_alice', 'qoder login completion enriches publicLabel from the public Username status line')
+    same(qoderPayload?.identityKey, 'email:alice.qoder@example.test', 'qoder login completion prefers the lowercased public Email for identityKey')
+    same(qoderJob.snapshot().accountLabel, 'qoder_alice', 'qoder account label uses the enriched public identity')
+    excludes(JSON.stringify(qoderPayload), 'super-secret-token-should-not-leak', 'qoder status Token line never reaches the completion payload')
+    excludes(JSON.stringify(qoderPayload), 'opaque-cookie-value', 'qoder status Session line never reaches the completion payload')
+    excludes(JSON.stringify(qoderJob.snapshot()), 'super-secret-token-should-not-leak', 'qoder job snapshot never contains status token lines')
+    same(existsSync(join(qoderPayload.targetAccount.home, '.qoder', '.auth', 'user')), true, 'qoder login left the non-JSON session file on disk')
+    eq(
+      inspectExternalAccountAuth(qoderSpec, qoderPayload.targetAccount, qoderEnv, process.platform),
+      { authPresent: true },
+      'qoder inspectExternalAccountAuth stays purely file-based and reports the completed login',
+    )
+
+    // launchOverride without explicit status support is never probed.
+    const skippedStatusMarker = join(fixRoot, 'qoder-status-skipped.marker')
+    let skippedPayload = null
+    const skippedQoderJob = startExternalLoginFlowJob({
+      spec: qoderSpec,
+      entry: { enabled: true, command: '', active: '', accounts: [] },
+      label: 'Qoder No Status',
+      env: { ...makeEnv('qoder-status-skipped'), QODER_STATUS_MARKER: skippedStatusMarker },
+      launchOverride: { command: process.execPath, args: [mockQoder], source: 'custom', cliPresent: true },
+      onComplete: async (payload) => {
+        skippedPayload = payload
+        return { label: payload.publicName || payload.rawLabel || 'Qoder' }
+      },
+    })
+    await skippedQoderJob.waitInitial(2000)
+    const skippedDeadline = Date.now() + 4000
+    while (skippedQoderJob.status === 'waiting' && Date.now() < skippedDeadline) await sleep(50)
+    same(skippedQoderJob.status, 'authenticated')
+    same(skippedPayload?.publicName, '', 'qoder launchOverride without supportsStatus yields no status-derived identity')
+    same(skippedPayload?.identityKey, '')
+    notOk(existsSync(skippedStatusMarker), 'launchOverride without supportsStatus skips the qoder status probe')
+
+    // A failing status probe is non-fatal: login still completes without identity.
+    let failedStatusPayload = null
+    const failedStatusJob = startExternalLoginFlowJob({
+      spec: qoderSpec,
+      entry: { enabled: true, command: '', active: '', accounts: [] },
+      label: 'Qoder Status Fail',
+      env: { ...makeEnv('qoder-status-fail'), QODER_MOCK_MODE: 'status-fail' },
+      launchOverride: { command: process.execPath, args: [mockQoder], source: 'custom', cliPresent: true, supportsStatus: true },
+      onComplete: async (payload) => {
+        failedStatusPayload = payload
+        return { label: payload.rawLabel || 'Qoder' }
+      },
+    })
+    await failedStatusJob.waitInitial(2000)
+    const failedStatusDeadline = Date.now() + 5000
+    while (failedStatusJob.status === 'waiting' && Date.now() < failedStatusDeadline) await sleep(50)
+    same(failedStatusJob.status, 'authenticated', 'qoder status probe failure is completely non-fatal')
+    same(failedStatusPayload?.publicName, '')
+    same(failedStatusPayload?.identityKey, '', 'failed qoder status probe falls back to the file-only identity')
+
+    // -----------------------------------------------------------------------
+    // 19b. Amp host-synced default directory + credentials.json never parsed.
+    // -----------------------------------------------------------------------
+    const ampHostProbe = { id: 'host', label: 'Host', source: 'synced', system: false, home: '' }
+    const writeCredFile = (dir, data) => {
+      mkdirSync(dir, { recursive: true })
+      const file = join(dir, 'credentials.json')
+      writeFileSync(file, JSON.stringify(data))
+      return file
+    }
+    const ampHostRoot = join(fixRoot, 'amp-host-defaults')
+    const winRoaming = join(ampHostRoot, 'win-roaming')
+    writeCredFile(join(winRoaming, 'amp-acp'), { apiKey: 'amp-host-win-secret', email: 'host-win@example.test', username: 'hostwin' })
+    eq(
+      inspectExternalAccountAuth(ampSpec, ampHostProbe, { APPDATA: winRoaming }, 'win32'),
+      { authPresent: true },
+      'host-synced Amp on win32 finds credentials.json under %APPDATA%/amp-acp without parsing it',
+    )
+    const winProfile = join(ampHostRoot, 'win-profile')
+    writeCredFile(join(winProfile, 'AppData', 'Roaming', 'amp-acp'), { apiKey: 'amp-host-profile-secret' })
+    eq(
+      inspectExternalAccountAuth(ampSpec, ampHostProbe, { USERPROFILE: winProfile }, 'win32'),
+      { authPresent: true },
+      'host-synced Amp on win32 falls back to USERPROFILE/AppData/Roaming/amp-acp when APPDATA is absent',
+    )
+    const posixConfig = join(ampHostRoot, 'posix-config')
+    writeCredFile(join(posixConfig, 'amp-acp'), { apiKey: 'amp-host-posix-secret', email: 'host-posix@example.test' })
+    eq(
+      inspectExternalAccountAuth(ampSpec, ampHostProbe, { XDG_CONFIG_HOME: posixConfig }, 'linux'),
+      { authPresent: true },
+      'host-synced Amp on POSIX finds credentials.json under $XDG_CONFIG_HOME/amp-acp without parsing it',
+    )
+    const posixHome = join(ampHostRoot, 'posix-home')
+    writeCredFile(join(posixHome, '.config', 'amp-acp'), { apiKey: 'amp-host-posix-home-secret' })
+    eq(
+      inspectExternalAccountAuth(ampSpec, ampHostProbe, { HOME: posixHome }, 'linux'),
+      { authPresent: true },
+      'host-synced Amp on POSIX falls back to HOME/.config/amp-acp when XDG_CONFIG_HOME is absent',
+    )
+
+    const credentialLikePayload = {
+      apiKey: 'amp-credential-secret-must-not-leak',
+      email: 'amp-private@example.test',
+      username: 'amp-private-user',
+      userId: 'amp-private-uid',
+      user: { email: 'nested-private@example.test', userId: 'nested-amp-uid', username: 'nested-user' },
+    }
+    const ampInspectLinuxHome = join(fixRoot, 'amp-inspect-linux')
+    writeCredFile(join(ampInspectLinuxHome, '.config', 'amp-acp'), credentialLikePayload)
+    eq(
+      inspectExternalAccountAuth(ampSpec, { id: 'work', label: 'Work', source: 'isolated', system: false, home: ampInspectLinuxHome }, {}, 'linux'),
+      { authPresent: true },
+      'POSIX isolated amp credentials.json is stat-only: no public identity is parsed from it',
+    )
+    const ampInspectWinHome = join(fixRoot, 'amp-inspect-win')
+    writeCredFile(join(ampInspectWinHome, 'AppData', 'Roaming', 'amp-acp'), credentialLikePayload)
+    eq(
+      inspectExternalAccountAuth(ampSpec, { id: 'work', label: 'Work', source: 'isolated', system: false, home: ampInspectWinHome }, {}, 'win32'),
+      { authPresent: true },
+      'win32 isolated amp AppData/Roaming credentials.json is stat-only: no public identity is parsed from it',
+    )
+    const ampInspectRootHome = join(fixRoot, 'amp-inspect-root')
+    mkdirSync(ampInspectRootHome, { recursive: true })
+    writeFileSync(join(ampInspectRootHome, 'credentials.json'), JSON.stringify(credentialLikePayload))
+    eq(
+      inspectExternalAccountAuth(ampSpec, { id: 'work', label: 'Work', source: 'isolated', system: false, home: ampInspectRootHome }, {}, 'win32'),
+      { authPresent: true },
+      'root credentials.json marker still reports authPresent without parsing',
+    )
+    const ampInspectLegacyHome = join(fixRoot, 'amp-inspect-secrets')
+    mkdirSync(ampInspectLegacyHome, { recursive: true })
+    writeFileSync(join(ampInspectLegacyHome, 'secrets.json'), JSON.stringify({ apiKey: 'legacy-secret', email: 'legacy-public@example.test' }))
+    eq(
+      inspectExternalAccountAuth(ampSpec, { id: 'legacy', label: 'Legacy', source: 'isolated', system: false, home: ampInspectLegacyHome }, {}, 'linux'),
+      { authPresent: true },
+      'legacy amp secrets.json marker remains accepted without parsing',
+    )
+
+    // -----------------------------------------------------------------------
+    // 19c. Amp cli-stdin-secret job: `amp-acp --setup` reads the trimmed API key from stdin.
+    // -----------------------------------------------------------------------
+    const writeAmpMock = (file, recordExpr) => {
+      writeFileSync(
+        file,
+        [
+          "import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'",
+          "import { join } from 'node:path'",
+          "const mode = process.env.AMP_MOCK_MODE || 'ok'",
+          `const recordFile = ${recordExpr}`,
+          'const args = process.argv.slice(2)',
+          "if (!args.includes('--setup')) { process.stderr.write('missing --setup\\n'); process.exit(64) }",
+          "let input = ''",
+          "process.stdin.setEncoding('utf8')",
+          "process.stdin.on('data', (chunk) => { input += chunk })",
+          "process.stdin.on('end', () => {",
+          "  if (recordFile) appendFileSync(recordFile, JSON.stringify({ argv: args, input: input.replace(/\\r?\\n$/, ''), rawEndsWithNewline: input.endsWith('\\n') }) + '\\n')",
+          "  if (mode === 'fail') { process.stderr.write('Invalid API key: ' + input.trim() + '\\n'); process.exit(1) }",
+          "  if (mode === 'no-file') { process.stdout.write('done without credentials\\n'); process.exit(0) }",
+          "  const dir = process.platform === 'win32' ? join(process.env.APPDATA || '', 'amp-acp') : join(process.env.XDG_CONFIG_HOME || join(process.env.HOME || '', '.config'), 'amp-acp')",
+          '  mkdirSync(dir, { recursive: true })',
+          "  writeFileSync(join(dir, 'credentials.json'), JSON.stringify({ apiKey: input.trim(), email: 'amp-secret@example.test', username: 'amp-secret-user' }))",
+          "  process.stdout.write('Amp credentials saved\\n')",
+          '  process.exit(0)',
+          '})',
+          '',
+        ].join('\n'),
+      )
+    }
+    const ampMock = join(fixRoot, 'mock-amp-acp.mjs')
+    writeAmpMock(ampMock, "process.env.AMP_MOCK_RECORD || ''")
+    const ampEnv = makeEnv('amp-stdin-ok')
+    const ampRecord = join(fixRoot, 'amp-stdin-record.jsonl')
+    const ampGoodKey = 'amp_valid_key_abc123'
+    let ampPayload = null
+    let ampCompleted = 0
+    const ampJob = startExternalLoginFlowJob({
+      spec: ampSpec,
+      entry: { enabled: true, command: '', active: '', accounts: [] },
+      label: 'Amp Main',
+      env: { ...ampEnv, AMP_MOCK_RECORD: ampRecord, AMP_MOCK_MODE: 'ok' },
+      launchOverride: { command: process.execPath, args: [ampMock, '--setup'], source: 'custom', cliPresent: true },
+      onComplete: async (payload) => {
+        ampPayload = payload
+        ampCompleted += 1
+        return { label: payload.rawLabel || payload.publicName || 'Amp' }
+      },
+    })
+    const ampInit = await ampJob.waitInitial(2500)
+    same(ampInit.status, 'waiting')
+    same(ampInit.strategy, 'cli-stdin-secret')
+    same(ampInit.mode, 'manual')
+    same(ampInit.authUrl, 'https://ampcode.com/settings')
+    same(ampInit.inputPlaceholder, '粘贴 Amp API Key')
+    same(ampInit.submitLabel, '保存并添加')
+    same(ampInit.autoOpensBrowser, false)
+    same(ampInit.browserOpened, false)
+    same(ampInit.message, '请前往 Amp 设置页复制 API Key，粘贴到下方提交完成登录。')
+    same(ampInit.error, undefined)
+    same(typeof ampJob.submit, 'function', 'cli-stdin-secret job exposes submit(secret)')
+    excludes(JSON.stringify(ampInit), ampGoodKey)
+
+    const emptySubmit = await ampJob.submit('   ')
+    same(emptySubmit.status, 'waiting', 'empty API key keeps the job waiting')
+    same(emptySubmit.error, 'API Key 不能为空。')
+    same(ampJob.status, 'waiting', 'empty API key does not kill the login job')
+    same(ampJob.snapshot().error, undefined, 'empty API key does not set a terminal job error')
+    same(ampCompleted, 0)
+    notOk(existsSync(ampRecord), 'empty API key never spawns amp-acp --setup')
+
+    const ampSuccess = await ampJob.submit(`  ${ampGoodKey}  `)
+    same(ampSuccess.status, 'authenticated', `expected Amp authenticated; got ${JSON.stringify(ampSuccess)}`)
+    same(ampSuccess.error, undefined)
+    same(ampCompleted, 1, 'Amp onComplete runs once after credentials.json is detected')
+    same(ampPayload?.rawLabel, 'Amp Main')
+    same(ampPayload?.publicName, '')
+    same(ampPayload?.identityKey, '', 'amp credentials.json is never used as a source of public identity')
+    const ampRecordEntries = readFileSync(ampRecord, 'utf8').trim().split(/\r?\n/).map((line) => JSON.parse(line))
+    same(ampRecordEntries.length, 1, 'amp-acp --setup spawned exactly once for the valid submission')
+    eq(ampRecordEntries[0].argv, ['--setup'], 'amp-acp receives --setup')
+    same(ampRecordEntries[0].input, ampGoodKey, 'trimmed API key is piped over stdin to amp-acp --setup')
+    same(ampRecordEntries[0].rawEndsWithNewline, true, 'submitted API key is newline terminated on stdin')
+    const ampHome = ampPayload.targetAccount.home
+    const ampCredPath = process.platform === 'win32'
+      ? join(ampHome, 'AppData', 'Roaming', 'amp-acp', 'credentials.json')
+      : join(ampHome, '.config', 'amp-acp', 'credentials.json')
+    ok(existsSync(ampCredPath), 'amp-acp --setup wrote credentials.json inside the isolated account home')
+    same(JSON.parse(readFileSync(ampCredPath, 'utf8')).apiKey, ampGoodKey)
+    eq(
+      inspectExternalAccountAuth(ampSpec, ampPayload.targetAccount, ampEnv, process.platform),
+      { authPresent: true },
+      'amp credentials.json in the isolated account home makes authPresent true without reading its contents',
+    )
+    excludes(JSON.stringify(ampJob.snapshot()), ampGoodKey, 'amp job snapshot never contains the submitted secret')
+    excludes(JSON.stringify(ampPayload), ampGoodKey, 'amp completion payload never contains the submitted secret')
+
+    // Persisted store + provider snapshot stay free of the API key and credentials.json internals.
+    saveExternalAgentStore({
+      version: 1,
+      providers: {
+        amp: {
+          enabled: true,
+          command: '',
+          active: ampPayload.targetAccount.id,
+          accounts: [{ ...ampPayload.targetAccount, label: 'Amp Main' }],
+          dismissedHost: false,
+          loadBalance: false,
+        },
+      },
+      managedRouteKeys: [],
+    }, ampEnv)
+    const persistedAmpRaw = readFileSync(join(ampEnv.DSH_HOME, 'provider-agents.json'), 'utf8')
+    excludes(persistedAmpRaw, ampGoodKey, 'persisted provider store never contains the submitted API key')
+    const ampSnapRow = snapshotExternalAgents(loadExternalAgentStore(ampEnv), ampEnv, process.platform).find((row) => row.id === 'amp')
+    same(ampSnapRow?.accounts?.[0]?.authPresent, true, 'Amp provider snapshot reports authPresent from credentials.json')
+    same(ampSnapRow?.accounts?.[0]?.label, 'Amp Main')
+    excludes(JSON.stringify(ampSnapRow), ampGoodKey, 'Amp provider snapshot never contains the API key')
+    excludes(JSON.stringify(ampSnapRow), 'amp-secret@example.test', 'Amp snapshot never parses public-looking fields from credentials.json')
+
+    // Wrong API key: safe, redacted error and cleaned temp account.
+    const ampFailEnv = makeEnv('amp-stdin-fail')
+    const ampBadKey = 'amp_bad_secret_98765'
+    let ampFailCompleted = 0
+    const ampFailJob = startExternalLoginFlowJob({
+      spec: ampSpec,
+      entry: { enabled: true, command: '', active: '', accounts: [] },
+      label: 'Amp Bad Key',
+      env: { ...ampFailEnv, AMP_MOCK_MODE: 'fail', AMP_MOCK_RECORD: join(fixRoot, 'amp-fail-record.jsonl') },
+      launchOverride: { command: process.execPath, args: [ampMock, '--setup'], source: 'custom', cliPresent: true },
+      onComplete: async () => {
+        ampFailCompleted += 1
+        return { label: 'must not commit' }
+      },
+    })
+    await ampFailJob.waitInitial(2500)
+    const ampFailResult = await ampFailJob.submit(ampBadKey)
+    same(ampFailResult.status, 'failed')
+    includes(ampFailResult.error, 'exit 1', 'failed amp submission reports the exit code')
+    includes(ampFailResult.error, 'Invalid API key', 'failed amp submission may show the redacted stderr tail')
+    includes(ampFailResult.error, '***', 'failed amp submission redacts the submitted key')
+    excludes(ampFailResult.error, ampBadKey, 'failed amp submission error never echoes the API key')
+    excludes(JSON.stringify(ampFailJob.snapshot()), ampBadKey, 'failed amp snapshot never contains the API key')
+    same(ampFailCompleted, 0, 'failed amp submission never calls onComplete')
+    notOk(existsSync(join(ampFailEnv.DSH_HOME, 'provider-agent-auth', 'amp', ampFailJob.snapshot().accountId)), 'failed amp submission cleans up the temp account dir')
+
+    // Exit 0 without credentials.json is still a failure.
+    const ampNoFileEnv = makeEnv('amp-stdin-no-file')
+    const ampNoFileJob = startExternalLoginFlowJob({
+      spec: ampSpec,
+      entry: { enabled: true, command: '', active: '', accounts: [] },
+      label: 'Amp No Credentials',
+      env: { ...ampNoFileEnv, AMP_MOCK_MODE: 'no-file' },
+      launchOverride: { command: process.execPath, args: [ampMock, '--setup'], source: 'custom', cliPresent: true },
+    })
+    await ampNoFileJob.waitInitial(2500)
+    const ampNoFileResult = await ampNoFileJob.submit('amp_key_without_marker_456')
+    same(ampNoFileResult.status, 'failed', 'exit 0 without credentials.json does not authenticate')
+    includes(ampNoFileResult.error, 'exit 0')
+    excludes(ampNoFileResult.error, 'amp_key_without_marker_456')
+    notOk(existsSync(join(ampNoFileEnv.DSH_HOME, 'provider-agent-auth', 'amp', ampNoFileJob.snapshot().accountId)), 'missing credentials.json cleans the temp account dir')
+
+    // -----------------------------------------------------------------------
+    // 19d. Real HTTP route: login-flow-start -> login-flow-submit -> login-flow-status.
+    // -----------------------------------------------------------------------
+    const routeRoot = join(fixRoot, 'amp-route')
+    const routeDsh = join(routeRoot, 'dsh')
+    mkdirSync(routeDsh, { recursive: true })
+    const routeRecord = join(routeRoot, 'amp-route-record.jsonl')
+    const routeMock = join(routeRoot, 'mock-amp-acp-route.mjs')
+    writeAmpMock(routeMock, JSON.stringify(routeRecord))
+    const wrapperDir = join(routeRoot, 'wrapper')
+    mkdirSync(wrapperDir, { recursive: true })
+    let wrapperPath
+    if (process.platform === 'win32') {
+      wrapperPath = join(wrapperDir, 'amp-acp.cmd')
+      writeFileSync(wrapperPath, ['@echo off', `"${process.execPath}" "${routeMock}" %*`, ''].join('\r\n'))
+    } else {
+      wrapperPath = join(wrapperDir, 'amp-acp')
+      writeFileSync(wrapperPath, `#!/bin/sh\nexec "${process.execPath}" "${routeMock}" "$@"\n`)
+      chmodSync(wrapperPath, 0o755)
+    }
+    const routeEnv = { ...process.env, DSH_HOME: routeDsh }
+    const routeStore = mutateExternalAgentStore(
+      defaultExternalAgentStore(),
+      { action: 'enable', provider: 'amp', command: wrapperPath },
+      routeEnv,
+      process.platform,
+    )
+    saveExternalAgentStore(routeStore, routeEnv)
+    const previousRouteDshHome = process.env.DSH_HOME
+    const routeRoutes = new Map()
+    const routeDisposers = []
+    const routeChild = {
+      effect(fn) {
+        const dispose = fn()
+        if (typeof dispose === 'function') routeDisposers.push(dispose)
+        return () => {}
+      },
+      connection: {
+        fetch: {
+          register(route) {
+            routeRoutes.set(route.path, route)
+            return () => routeRoutes.delete(route.path)
+          },
+        },
+      },
+    }
+    const routeEditor = { entries: () => [], async edit() {} }
+    process.env.DSH_HOME = routeDsh
+    try {
+      externalAgentsModule.registerExternalAgents({
+        logger: { info() {}, warn() {}, error() {} },
+        get(name) { return name === 'configEditor' ? routeEditor : undefined },
+        configEditor: routeEditor,
+        inject(deps, callback) {
+          if (deps.includes('connection') && !deps.includes('configEditor')) callback(routeChild)
+        },
+      })
+      const route = routeRoutes.get('/api/provider-external-agents')
+      ok(route !== undefined, 'registerExternalAgents publishes /api/provider-external-agents for Amp route test')
+      const callRoute = async (method, body) => {
+        const response = await route.fetch(new Request('http://local/api/provider-external-agents', {
+          method,
+          ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+        }))
+        return { status: response.status, body: await response.json() }
+      }
+      const postRoute = (body) => callRoute('POST', body)
+      let routeResponse = await postRoute({ action: 'login-flow-submit', provider: 'amp', code: 'amp_route_key_zyx987' })
+      same(routeResponse.status, 400, 'login-flow-submit without a pending job returns HTTP 400')
+      same(routeResponse.body.ok, false)
+      same(routeResponse.body.error, '当前没有等待提交凭据的登录流程。')
+
+      routeResponse = await postRoute({ action: 'login-flow-start', provider: 'amp', label: 'Amp Route' })
+      same(routeResponse.status, 200, 'Amp login-flow-start returns HTTP 200')
+      same(routeResponse.body.ok, true)
+      same(routeResponse.body.login?.status, 'waiting')
+      same(routeResponse.body.login?.strategy, 'cli-stdin-secret')
+      same(routeResponse.body.login?.mode, 'manual')
+      same(routeResponse.body.login?.authUrl, 'https://ampcode.com/settings')
+      same(routeResponse.body.login?.inputPlaceholder, '粘贴 Amp API Key')
+      same(routeResponse.body.login?.submitLabel, '保存并添加')
+
+      routeResponse = await postRoute({ action: 'login-flow-submit', provider: 'amp', code: '   ' })
+      same(routeResponse.status, 200, 'empty API key submit returns HTTP 200 with a validation error')
+      same(routeResponse.body.ok, false)
+      same(routeResponse.body.authenticated, false)
+      same(routeResponse.body.error, 'API Key 不能为空。')
+      same(routeResponse.body.login?.status, 'waiting')
+      const pendingAfterEmpty = await postRoute({ action: 'login-flow-status', provider: 'amp' })
+      same(pendingAfterEmpty.body.login?.status, 'waiting', 'empty submit keeps the route job pending')
+
+      const routeKey = 'amp_route_key_zyx987'
+      routeResponse = await postRoute({ action: 'login-flow-submit', provider: 'amp', code: ` ${routeKey} ` })
+      same(routeResponse.status, 200, 'valid API key submit returns HTTP 200')
+      same(routeResponse.body.ok, true, `expected route submit ok; got ${JSON.stringify(routeResponse.body).slice(0, 500)}`)
+      same(routeResponse.body.authenticated, true)
+      same(routeResponse.body.login?.status, 'authenticated')
+      same(routeResponse.body.error, undefined)
+      excludes(JSON.stringify(routeResponse.body), routeKey, 'login-flow-submit response never echoes the API key')
+      const routeAmpRow = routeResponse.body.providers?.find((row) => row.id === 'amp')
+      same(routeAmpRow?.accounts?.length, 1, 'Amp route submit commits exactly one account')
+      same(routeAmpRow?.accounts?.[0]?.authPresent, true, 'Amp route account reports authPresent from credentials.json')
+      same(routeAmpRow?.accounts?.[0]?.label, 'Amp Route')
+      excludes(JSON.stringify(routeAmpRow), routeKey, 'Amp route provider snapshot never contains the API key')
+      const routeRecordEntries = readFileSync(routeRecord, 'utf8').trim().split(/\r?\n/).map((line) => JSON.parse(line))
+      same(routeRecordEntries.length, 1, 'amp-acp --setup spawned exactly once for the valid route submission')
+      eq(routeRecordEntries[0].argv, ['--setup'], 'resolved login launch passes --setup to the configured amp-acp wrapper')
+      same(routeRecordEntries[0].input, routeKey, 'route submission trims and pipes the API key over stdin')
+      excludes(readFileSync(join(routeDsh, 'provider-agents.json'), 'utf8'), routeKey, 'route-persisted provider store never contains the API key')
+      const statusAfterSuccess = await postRoute({ action: 'login-flow-submit', provider: 'amp', code: routeKey })
+      same(statusAfterSuccess.status, 400, 'submit after the authenticated job is cleared returns HTTP 400')
+      same(statusAfterSuccess.body.error, '当前没有等待提交凭据的登录流程。')
+    } finally {
+      process.env.DSH_HOME = previousRouteDshHome
+      for (const dispose of routeDisposers.reverse()) { try { dispose() } catch {} }
+    }
+  })
+
+  // =========================================================================
+  // 20. Real CLI contracts: Auggie headless, Factory Droid ACP device auth,
+  //     Copilot plaintext isolated homes, Windows npx via Node, reasoning defaults
+  // =========================================================================
+  await runSection('20. Real CLI contracts: Auggie headless, Droid ACP auth/keyring, Copilot plaintext homes, Windows npx via Node, ACP reasoning defaults', async () => {
+    const platform = process.platform
+
+    // --- Auggie: headless login exits after auth instead of launching the TUI.
+    const auggie = externalAgentSpec('auggie')
+    eq([...auggie.loginArgs], ['auth', 'login', '--headless'], 'Auggie loginArgs keep the CLI headless')
+    same(auggie.loginCommandText, 'auggie auth login --headless')
+    eq([...auggie.loginFlow.args], ['auth', 'login', '--headless'], 'Auggie loginFlow args include --headless')
+    same(auggie.loginFlow.strategy, 'cli-browser')
+    same(auggie.loginFlow.autoOpensBrowser, true)
+
+    // --- Factory Droid: native ACP device-pairing auth, v2 markers, keyring isolation.
+    const factory = externalAgentSpec('factory-droid')
+    eq([...factory.loginArgs], [], 'factory-droid does not call the nonexistent droid login subcommand')
+    same(factory.loginCommandText, 'droid')
+    same(factory.loginFlow.strategy, 'acp-auth')
+    same(factory.loginFlow.autoOpensBrowser, false)
+    eq([...factory.loginFlow.args], [])
+    eq([...factory.acpAuthMethods], [{ id: 'device-pairing', label: 'Factory 浏览器设备码登录' }])
+    eq([...factory.loginFlow.methods], [{
+      id: 'device-pairing',
+      label: 'Factory 浏览器设备码登录',
+      strategy: 'acp-auth',
+      autoOpensBrowser: false,
+    }])
+    eq([...factory.authMarkers], [
+      '.factory/.dsh-auth-ok',
+      '.factory/auth.v2.file',
+      '.factory/auth.encrypted',
+      '.factory/auth.json',
+      '.factory/config.json',
+    ], 'factory-droid recognizes the ACP receipt and v2 auth files')
+
+    const droidHome = join(ROOT, 'droid-isolated-home')
+    const droidAccount = { id: 'work', label: 'Work', source: 'isolated', system: false, home: droidHome }
+    for (const hostPlatform of ['win32', 'linux', 'darwin']) {
+      eq(
+        accountIsolationEnv(factory, droidAccount, hostPlatform),
+        { HOME: droidHome, USERPROFILE: droidHome, FACTORY_DISABLE_KEYRING: '1' },
+        `Factory Droid isolated env disables the shared OS keyring on ${hostPlatform}`,
+      )
+    }
+    eq(accountIsolationEnv(factory, { id: 'host', source: 'synced', system: false, home: '' }, 'linux'), {}, 'synced Droid account keeps host env')
+    const droidProjected = buildExternalAgentsUpstreamConfig({}, {
+      version: 1,
+      providers: {
+        'factory-droid': { enabled: true, command: '', active: 'work', accounts: [droidAccount] },
+      },
+      managedRouteKeys: [],
+    }, launchEnv({ DSH_HOME: join(ROOT, 'droid-projection-dsh') }), platform)
+    same(
+      droidProjected.config.agents['factory-droid'].env.FACTORY_DISABLE_KEYRING,
+      '1',
+      'projected Droid profile carries FACTORY_DISABLE_KEYRING=1',
+    )
+
+    // Every Droid auth marker counts; opaque non-JSON files never break identity parsing.
+    const droidMarkers = [
+      ['.factory/.dsh-auth-ok', JSON.stringify({ authenticatedAt: '2026-01-01T00:00:00.000Z', methodId: 'device-pairing' })],
+      ['.factory/auth.v2.file', 'opaque-v2-auth-material-must-not-leak'],
+      ['.factory/auth.encrypted', 'opaque-encrypted-auth-material-must-not-leak'],
+      ['.factory/auth.json', '{"note":"not an identity document"}'],
+      ['.factory/config.json', '{"theme":"dark"}'],
+    ]
+    for (const [index, [marker, content]] of droidMarkers.entries()) {
+      const markerHome = join(ROOT, 'droid-marker-homes', String(index))
+      mkdirSync(join(markerHome, '.factory'), { recursive: true })
+      writeFileSync(join(markerHome, marker), content, 'utf8')
+      const auth = inspectExternalAccountAuth(factory, { id: 'work', label: 'Work', source: 'isolated', system: false, home: markerHome }, launchEnv(), platform)
+      eq(auth, { authPresent: true }, `factory-droid recognizes ${marker}`)
+      excludes(JSON.stringify(auth), 'must-not-leak')
+    }
+    const emptyDroidHome = join(ROOT, 'droid-empty-home')
+    mkdirSync(emptyDroidHome, { recursive: true })
+    eq(inspectExternalAccountAuth(factory, { id: 'work', label: 'Work', source: 'isolated', system: false, home: emptyDroidHome }, launchEnv(), platform), { authPresent: false }, 'empty Droid home is not authenticated')
+
+    // Real ACP authenticate against a mock Factory ACP server: captures deviceCode
+    // from stderr / plain stdout / ACP notification and writes the non-secret receipt.
+    const mockFactoryAcp = join(ROOT, 'mock-factory-acp-auth.mjs')
+    writeFileSync(
+      mockFactoryAcp,
+      [
+        "import { createInterface } from 'node:readline'",
+        "const channel = process.env.MOCK_DEVICE_CHANNEL || 'stderr'",
+        "const codes = { stderr: 'STDE-1234', stdout: 'STDO-2345', notification: 'NOTF-3456' }",
+        'const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })',
+        "rl.on('line', (line) => {",
+        '  let msg',
+        '  try { msg = JSON.parse(line) } catch { return }',
+        "  if (msg.method === 'initialize') {",
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }) + '\\n')",
+        '    return',
+        '  }',
+        "  if (msg.method === 'authenticate') {",
+        '    const code = codes[channel]',
+        "    if (channel === 'stderr') process.stderr.write(`Factory login: enter one-time code ${code} at https://factory.test/device\\n`)",
+        "    if (channel === 'stdout') process.stdout.write(`User code: ${code}\\n`)",
+        "    if (channel === 'notification') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: '_factory/device', params: { message: `Enter one-time code ${code} at https://factory.test/device` } }) + '\\n')",
+        "    setTimeout(() => { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }) + '\\n') }, 80)",
+        '  }',
+        '})',
+        '',
+      ].join('\n'),
+    )
+    const droidLoginDsh = join(ROOT, 'droid-acp-login-dsh')
+    const droidLoginEnv = launchEnv({ DSH_HOME: droidLoginDsh })
+    let droidBatchShim = ''
+    if (platform === 'win32') {
+      // On Windows one channel runs through a real .cmd shim in a directory
+      // with spaces, proving startExternalAcpLoginJob uses prepareCommandSpawn.
+      const shimDir = join(ROOT, 'droid login shim with space')
+      mkdirSync(shimDir, { recursive: true })
+      droidBatchShim = join(shimDir, 'factory acp login.cmd')
+      writeFileSync(droidBatchShim, `@echo off\r\n"${process.execPath}" "${mockFactoryAcp}" %*\r\n`, 'utf8')
+    }
+    for (const [channel, expectedCode] of [['stderr', 'STDE-1234'], ['stdout', 'STDO-2345'], ['notification', 'NOTF-3456']]) {
+      let committedDroid = null
+      const launchOverride = platform === 'win32' && channel === 'stdout'
+        ? { command: droidBatchShim, args: [], source: 'custom', cliPresent: true }
+        : { command: process.execPath, args: [mockFactoryAcp], source: 'custom', cliPresent: true }
+      const entry = { enabled: true, command: '', active: '', accounts: [] }
+      const label = `Droid ${channel}`
+      const onComplete = async (payload) => {
+        committedDroid = payload
+        return { label: payload.rawLabel || 'Factory Droid' }
+      }
+      const jobEnv = { ...droidLoginEnv, MOCK_DEVICE_CHANNEL: channel }
+      const job = channel === 'notification'
+        ? startExternalLoginFlowJob({ spec: factory, entry, label, env: jobEnv, launchOverride, onComplete })
+        : startExternalAcpLoginJob({ spec: factory, entry, label, methodId: 'device-pairing', env: jobEnv, launchOverride, onComplete })
+      same(job.snapshot().strategy, 'acp-auth', `Factory flow routes through acp-auth (${channel})`)
+      same(job.snapshot().methodId, 'device-pairing', `Factory acp-auth selects device-pairing (${channel})`)
+      const codeDeadline = Date.now() + 5000
+      while (job.snapshot().deviceCode !== expectedCode && job.status === 'waiting' && Date.now() < codeDeadline) await sleep(20)
+      same(job.snapshot().deviceCode, expectedCode, `Factory acp-auth captures deviceCode from ${channel}`)
+      const doneDeadline = Date.now() + 5000
+      while (job.status === 'waiting' && Date.now() < doneDeadline) await sleep(20)
+      same(job.status, 'authenticated', `Factory acp-auth authenticates (${channel}): ${JSON.stringify(job.snapshot())}`)
+      ok(committedDroid !== null && committedDroid.isNew === true, `Factory onComplete receives a new account payload (${channel})`)
+      same(committedDroid.methodId, 'device-pairing')
+      same(job.snapshot().deviceCode, expectedCode, `Factory snapshot keeps the captured deviceCode (${channel})`)
+      const receiptPath = join(committedDroid.targetAccount.home, '.factory', '.dsh-auth-ok')
+      ok(existsSync(receiptPath), `Factory acp-auth writes .factory/.dsh-auth-ok receipt (${channel})`)
+      const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'))
+      same(receipt.methodId, 'device-pairing', `Factory receipt records the authenticate method (${channel})`)
+      ok(typeof receipt.authenticatedAt === 'string' && !Number.isNaN(Date.parse(receipt.authenticatedAt)), `Factory receipt records an ISO timestamp (${channel})`)
+      eq(inspectExternalAccountAuth(factory, committedDroid.targetAccount, droidLoginEnv, platform), { authPresent: true }, `Factory receipt marks the isolated account authenticated (${channel})`)
+    }
+
+    // --- GitHub Copilot: per-home plaintext config, and that seed alone is not a login.
+    const copilot = externalAgentSpec('github-copilot')
+    const copilotDsh = join(ROOT, 'copilot-seed-dsh')
+    const copilotDshEnv = launchEnv({ DSH_HOME: copilotDsh })
+    const seededStore = mutateExternalAgentStore(defaultExternalAgentStore(), {
+      action: 'add-account',
+      provider: 'github-copilot',
+      label: 'Plain Work',
+    }, copilotDshEnv, platform)
+    const copilotAccount = seededStore.providers['github-copilot'].accounts[0]
+    const copilotConfigPath = join(copilotAccount.home, 'config.json')
+    ok(existsSync(copilotConfigPath), 'isolated Copilot account creation seeds config.json')
+    eq(JSON.parse(readFileSync(copilotConfigPath, 'utf8')), { storeTokenPlaintext: true }, 'seeded Copilot config enables per-home plaintext token storage only')
+    if (platform !== 'win32') same(statSync(copilotConfigPath).mode & 0o777, 0o600, 'POSIX Copilot config is written with mode 0600')
+    eq(inspectExternalAccountAuth(copilot, copilotAccount, copilotDshEnv, platform), { authPresent: false }, 'seeded Copilot config with only storeTokenPlaintext is not reported as logged in')
+    const seededSnap = snapshotExternalAgents(seededStore, copilotDshEnv, platform)
+    same(
+      seededSnap.find((row) => row.id === 'github-copilot')?.accounts?.[0]?.authPresent,
+      false,
+      'provider snapshot reports the seeded Copilot account as not logged in',
+    )
+
+    const writeCopilotConfig = (value) => writeFileSync(copilotConfigPath, JSON.stringify(value), 'utf8')
+    for (const key of ['copilot_tokens', 'tokens', 'oauth_token', 'token']) {
+      writeCopilotConfig({ storeTokenPlaintext: true, [key]: key === 'copilot_tokens' || key === 'tokens' ? { session: 'opaque-token-must-not-leak' } : 'opaque-token-must-not-leak' })
+      const tokenAuth = inspectExternalAccountAuth(copilot, copilotAccount, copilotDshEnv, platform)
+      eq(tokenAuth, { authPresent: true }, `Copilot config.json ${key} entry marks auth present without exposing identity`)
+      excludes(JSON.stringify(tokenAuth), 'opaque-token-must-not-leak')
+    }
+    writeCopilotConfig({ storeTokenPlaintext: true, copilot_tokens: {} })
+    same(inspectExternalAccountAuth(copilot, copilotAccount, copilotDshEnv, platform).authPresent, false, 'empty Copilot token container is not a login')
+    writeCopilotConfig({ storeTokenPlaintext: true, logged_in_users: [{ login: 'work-octocat' }] })
+    eq(
+      inspectExternalAccountAuth(copilot, copilotAccount, copilotDshEnv, platform),
+      { authPresent: true, publicLabel: 'work-octocat', identityKey: 'copilot:work-octocat' },
+      'Copilot logged_in_users marks auth present with public identity',
+    )
+    writeCopilotConfig({ storeTokenPlaintext: true, last_logged_in_user: { login: 'main-octocat', host: 'https://github.com' } })
+    eq(
+      inspectExternalAccountAuth(copilot, copilotAccount, copilotDshEnv, platform),
+      { authPresent: true, publicLabel: 'main-octocat', identityKey: 'copilot:main-octocat' },
+      'Copilot last_logged_in_user marks auth present with trimmed public identity',
+    )
+    for (const marker of ['hosts.json', 'auth.json']) {
+      const markerHome = join(ROOT, 'copilot-marker-homes', marker)
+      mkdirSync(markerHome, { recursive: true })
+      writeFileSync(join(markerHome, marker), JSON.stringify({ github: { token: 'opaque-host-token-must-not-leak' } }), 'utf8')
+      const markerAuth = inspectExternalAccountAuth(copilot, { id: 'work', label: 'Work', source: 'isolated', system: false, home: markerHome }, launchEnv(), platform)
+      eq(markerAuth, { authPresent: true }, `Copilot non-empty ${marker} still marks auth present`)
+      excludes(JSON.stringify(markerAuth), 'opaque-host-token-must-not-leak')
+    }
+    const existingCopilotHome = join(ROOT, 'copilot-existing-config')
+    mkdirSync(existingCopilotHome, { recursive: true })
+    const existingCopilotConfig = { storeTokenPlaintext: false, last_logged_in_user: { login: 'keep-me' } }
+    writeFileSync(join(existingCopilotHome, 'config.json'), JSON.stringify(existingCopilotConfig), 'utf8')
+    ensureExternalAccountHome(copilot, existingCopilotHome, platform)
+    eq(JSON.parse(readFileSync(join(existingCopilotHome, 'config.json'), 'utf8')), existingCopilotConfig, 'existing Copilot config.json is never overwritten')
+
+    // --- Windows npx fallback resolves npx.cmd in a spaced path to node + npx-cli.js.
+    if (platform === 'win32') {
+      const npxBin = join(ROOT, 'win npx bin')
+      const npxCli = join(npxBin, 'node_modules', 'npm', 'bin', 'npx-cli.js')
+      mkdirSync(join(npxBin, 'node_modules', 'npm', 'bin'), { recursive: true })
+      writeFileSync(npxCli, '// fake npx cli entry\n', 'utf8')
+      const npxCmd = join(npxBin, 'npx.cmd')
+      writeFileSync(npxCmd, '@echo off\r\n', 'utf8')
+      const npxEnv = launchEnv({ PATH: npxBin, DSH_HOME: join(ROOT, 'npx-dsh') })
+      eq(
+        resolveExternalAgentLaunch(copilot, '', npxEnv, 'win32'),
+        { command: process.execPath, args: [npxCli, '-y', '@github/copilot', '--acp', '--stdio'], source: 'npx', cliPresent: true },
+        'Windows npx.cmd fallback in a spaced path runs npx-cli.js through Node',
+      )
+      eq(
+        resolveExternalAgentLaunch(factory, '', npxEnv, 'win32'),
+        { command: process.execPath, args: [npxCli, '-y', 'droid', 'exec', '--output-format', 'acp-daemon'], source: 'npx', cliPresent: true },
+        'Windows Droid npx fallback uses the same node npx-cli.js dispatch',
+      )
+
+      // cli-device login spawn through a real .cmd shim in a spaced directory.
+      const copilotFlowMock = join(ROOT, 'mock-copilot-cmd-flow.mjs')
+      writeFileSync(copilotFlowMock, [
+        "import { mkdirSync, writeFileSync } from 'node:fs'",
+        "import { join } from 'node:path'",
+        "process.stdout.write('Visit https://github.com/login/device and enter one-time code: WXYZ-9876\\n')",
+        "setTimeout(() => {",
+        "  const home = process.env.COPILOT_HOME || ''",
+        "  mkdirSync(home, { recursive: true })",
+        "  writeFileSync(join(home, 'config.json'), JSON.stringify({ last_logged_in_user: { login: 'cmd-octo' } }))",
+        '  process.exit(0)',
+        '}, 120)',
+        '',
+      ].join('\n'))
+      const flowShimDir = join(ROOT, 'copilot device shim with space')
+      mkdirSync(flowShimDir, { recursive: true })
+      const flowCmd = join(flowShimDir, 'copilot login mock.cmd')
+      writeFileSync(flowCmd, `@echo off\r\n"${process.execPath}" "${copilotFlowMock}" %*\r\n`, 'utf8')
+      let flowCommitted = null
+      const flowJob = startExternalLoginFlowJob({
+        spec: copilot,
+        entry: { enabled: true, command: '', active: '', accounts: [] },
+        label: 'Cmd Copilot',
+        env: launchEnv({ DSH_HOME: join(ROOT, 'copilot-flow-dsh') }),
+        launchOverride: { command: flowCmd, args: [], source: 'custom', cliPresent: true },
+        onComplete: async (payload) => {
+          flowCommitted = payload
+          return { label: payload.rawLabel || payload.publicName || 'GitHub Copilot' }
+        },
+      })
+      const flowInit = await flowJob.waitInitial(3000)
+      same(flowInit.deviceCode, 'WXYZ-9876', 'cli-device login through a .cmd shim in a spaced path captures the device code')
+      const flowDeadline = Date.now() + 5000
+      while (flowJob.status === 'waiting' && Date.now() < flowDeadline) await sleep(20)
+      same(flowJob.status, 'authenticated', `cli-device login through a .cmd shim authenticates: ${JSON.stringify(flowJob.snapshot())}`)
+      same(flowCommitted?.publicName, 'cmd-octo', 'cli-device login through a .cmd shim reads the Copilot public login')
+    }
+
+    // --- ACP re-projection preserves user reasoning defaults on external profiles.
+    const reasoningEnv = launchEnv({ DSH_HOME: join(ROOT, 'reasoning-projection-dsh') })
+    const reasoningAccountHome = join(ROOT, 'reasoning-copilot-home')
+    mkdirSync(reasoningAccountHome, { recursive: true })
+    const reasoningStore = {
+      version: 1,
+      providers: {
+        'github-copilot': {
+          enabled: true,
+          command: '',
+          active: 'work',
+          accounts: [{ id: 'work', label: 'Work', home: reasoningAccountHome, source: 'isolated', system: false }],
+        },
+      },
+      managedRouteKeys: [],
+    }
+    const userProfile = { name: 'Mine', command: 'my-agent' }
+    const baseline = buildExternalAgentsUpstreamConfig({ agents: { 'my-custom': userProfile } }, reasoningStore, reasoningEnv, platform)
+    const baselineProfile = baseline.config.agents['github-copilot']
+    const configuredProfile = {
+      ...baselineProfile,
+      defaultReasoningEffort: 'high',
+      modelDefaultReasoningEfforts: { 'gpt-5.2': 'high', 'gpt-5-mini': 'low' },
+    }
+    const reprojected = buildExternalAgentsUpstreamConfig({
+      ...baseline.config,
+      agents: { ...baseline.config.agents, 'github-copilot': configuredProfile },
+    }, { ...reasoningStore, managedRouteKeys: baseline.managedRouteKeys }, reasoningEnv, platform)
+    const keptProfile = reprojected.config.agents['github-copilot']
+    same(keptProfile.defaultReasoningEffort, 'high', 'external ACP re-projection preserves defaultReasoningEffort')
+    eq(keptProfile.modelDefaultReasoningEfforts, { 'gpt-5.2': 'high', 'gpt-5-mini': 'low' }, 'external ACP re-projection preserves modelDefaultReasoningEfforts')
+    notOk(keptProfile.modelDefaultReasoningEfforts === configuredProfile.modelDefaultReasoningEfforts, 'preserved modelDefaultReasoningEfforts map is copied')
+    same(keptProfile.name, configuredProfile.name, 'profile identity fields are still rebuilt')
+    ok(Array.isArray(keptProfile.args) && keptProfile.args[0].endsWith('external-acp-proxy.js'), 'profile is still re-projected onto the real proxy')
+    same(reprojected.config.agents['my-custom'], userProfile, 'unrelated hand-written profile stays untouched')
+    eq(configuredProfile.args, baselineProfile.args, 'input previous profile was not mutated')
+
+    // Orphan cleanup without recorded managedRouteKeys also keeps the defaults.
+    const orphanReprojected = buildExternalAgentsUpstreamConfig({
+      agents: { 'github-copilot': configuredProfile, 'my-custom': userProfile },
+    }, { ...reasoningStore, managedRouteKeys: [] }, reasoningEnv, platform)
+    same(orphanReprojected.config.agents['github-copilot'].defaultReasoningEffort, 'high', 'orphan clean-up + rebuild preserves defaultReasoningEffort')
+    eq(orphanReprojected.config.agents['github-copilot'].modelDefaultReasoningEfforts, { 'gpt-5.2': 'high', 'gpt-5-mini': 'low' }, 'orphan clean-up + rebuild preserves modelDefaultReasoningEfforts')
+  })
 }
 
 function kiroSpec() {
@@ -4044,7 +5015,7 @@ try {
 
 if (process.exitCode !== 1) {
   console.log('')
-  console.log(`Sections passed: ${sections.length}/18`)
+  console.log(`Sections passed: ${sections.length}/20`)
   console.log(`Assertions passed: ${passed}`)
   console.log(`CLI discovery: ${JSON.stringify(evidence.cli)}`)
   console.log(`Store CRUD: ${JSON.stringify(evidence.store)}`)

@@ -461,7 +461,11 @@ try {
 
     const baseConfig = {
       agents: {
-        grok: { name: 'stale grok profile' },
+        grok: {
+          name: 'stale grok profile',
+          defaultReasoningEffort: 'high',
+          modelDefaultReasoningEfforts: { 'grok-code-fast-1': 'high' },
+        },
         'grok-old': { name: 'stale old grok profile' },
         other: { name: 'keep-other', command: 'other-bin' },
       },
@@ -544,6 +548,8 @@ try {
       ], `${label}: node mode args carry the managed entry path and proxy`)
       same(config.agents.grok.env.GROK_HOME, active.home, `${label}: GROK_HOME matches the active account`)
       same(config.agents.grok.env.GROK_SUBAGENTS, '0', `${label}: subagents stay disabled`)
+      same(config.agents.grok.defaultReasoningEffort, 'high', `${label}: defaultReasoningEffort survives re-projection`)
+      deepSame(config.agents.grok.modelDefaultReasoningEfforts, { 'grok-code-fast-1': 'high' }, `${label}: modelDefaultReasoningEfforts survives re-projection`)
       same(config.aiApproval, true, `${label}: aiApproval is preserved`)
       same(config.createAgentSessionTool, true, `${label}: createAgentSessionTool is preserved`)
       same(config.highRiskAction, 'ask', `${label}: highRiskAction is preserved`)
@@ -723,9 +729,18 @@ try {
       }),
       'qoder': (home) => ({ HOME: home, USERPROFILE: home }),
       'auggie': (home) => ({ HOME: home, USERPROFILE: home }),
-      'amp': (home) => ({ XDG_DATA_HOME: home }),
-      'factory-droid': (home) => ({ HOME: home, USERPROFILE: home }),
-      'junie': (home) => ({ HOME: home, USERPROFILE: home }),
+      'amp': (home, platform) => ({
+        HOME: home,
+        USERPROFILE: home,
+        XDG_CONFIG_HOME: join(home, '.config'),
+        XDG_DATA_HOME: join(home, '.local', 'share'),
+        XDG_CACHE_HOME: join(home, '.cache'),
+        ...(platform === 'win32'
+          ? { APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') }
+          : {}),
+      }),
+      'factory-droid': (home) => ({ HOME: home, USERPROFILE: home, FACTORY_DISABLE_KEYRING: '1' }),
+      'junie': (home) => ({ HOME: home, USERPROFILE: home, JAVA_TOOL_OPTIONS: `-Duser.home=${home}` }),
       'muse-code': (home) => ({ HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config') }),
     }
     deepSame(Object.keys(isoExpectations).sort(), [...ids].sort(), 'isolation expectations cover exactly the 10 official Agents')
@@ -801,15 +816,15 @@ try {
     }
 
     const markerFor = {
-      'github-copilot': (home) => join(home, 'config.json'),
+      'github-copilot': (home) => join(home, 'hosts.json'),
       'codebuddy': (home) => join(home, 'settings.json'),
       'kiro': (home) => join(home, 'auth.db'),
       'devin': (home) => join(home, 'devin', 'credentials.toml'),
-      'qoder': (home) => join(home, '.qoder', 'auth.json'),
+      'qoder': (home) => join(home, '.qoder', '.auth', 'user'),
       'auggie': (home) => join(home, '.augment', 'session.json'),
-      'amp': (home) => join(home, 'amp', 'secrets.json'),
+      'amp': (home) => join(home, '.config', 'amp-acp', 'credentials.json'),
       'factory-droid': (home) => join(home, '.factory', 'auth.json'),
-      'junie': (home) => join(home, '.junie', 'auth.json'),
+      'junie': (home) => join(home, '.junie', '.dsh-auth-ok'),
       'muse-code': (home) => join(home, '.config', 'muse', 'auth.json'),
     }
     deepSame(Object.keys(markerFor).sort(), [...ids].sort(), 'readiness fixtures cover exactly the 10 official Agents')
@@ -874,6 +889,83 @@ try {
     scheduler.dispose()
     await new Promise((resolve) => setTimeout(resolve, 100))
     same(fired, 0, 'dispose() clears a real pending projection timer before its callback fires')
+  }
+
+  // -------------------------------------------------------------------------
+  // 10. Real CLI regressions: Auggie headless auth, Factory Droid ACP
+  //     device-pairing / keyring isolation, Copilot isolated plaintext homes
+  // -------------------------------------------------------------------------
+  {
+    const auggie = externalAgents.externalAgentSpec('auggie')
+    deepSame([...auggie.loginArgs], ['auth', 'login', '--headless'], 'auggie loginArgs keeps the CLI headless so it exits after auth')
+    same(auggie.loginCommandText, 'auggie auth login --headless', 'auggie login command hint includes --headless')
+    deepSame([...auggie.loginFlow.args], ['auth', 'login', '--headless'], 'auggie loginFlow args include --headless')
+    same(auggie.loginFlow.strategy, 'cli-browser', 'auggie stays a browser OAuth CLI flow')
+
+    const droid = externalAgents.externalAgentSpec('factory-droid')
+    deepSame([...droid.loginArgs], [], 'factory-droid no longer passes a nonexistent login subcommand')
+    same(droid.loginCommandText, 'droid', 'factory-droid command hint is the bare droid CLI')
+    same(droid.loginFlow.strategy, 'acp-auth', 'factory-droid authenticates through native ACP authenticate')
+    same(droid.loginFlow.autoOpensBrowser, false, 'factory-droid acp-auth leaves browser opening to the Host')
+    deepSame([...droid.loginFlow.args], [], 'factory-droid acp-auth has no CLI args')
+    deepSame(droid.acpAuthMethods.map((method) => method.id), ['device-pairing'], 'factory-droid exposes the device-pairing ACP auth method')
+    deepSame([...droid.loginFlow.methods], [{
+      id: 'device-pairing',
+      label: 'Factory 浏览器设备码登录',
+      strategy: 'acp-auth',
+      autoOpensBrowser: false,
+    }], 'factory-droid login flow method mirrors the ACP device-pairing method')
+    deepSame([...droid.authMarkers], [
+      '.factory/.dsh-auth-ok',
+      '.factory/auth.v2.file',
+      '.factory/auth.encrypted',
+      '.factory/auth.json',
+      '.factory/config.json',
+    ], 'factory-droid recognizes the ACP receipt and v2 auth files')
+    for (const marker of ['.factory/.dsh-auth-ok', '.factory/auth.v2.file', '.factory/auth.encrypted']) {
+      const markerHome = join(ROOT, 'droid-markers', marker.replace(/[^a-z0-9]+/gi, '-'))
+      mkdirSync(join(markerHome, '.factory'), { recursive: true })
+      writeFileSync(join(markerHome, marker), 'opaque-auth-marker', 'utf8')
+      same(
+        externalAgents.inspectExternalAccountAuth(droid, { id: 'work', home: markerHome, source: 'isolated', system: false }, {}, process.platform).authPresent,
+        true,
+        `factory-droid: ${marker} marks auth present`,
+      )
+    }
+
+    const copilot = externalAgents.externalAgentSpec('github-copilot')
+    const copilotEnv = { ...process.env, DSH_HOME: join(ROOT, 'copilot-seed-dsh') }
+    const seededStore = externalAgents.mutateExternalAgentStore(
+      externalAgents.defaultExternalAgentStore(),
+      { action: 'add-account', provider: 'github-copilot', label: 'Seed Work' },
+      copilotEnv,
+      process.platform,
+    )
+    const copilotAccount = seededStore.providers['github-copilot'].accounts[0]
+    const copilotConfig = join(copilotAccount.home, 'config.json')
+    check(existsSync(copilotConfig), 'Copilot isolated account creation seeds config.json')
+    deepSame(JSON.parse(readFileSync(copilotConfig, 'utf8')), { storeTokenPlaintext: true }, 'Copilot isolated home seeds per-home plaintext token storage')
+    same(
+      externalAgents.inspectExternalAccountAuth(copilot, copilotAccount, copilotEnv, process.platform).authPresent,
+      false,
+      'Copilot seeded config.json with only storeTokenPlaintext is not reported as logged in',
+    )
+    writeFileSync(copilotConfig, JSON.stringify({ storeTokenPlaintext: true, logged_in_users: [{ login: 'work-octo' }] }), 'utf8')
+    deepSame(
+      externalAgents.inspectExternalAccountAuth(copilot, copilotAccount, copilotEnv, process.platform),
+      { authPresent: true, publicLabel: 'work-octo', identityKey: 'copilot:work-octo' },
+      'Copilot config.json logged_in_users marks auth present with public identity',
+    )
+    writeFileSync(copilotConfig, JSON.stringify({ storeTokenPlaintext: true, token: 'opaque-token-must-not-leak' }), 'utf8')
+    const tokenAuth = externalAgents.inspectExternalAccountAuth(copilot, copilotAccount, copilotEnv, process.platform)
+    same(tokenAuth.authPresent, true, 'Copilot config.json token entry marks auth present')
+    check(!JSON.stringify(tokenAuth).includes('opaque-token-must-not-leak'), 'Copilot token value is never returned')
+    writeFileSync(copilotConfig, JSON.stringify({ storeTokenPlaintext: true }), 'utf8')
+    same(
+      externalAgents.inspectExternalAccountAuth(copilot, copilotAccount, copilotEnv, process.platform).authPresent,
+      false,
+      'Copilot config.json without a login or token returns to authPresent=false',
+    )
   }
 } catch (error) {
   failures.push(`unexpected exception: ${error?.stack ?? error}`)

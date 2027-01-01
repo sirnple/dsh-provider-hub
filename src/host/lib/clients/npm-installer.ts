@@ -16,6 +16,7 @@ import {
   readFileHeadSync,
 } from './catalog.js'
 import { resolveWithin } from './archive.js'
+import { prepareCommandSpawn } from '../core/process.js'
 
 /** Prefer running npm-cli.js through the current Node binary to avoid cmd.exe. */
 export function resolveNpmInvocation({ env = process.env, platform = process.platform, execPath = process.execPath }: any = {}): {
@@ -72,12 +73,17 @@ export async function defaultNpmRunner({ spec, prefix, env = process.env, signal
     const finish = (settle: (value: any) => void, value: any): void => { if (settled) return; settled = true; settle(value) }
     let child: any
     try {
-      child = spawn(invocation.command, args, {
+      // The fallback `npm-cmd` branch targets a `.cmd` shim. Route it through
+      // cmd.exe with explicit quoting so paths such as
+      // `C:\Program Files\nodejs\npm.cmd` are not split on the space.
+      const spawnPlan = prepareCommandSpawn(invocation.command, args, platform, { ...process.env, ...env })
+      child = spawn(spawnPlan.command, spawnPlan.args, {
         cwd: prefix,
         env: childEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
-        shell: invocation.shell === true,
+        shell: spawnPlan.shell,
+        windowsVerbatimArguments: spawnPlan.windowsVerbatimArguments,
       })
     } catch (error: any) {
       rejectPromise(fail(500, 'NPM_INSTALL_FAILED', `无法启动 npm：${error.message}`))

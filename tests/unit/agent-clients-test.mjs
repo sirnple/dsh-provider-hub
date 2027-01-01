@@ -1607,13 +1607,16 @@ async function main() {
     }
     const fakeNpx = join(baseline.PATH, platform === 'win32' ? 'npx.cmd' : 'npx')
     writeFileSync(fakeNpx, 'fake npx')
+    const fakeNpxCli = join(baseline.PATH, 'node_modules', 'npm', 'bin', 'npx-cli.js')
+    if (platform === 'win32') {
+      mkdirSync(dirname(fakeNpxCli), { recursive: true })
+      writeFileSync(fakeNpxCli, '// fake npx cli entry\n')
+    }
     const baselineWithNpx = resolveExternalAgentLaunch(githubSpec, '', baseline, platform)
-    eq(baselineWithNpx, {
-      command: fakeNpx,
-      args: ['-y', '@github/copilot', ...(githubSpec.npxArgs ?? githubSpec.acpArgs)],
-      source: 'npx',
-      cliPresent: true,
-    })
+    eq(baselineWithNpx, platform === 'win32'
+      ? { command: process.execPath, args: [fakeNpxCli, ...npxArgs], source: 'npx', cliPresent: true }
+      : { command: fakeNpx, args: npxArgs, source: 'npx', cliPresent: true },
+    'Windows npx.cmd resolves to its sibling npx-cli.js through the current Node binary; POSIX keeps the npx binary')
     same(resolveExternalAgentLaunch(githubSpec, '', baseline, platform).source, 'npx')
     const binarySpec = externalAgentSpec('kiro')
     const binaryMissing = resolveExternalAgentLaunch(binarySpec, '', baseline, platform)
@@ -1677,7 +1680,7 @@ async function main() {
     same(grokEvents[0].job.status, 'succeeded')
 
     // ---- Built-in npmRunner child env: GROK_HOME redirected into the staging prefix ----
-    const runnerEnv = makeZone('grok-default-runner')
+    const runnerEnv = makeZone('grok default runner with space')
     const fakeNpmDir = join(ROOT, 'fake-npm-bin')
     mkdirSync(fakeNpmDir, { recursive: true })
     const fakeNpmScriptPath = join(fakeNpmDir, 'fake-npm-installer.mjs')
@@ -1805,7 +1808,11 @@ async function main() {
 
     const baseConfig = {
       agents: {
-        grok: { name: 'stale grok profile' },
+        grok: {
+          name: 'stale grok profile',
+          defaultReasoningEffort: 'high',
+          modelDefaultReasoningEfforts: { 'grok-code-fast-1': 'high' },
+        },
         'grok-old': { name: 'stale old grok profile' },
         other: { name: 'keep-other', command: 'other-bin' },
       },
@@ -1839,6 +1846,9 @@ async function main() {
     same(projected.agents.grok.env.GROK_HOME, store.accounts[1].home)
     same(projected.agents.grok.env.GROK_SUBAGENTS, '0')
     includes(projected.agents.grok.loginHint, store.accounts[1].home)
+    same(projected.agents.grok.defaultReasoningEffort, 'high', 'managed node projection preserves defaultReasoningEffort')
+    eq(projected.agents.grok.modelDefaultReasoningEfforts, { 'grok-code-fast-1': 'high' }, 'managed node projection preserves modelDefaultReasoningEfforts')
+    notOk(projected.agents.grok.modelDefaultReasoningEfforts === baseConfig.agents.grok.modelDefaultReasoningEfforts, 'preserved modelDefaultReasoningEfforts map is a copy, not an alias')
     same('acct-one' in projected.agents, false, 'inactive Grok account does not get its own route')
     same(baseConfig.agents.grok.name, 'stale grok profile', 'input config was not mutated')
     const singleProjected = buildManagedGrokNodeUpstreamConfig(null, { accounts: [{ id: 'solo', label: 'Solo', active: true, home: '/solo/home' }] }, {}, grokNodeLaunch.managed)
@@ -3443,6 +3453,54 @@ async function main() {
     same(capCache.get(capKeys[capKeys.length - 1])?.version, String(MAX_SYSTEM_VERSION_CACHE), 'newest retained cache entry carries its own probed version')
     const retainedVersions = new Set([...capCache.values()].map((entry) => entry.version))
     same(retainedVersions.size, MAX_SYSTEM_VERSION_CACHE, 'every retained cache entry keeps a distinct probed version')
+  })
+
+  // =========================================================================
+  // 13. Windows batch spawn specs: Grok CLI .cmd/.bat never reaches cmd.exe unquoted
+  // =========================================================================
+  await runSection('13. Windows batch spawn specs for Grok CLI shims and runtime cmd shell flag', async () => {
+    const batchPath = 'C:\\Program Files\\nodejs\\grok.cmd'
+    const args = ['--version', 'arg with space']
+    const spec = grokSpawnSpec({ command: batchPath, managedLaunch: undefined }, args)
+    if (HOST_PLATFORM === 'win32') {
+      const comspec = process.env.ComSpec || 'cmd.exe'
+      same(spec.command, comspec, 'grok .cmd spawn uses the configured ComSpec')
+      same(spec.shell, false, 'grok .cmd spawn does not use Node shell:true')
+      same(spec.windowsVerbatimArguments, true, 'grok .cmd spawn passes the pre-quoted command line verbatim')
+      eq(spec.args, [
+        '/d',
+        '/s',
+        '/c',
+        '""C:\\Program Files\\nodejs\\grok.cmd" "--version" "arg with space""',
+      ], 'grok .cmd spawn quotes both the spaced shim path and spaced arguments')
+      const batSpec = grokSpawnSpec({ command: 'C:\\tools dir\\grok.BAT', managedLaunch: undefined }, [])
+      same(batSpec.command, comspec, 'grok .BAT spawn uses the configured ComSpec')
+      eq(batSpec.args, ['/d', '/s', '/c', '""C:\\tools dir\\grok.BAT""'], 'grok .BAT spawn wraps the command path in outer quotes')
+    } else {
+      eq(spec, { command: batchPath, args, shell: false }, 'non-Windows grok spawn keeps the direct argv without a shell')
+    }
+
+    // Node-mode managed launch never enters cmd.exe even for batch-named config.
+    const nodeMode = grokSpawnSpec({
+      command: 'ignored.cmd',
+      managedLaunch: { installed: true, launchMode: 'node', command: process.execPath, argsPrefix: ['/managed/grok/bin/cli.js'] },
+    }, ['--version'])
+    same(nodeMode.command, process.execPath)
+    eq(nodeMode.args, ['/managed/grok/bin/cli.js', '--version'])
+    same(nodeMode.shell, false)
+
+    if (HOST_PLATFORM === 'win32') {
+      // System CLI version probes use prepareCommandSpawn too: a .cmd shim in
+      // a directory with spaces must reach cmd.exe quoted and print its version.
+      const probeDir = join(ROOT, 'probe dir with space')
+      mkdirSync(probeDir, { recursive: true })
+      const probeScript = join(probeDir, 'print version.mjs')
+      writeFileSync(probeScript, "console.log('probe-cli 9.8.7')\n")
+      const probeCmd = join(probeDir, 'version probe.cmd')
+      writeFileSync(probeCmd, `@echo off\r\n"${process.execPath}" "${probeScript}"\r\n`)
+      same(probeExecutableVersion(probeCmd, { platform: 'win32', timeoutMs: 8000 }), '9.8.7', 'sync version probe spawns a .cmd shim in a spaced path')
+      same(await probeExecutableVersionAsync(probeCmd, { platform: 'win32', timeoutMs: 8000 }), '9.8.7', 'async version probe spawns a .cmd shim in a spaced path')
+    }
   })
 
 }

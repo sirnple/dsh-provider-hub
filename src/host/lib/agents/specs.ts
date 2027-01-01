@@ -374,7 +374,7 @@ export const EXTERNAL_AGENT_SPECS = Object.freeze([
       methods: Object.freeze([]),
     }),
     isolation: Object.freeze({ mode: 'home', defaultSubdir: '.qoder', supportsIsolatedAccounts: true }),
-    authMarkers: Object.freeze(['.qoder/auth.json', 'auth.json']),
+    authMarkers: Object.freeze(['.qoder/.auth/user', '.qoder/auth.json', 'auth.json']),
     identityKind: 'generic',
     staticEnv: Object.freeze({}),
     summary: 'Qoder 官方 CLI（国际版 qodercli / 中国版 qoderclicn，支持原生 ACP）。',
@@ -388,12 +388,12 @@ export const EXTERNAL_AGENT_SPECS = Object.freeze([
     npxPackage: '@augmentcode/auggie',
     npxArgs: Object.freeze(['--acp']),
     loginCli: Object.freeze(['auggie']),
-    loginArgs: Object.freeze(['auth', 'login']),
-    loginCommandText: 'auggie auth login',
+    loginArgs: Object.freeze(['auth', 'login', '--headless']),
+    loginCommandText: 'auggie auth login --headless',
     loginFlow: Object.freeze({
       strategy: 'cli-browser',
       autoOpensBrowser: true,
-      args: Object.freeze(['auth', 'login']),
+      args: Object.freeze(['auth', 'login', '--headless']),
       methods: Object.freeze([]),
     }),
     isolation: Object.freeze({ mode: 'home', defaultSubdir: '.augment', supportsIsolatedAccounts: true }),
@@ -408,20 +408,21 @@ export const EXTERNAL_AGENT_SPECS = Object.freeze([
     catalogId: 'amp-acp',
     executables: Object.freeze(['amp-acp']),
     acpArgs: Object.freeze([]),
-    loginCli: Object.freeze(['amp']),
-    loginArgs: Object.freeze(['login']),
-    loginCommandText: 'amp login',
+    loginCli: Object.freeze(['amp-acp']),
+    loginArgs: Object.freeze(['--setup']),
+    loginCommandText: 'amp-acp --setup',
     loginFlow: Object.freeze({
-      strategy: 'cli-browser',
-      autoOpensBrowser: true,
-      args: Object.freeze(['login']),
+      strategy: 'cli-stdin-secret',
+      autoOpensBrowser: false,
+      args: Object.freeze(['--setup']),
+      authUrl: 'https://ampcode.com/settings',
       methods: Object.freeze([]),
     }),
-    isolation: Object.freeze({ mode: 'xdg-data', envVar: 'XDG_DATA_HOME', defaultSubdir: '.local/share/amp', markerPrefix: 'amp', supportsIsolatedAccounts: true }),
-    authMarkers: Object.freeze(['secrets.json']),
+    isolation: Object.freeze({ mode: 'home-full', defaultSubdir: '.config/amp-acp', supportsIsolatedAccounts: true }),
+    authMarkers: Object.freeze(['AppData/Roaming/amp-acp/credentials.json', '.config/amp-acp/credentials.json', 'amp-acp/credentials.json', 'credentials.json', 'secrets.json']),
     identityKind: 'generic',
     staticEnv: Object.freeze({}),
-    summary: 'Sourcegraph 官方 Amp CLI 与 amp-acp（Amp 订阅认证，支持 XDG_DATA_HOME 账号隔离）。',
+    summary: 'Sourcegraph 官方 Amp CLI 与 amp-acp（通过内置 amp-acp --setup 完成 API Key 认证，支持账号目录隔离与原生 ACP）。',
   }),
   Object.freeze({
     id: 'factory-droid',
@@ -432,16 +433,19 @@ export const EXTERNAL_AGENT_SPECS = Object.freeze([
     npxPackage: 'droid',
     npxArgs: Object.freeze(['exec', '--output-format', 'acp-daemon']),
     loginCli: Object.freeze(['droid']),
-    loginArgs: Object.freeze(['login']),
-    loginCommandText: 'droid login',
+    loginArgs: Object.freeze([]),
+    loginCommandText: 'droid',
+    acpAuthMethods: Object.freeze([Object.freeze({ id: 'device-pairing', label: 'Factory 浏览器设备码登录' })]),
     loginFlow: Object.freeze({
-      strategy: 'cli-device',
-      autoOpensBrowser: true,
-      args: Object.freeze(['login']),
-      methods: Object.freeze([]),
+      strategy: 'acp-auth',
+      autoOpensBrowser: false,
+      args: Object.freeze([]),
+      methods: Object.freeze([
+        Object.freeze({ id: 'device-pairing', label: 'Factory 浏览器设备码登录', strategy: 'acp-auth', autoOpensBrowser: false }),
+      ]),
     }),
     isolation: Object.freeze({ mode: 'home', defaultSubdir: '.factory', supportsIsolatedAccounts: true }),
-    authMarkers: Object.freeze(['.factory/auth.json', '.factory/config.json']),
+    authMarkers: Object.freeze(['.factory/.dsh-auth-ok', '.factory/auth.v2.file', '.factory/auth.encrypted', '.factory/auth.json', '.factory/config.json']),
     identityKind: 'generic',
     staticEnv: Object.freeze({ DROID_DISABLE_AUTO_UPDATE: 'true', FACTORY_DROID_AUTO_UPDATE_ENABLED: 'false' }),
     summary: 'Factory AI 官方 Droid CLI（Factory 订阅认证，通过 acp-daemon 原生接入）。',
@@ -455,14 +459,17 @@ export const EXTERNAL_AGENT_SPECS = Object.freeze([
     loginCli: Object.freeze(['junie']),
     loginArgs: Object.freeze([]),
     loginCommandText: 'junie',
+    acpAuthMethods: Object.freeze([Object.freeze({ id: 'jetbrains-account', label: 'JetBrains 账号浏览器登录' })]),
     loginFlow: Object.freeze({
-      strategy: 'cli-interactive',
+      strategy: 'acp-auth',
       autoOpensBrowser: false,
       args: Object.freeze([]),
-      methods: Object.freeze([]),
+      methods: Object.freeze([
+        Object.freeze({ id: 'jetbrains-account', label: 'JetBrains 账号浏览器登录', strategy: 'acp-auth', autoOpensBrowser: false }),
+      ]),
     }),
     isolation: Object.freeze({ mode: 'home', defaultSubdir: '.junie', supportsIsolatedAccounts: true }),
-    authMarkers: Object.freeze(['.junie/auth.json', '.junie/config.json']),
+    authMarkers: Object.freeze(['.junie/.dsh-auth-ok', '.junie/auth.json', '.junie/config.json']),
     identityKind: 'generic',
     staticEnv: Object.freeze({}),
     summary: 'JetBrains 官方 Junie CLI（JetBrains AI 订阅认证，通过 --acp=true 原生接入）。',
@@ -634,7 +641,17 @@ export function accountIsolationEnv(spec: any, account: any, platform = process.
     return out
   }
   if (iso.mode === 'home') {
-    return { HOME: home, USERPROFILE: home }
+    const out: Record<string, string> = { HOME: home, USERPROFILE: home }
+    // Junie is a JVM process: on Windows it resolves its profile from the
+    // JVM `user.home` property (JAVA_TOOL_OPTIONS) rather than HOME/USERPROFILE.
+    if (spec.id === 'junie' && typeof home === 'string' && !/["\r\n]/.test(home)) {
+      out.JAVA_TOOL_OPTIONS = `-Duser.home=${home}`
+    }
+    // Droid falls back to the OS keyring when available, which is shared
+    // across accounts and collides between isolated homes. Force file-based
+    // storage inside each account's own `.factory` directory.
+    if (spec.id === 'factory-droid') out.FACTORY_DISABLE_KEYRING = '1'
+    return out
   }
   if (iso.mode === 'home-xdg-config') {
     return { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config') }

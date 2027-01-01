@@ -16,6 +16,7 @@ import { checkAccountInUse, decrementInFlight, incrementInFlight } from './accou
 import { openSystemBrowser } from './browser-open.js'
 import { removeDirIfEmpty } from './lib/core/fs-atomic.js'
 import { resolveConfigEditor, findAcpAdapterEntry, createEditorContextTracker } from './lib/agents/acp-projection.js'
+import { preserveAcpReasoningDefaults } from './lib/agents/external-acp.js'
 import { GOOGLE_PROVIDER_ID, readUnifiedProviderEntry, writeUnifiedProviderEntry } from './lib/agents/agent-store.js'
 import { LOGIN_JOB_TTL_MS, appendBoundedOutput, createLoginJobRegistry, extractUrlFromText, spawnLoginProcess, stripAnsi } from './lib/agents/login-runner.js'
 
@@ -501,8 +502,9 @@ export async function projectGoogleAcp(ctx: any, command: any = resolveAgy(), co
   }
   await editor.edit(entry, (current: any) => {
     const agents = { ...(current?.agents ?? {}) }
-    if (JSON.stringify(agents[GOOGLE_AGENT_PROVIDER]) === JSON.stringify(profile)) return current
-    agents[GOOGLE_AGENT_PROVIDER] = profile
+    const nextProfile = preserveAcpReasoningDefaults(profile, agents[GOOGLE_AGENT_PROVIDER])
+    if (JSON.stringify(agents[GOOGLE_AGENT_PROVIDER]) === JSON.stringify(nextProfile)) return current
+    agents[GOOGLE_AGENT_PROVIDER] = nextProfile
     return { ...current, agents }
   })
   return true
