@@ -2,6 +2,6 @@
   "meta": {
     "title": "提供商",
     "detail": "PLUGIN_GUIDE.md",
-    "description": "在 DSH 中统一管理模型与 Agent 提供商。查看配额与今日、近 7 天、累计用量，支持负载均衡、自动换号与百分比压缩；内置 12 家可一键托管、免反代直连的官方 Agent，也支持自定义 ACP Agent。"
+    "description": "在 DSH 中直接将 12 家官方 Agent 与自定义 ACP 作为主 Agent 运行，并统一管理 API 模型与 ChatGPT 订阅。内置一键托管安装、多账号隔离轮询、自动换号、原生审批卡与 / 命令融合、全账号用量配额及按提供商压缩。"
   }
 }

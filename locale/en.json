@@ -2,6 +2,6 @@
   "meta": {
     "title": "Providers",
     "detail": "PLUGIN_GUIDE.md",
-    "description": "Model and Agent provider hub for DeepSeek Harness. See per-account quotas and today, 7-day, and all-time usage, load-balance accounts, compact by provider percentage, and connect 12 managed official Agents or custom ACP Agents."
+    "description": "Run 12 official Agents and custom stdio ACP Agents as main Agents in DSH alongside API key models and ChatGPT subscriptions. Includes one-click managed CLI installs, isolated multi-account round-robin, native approval cards and slash commands, per-account usage tracking, and provider compaction limits."
   }
 }
