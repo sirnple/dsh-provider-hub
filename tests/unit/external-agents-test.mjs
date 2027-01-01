@@ -910,7 +910,7 @@ async function main() {
     mkdirSync(crudCopilotHost, { recursive: true })
     const crudEnvEmpty = launchEnv({ DSH_HOME: crudHome, COPILOT_HOME: join(ROOT, 'crud-copilot-empty') })
     const crudEnv = launchEnv({ DSH_HOME: crudHome, COPILOT_HOME: crudCopilotHost })
-    const stateFile = join(crudHome, 'provider-external-agents.json')
+    const stateFile = join(crudHome, 'provider-agents.json')
     const authRoot = join(crudHome, 'provider-agent-auth')
 
     // Helper contracts used by the projection.
@@ -1022,7 +1022,7 @@ async function main() {
     same(renamed.providers['github-copilot'].active, 'work')
 
     saveExternalAgentStore(renamed, crudEnv)
-    ok(existsSync(stateFile), 'saveExternalAgentStore writes DSH_HOME/provider-external-agents.json')
+    ok(existsSync(stateFile), 'saveExternalAgentStore writes DSH_HOME/provider-agents.json')
     eq(JSON.parse(readFileSync(stateFile, 'utf8')), renamed)
     const loaded = loadExternalAgentStore(crudEnv)
     eq(loaded, renamed, 'loadExternalAgentStore round-trips the saved store')
@@ -2982,7 +2982,7 @@ async function main() {
       saveExternalAgentStore(pure, pureEnv)
       const reloaded = loadExternalAgentStore(pureEnv)
       for (const id of Object.keys(expectedModes)) eq(reloaded.providers[id], pure.providers[id], `${id}: loadExternalAgentStore returns the saved entry`)
-      const stateJson = JSON.parse(readFileSync(join(pureEnv.DSH_HOME, 'provider-external-agents.json'), 'utf8'))
+      const stateJson = JSON.parse(readFileSync(join(pureEnv.DSH_HOME, 'provider-agents.json'), 'utf8'))
       eq(Object.keys(stateJson.providers), ['custom-none', 'custom-home', 'custom-env'], 'custom providers persisted in insertion order')
       eq(stateJson.providers['custom-home'].acpArgs, ['--acp', '--stdio', '--label=My Agent', 'single value'], 'quoted string acpArgs persisted as parsed array')
 
@@ -3695,6 +3695,319 @@ async function main() {
       process.env.DSH_HOME = previousDshHome
     }
   })
+
+  await runSection('17. Cordis 4 strict Context Proxy + leftover auth directory isolation', async () => {
+    const previousDshHome = process.env.DSH_HOME
+    const strictRoot = join(ROOT, 'strict-cordis-and-leftover-auth')
+    const dshHome = join(strictRoot, 'dsh')
+    mkdirSync(dshHome, { recursive: true })
+    process.env.DSH_HOME = dshHome
+    const disposers = []
+    try {
+      // Seed leftover acct-1, acct-2 and work directories from a prior remove,
+      // while provider-external-agents.json has no enabled providers.
+      const codebuddyAuthDir = join(dshHome, 'provider-agent-auth', 'codebuddy')
+      for (const dirName of ['acct-1', 'acct-2', 'work']) {
+        const dirPath = join(codebuddyAuthDir, dirName)
+        mkdirSync(dirPath, { recursive: true })
+        writeFileSync(join(dirPath, 'stale.txt'), `stale-${dirName}`, 'utf8')
+      }
+
+      const routeRow = {
+        options: {
+          id: 'include:dsh-acp-adapter',
+          config: { agents: { grok: { name: 'Grok', command: 'grok' } } },
+        },
+      }
+      const routeEditor = {
+        entries: () => [routeRow],
+        async edit(entry, change) {
+          const next = change(entry.options.config)
+          if (next !== entry.options.config) entry.options.config = next
+        },
+      }
+      const routes = new Map()
+      const makeStrictCordisCtx = (injected = {}, extras = {}) => new Proxy({}, {
+        get(_target, prop) {
+          if (prop === 'get') return (name) => injected[name]
+          if (Object.prototype.hasOwnProperty.call(extras, prop)) return extras[prop]
+          if (typeof prop === 'string' && Object.prototype.hasOwnProperty.call(injected, prop)) {
+            return injected[prop]
+          }
+          if (typeof prop === 'symbol') return undefined
+          throw new Error(`cannot get property "${String(prop)}" without inject`)
+        },
+      })
+      const editorChild = makeStrictCordisCtx(
+        { configEditor: routeEditor },
+        {
+          effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => {} },
+        },
+      )
+      const connectionChild = makeStrictCordisCtx(
+        {
+          connection: {
+            fetch: {
+              register(route) {
+                routes.set(route.path, route)
+                return () => routes.delete(route.path)
+              },
+            },
+          },
+        },
+        {
+          effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => {} },
+        },
+      )
+      const outerCtx = makeStrictCordisCtx(
+        {},
+        {
+          logger: { info() {}, warn() {}, error() {} },
+          inject(deps, callback) {
+            if (deps.includes('configEditor')) callback(editorChild)
+            if (deps.includes('connection')) callback(connectionChild)
+          },
+        },
+      )
+
+      externalAgentsModule.registerExternalAgents(outerCtx)
+      const route = routes.get('/api/provider-external-agents')
+      ok(route !== undefined, 'strict Cordis registerExternalAgents registers /api/provider-external-agents')
+      const postRoute = async (body) => {
+        const res = await route.fetch(new Request('http://local/api/provider-external-agents', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }))
+        return { status: res.status, body: await res.json() }
+      }
+
+      // 17a. Enabling CodeBuddy through a strict Cordis Proxy must succeed (no `cannot get property "entries" without inject`).
+      const enableRes = await postRoute({ action: 'enable', provider: 'codebuddy', command: '' })
+      same(enableRes.status, 200, 'POST enable codebuddy returns HTTP 200 on strict Cordis Proxy')
+      same(enableRes.body.ok, true, 'POST enable codebuddy succeeds without uninjected property error')
+      const storedAfterEnable = loadExternalAgentStore({ ...process.env, DSH_HOME: dshHome })
+      same(storedAfterEnable.providers.codebuddy?.enabled, true, 'codebuddy is persisted as enabled after strict Cordis enable')
+
+      // 17b. Adding a new account must skip leftover acct-1 / acct-2 directories on disk and pick acct-3.
+      const add1Res = await postRoute({ action: 'add-account', provider: 'codebuddy', label: '' })
+      same(add1Res.status, 200, 'POST add-account returns HTTP 200 on strict Cordis Proxy')
+      same(add1Res.body.ok, true, 'POST add-account succeeds')
+      const storedAfterAdd1 = loadExternalAgentStore({ ...process.env, DSH_HOME: dshHome })
+      const added1 = storedAfterAdd1.providers.codebuddy?.accounts?.find((a) => a.source === 'isolated')
+      ok(added1 !== undefined, 'codebuddy isolated account is persisted')
+      same(added1.id, 'acct-3', 'add-account skips leftover acct-1 and acct-2 directories on disk')
+      same(added1.home, join(codebuddyAuthDir, 'acct-3'), 'new account home points to clean acct-3 directory')
+      ok(existsSync(added1.home), 'new acct-3 directory is created')
+      same(readFileSync(join(codebuddyAuthDir, 'acct-1', 'stale.txt'), 'utf8'), 'stale-acct-1', 'leftover acct-1 directory is untouched')
+      same(readFileSync(join(codebuddyAuthDir, 'acct-2', 'stale.txt'), 'utf8'), 'stale-acct-2', 'leftover acct-2 directory is untouched')
+      ok(routeRow.options.config.agents.codebuddy !== undefined, 'strict Cordis Proxy projects codebuddy into dsh-acp-adapter agents')
+
+      // 17c. Label whose slug collides with leftover `work` directory must skip `work` and pick acct-4.
+      const add2Res = await postRoute({ action: 'add-account', provider: 'codebuddy', label: 'Work' })
+      same(add2Res.status, 200, 'POST add-account with colliding slug label returns HTTP 200')
+      const storedAfterAdd2 = loadExternalAgentStore({ ...process.env, DSH_HOME: dshHome })
+      const added2 = storedAfterAdd2.providers.codebuddy?.accounts?.find((a) => a.label === 'Work')
+      ok(added2 !== undefined, 'Work account is persisted')
+      same(added2.id, 'acct-4', 'add-account skips leftover slug directory work on disk')
+      same(readFileSync(join(codebuddyAuthDir, 'work', 'stale.txt'), 'utf8'), 'stale-work', 'leftover work directory is untouched')
+
+      // 17d. startExternalAcpLoginJob must also skip leftover and existing dirs (allocating acct-5).
+      const fakeLoginScript = join(strictRoot, 'fake-codebuddy-login.mjs')
+      writeFileSync(fakeLoginScript, 'setTimeout(() => {}, 10000)\n', 'utf8')
+      const loginJob = externalAgentsModule.startExternalAcpLoginJob({
+        spec: externalAgentSpec('codebuddy'),
+        entry: storedAfterAdd2.providers.codebuddy,
+        label: '',
+        env: { ...process.env, DSH_HOME: dshHome },
+        platform: process.platform,
+        launchOverride: { command: process.execPath, args: [fakeLoginScript], source: 'custom', cliPresent: true },
+      })
+      try {
+        same(loginJob.snapshot().accountId, 'acct-5', 'startExternalAcpLoginJob allocates non-colliding acct-5')
+      } finally {
+        loginJob.cancel()
+      }
+
+      for (const dispose of disposers.reverse()) { try { dispose() } catch {} }
+    } finally {
+      process.env.DSH_HOME = previousDshHome
+    }
+  })
+
+  await runSection('18. Unified provider-agents.json migration, LOGIN_IN_PROGRESS confirmation and safe login spawn', async () => {
+    const previousDshHome = process.env.DSH_HOME
+    const previousNoBrowser = process.env.DSH_PROVIDER_HUB_NO_BROWSER
+    const unifiedRoot = join(ROOT, 'unified-store-and-guards')
+    const migrateDsh = join(unifiedRoot, 'migrate-dsh')
+    mkdirSync(migrateDsh, { recursive: true })
+    process.env.DSH_HOME = migrateDsh
+    process.env.DSH_PROVIDER_HUB_NO_BROWSER = '1'
+    const disposers = []
+    try {
+      // 18a. Auto-migration merges all three legacy JSON files into one provider-agents.json.
+      const grokHome = join(unifiedRoot, 'grok-home-1')
+      const googleDir = join(unifiedRoot, 'google-dir-1')
+      const cbHome = join(unifiedRoot, 'cb-home-1')
+      mkdirSync(grokHome, { recursive: true })
+      mkdirSync(googleDir, { recursive: true })
+      mkdirSync(cbHome, { recursive: true })
+      writeFileSync(join(grokHome, 'auth.json'), '{"u":{"email":"g@example.test"}}', 'utf8')
+      writeFileSync(join(migrateDsh, 'provider-agent-accounts.json'), JSON.stringify({
+        version: 1,
+        accounts: [{ id: 'grok-1', label: 'Grok One', home: grokHome, active: true, usageRef: 'GROK_BUILD_OAUTH' }],
+        loadBalance: true,
+      }), 'utf8')
+      writeFileSync(join(migrateDsh, 'provider-google-accounts.json'), JSON.stringify({
+        version: 1,
+        accounts: [{ id: 'g-1', dir: googleDir, source: 'isolated', email: 'ag@example.test', alias: 'AG One', label: 'ag@example.test', usageRef: 'GOOGLE_AI_PLAN_G_1' }],
+        active: 'g-1',
+        dismissedHostEmails: [],
+        loadBalance: false,
+      }), 'utf8')
+      writeFileSync(join(migrateDsh, 'provider-external-agents.json'), JSON.stringify({
+        version: 1,
+        providers: {
+          codebuddy: {
+            enabled: true,
+            command: '',
+            active: 'acct-1',
+            accounts: [{ id: 'acct-1', label: 'CB One', source: 'isolated', system: false, home: cbHome, usageRef: 'CODEBUDDY_AGENT_ACCT_1' }],
+            dismissedHost: false,
+            loadBalance: false,
+          },
+        },
+        managedRouteKeys: ['codebuddy'],
+      }), 'utf8')
+
+      const { migrateLegacyAgentStores } = await import('../../dist/lib/agents/agent-store.js')
+      const migrated = migrateLegacyAgentStores({ DSH_HOME: migrateDsh })
+      same(migrated.migrated, true, 'migrateLegacyAgentStores reports migration from legacy files')
+      const unifiedPath = join(migrateDsh, 'provider-agents.json')
+      ok(existsSync(unifiedPath), 'provider-agents.json is created by migration')
+      const unifiedJson = JSON.parse(readFileSync(unifiedPath, 'utf8'))
+      same(unifiedJson.providers['grok-build']?.enabled, true, 'migrated grok-build is enabled')
+      same(unifiedJson.providers['grok-build']?.loadBalance, true, 'migrated grok-build preserves loadBalance')
+      same(unifiedJson.providers['grok-build']?.accounts?.[0]?.usageRef, 'GROK_BUILD_OAUTH', 'migrated grok-build preserves usageRef')
+      same(unifiedJson.providers['google-ai-plan']?.enabled, true, 'migrated google-ai-plan is enabled')
+      same(unifiedJson.providers['google-ai-plan']?.accounts?.[0]?.usageRef, 'GOOGLE_AI_PLAN_G_1', 'migrated google-ai-plan preserves usageRef')
+      same(unifiedJson.providers.codebuddy?.enabled, true, 'migrated codebuddy is enabled')
+
+      // 18b. Fresh DSH_HOME starts with all 12 official Agent Providers disabled (no built-in forced rows),
+      // and unified /api/provider-external-agents supports enable + remove-provider + LOGIN_IN_PROGRESS confirmation.
+      const freshDsh = join(unifiedRoot, 'fresh-dsh')
+      mkdirSync(freshDsh, { recursive: true })
+      process.env.DSH_HOME = freshDsh
+      const routeRow = {
+        options: {
+          id: 'include:dsh-acp-adapter',
+          config: { agents: {} },
+        },
+      }
+      const routeEditor = {
+        entries: () => [routeRow],
+        async edit(entry, change) {
+          const next = change(entry.options.config)
+          if (next !== entry.options.config) entry.options.config = next
+        },
+      }
+      const routes = new Map()
+      const editorChild = {
+        get(name) { return name === 'configEditor' ? routeEditor : undefined },
+        effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => {} },
+      }
+      const connectionChild = {
+        connection: {
+          fetch: {
+            register(route) {
+              routes.set(route.path, route)
+              return () => routes.delete(route.path)
+            },
+          },
+        },
+        effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => {} },
+      }
+      const grokMod = await import('../../dist/grok-agent.js')
+      const outerCtx = {
+        get() { return undefined },
+        logger: { info() {}, warn() {}, error() {} },
+        subagents: { registerProvider() {} },
+        inject(deps, callback) {
+          if (deps.includes('configEditor')) callback(editorChild)
+          if (deps.includes('connection')) callback(connectionChild)
+        },
+      }
+      grokMod.apply(outerCtx, { enabled: false, command: '' })
+      const route = routes.get('/api/provider-external-agents')
+      ok(route !== undefined, 'unified /api/provider-external-agents route is registered via grok-agent apply')
+      const getRoute = async () => {
+        const res = await route.fetch(new Request('http://local/api/provider-external-agents', { method: 'GET' }))
+        return { status: res.status, body: await res.json() }
+      }
+      const postRoute = async (body) => {
+        const res = await route.fetch(new Request('http://local/api/provider-external-agents', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }))
+        return { status: res.status, body: await res.json() }
+      }
+
+      const initialGet = await getRoute()
+      same(initialGet.status, 200, 'unified GET returns HTTP 200')
+      const grokRow0 = initialGet.body.providers.find((p) => p.id === 'grok-build')
+      const googleRow0 = initialGet.body.providers.find((p) => p.id === 'google-ai-plan')
+      ok(grokRow0 !== undefined && googleRow0 !== undefined, 'unified GET includes grok-build and google-ai-plan alongside the 10 external providers')
+      same(grokRow0.enabled, false, 'grok-build starts disabled in a fresh DSH_HOME')
+      same(googleRow0.enabled, false, 'google-ai-plan starts disabled in a fresh DSH_HOME')
+
+      // Enable & remove grok-build through unified API.
+      const grokEnable = await postRoute({ action: 'enable', provider: 'grok-build', command: '' })
+      same(grokEnable.status, 200, 'unified enable grok-build returns HTTP 200')
+      same(grokEnable.body.providers.find((p) => p.id === 'grok-build')?.enabled, true, 'grok-build is enabled after unified enable')
+
+      // Missing/invalid CLI fails cleanly in grok login-start without leaving empty auth dirs.
+      const grokBadCmd = await postRoute({ action: 'set-command', provider: 'grok-build', command: join(unifiedRoot, 'nonexistent-grok-bin') })
+      same(grokBadCmd.status, 200, 'set-command on grok-build succeeds')
+      const grokBadLogin = await postRoute({ action: 'login-flow-start', provider: 'grok-build' })
+      same(grokBadLogin.body.ok, false, 'grok login-flow-start with nonexistent CLI fails immediately instead of returning waiting')
+      const authRootDir = join(freshDsh, 'provider-agent-auth')
+      same(existsSync(authRootDir) ? readdirSync(authRootDir).filter((n) => n.startsWith('grok-login-')).length : 0, 0, 'failed grok login-start leaves no empty grok-login dir')
+
+      const grokRemove = await postRoute({ action: 'remove-provider', provider: 'grok-build' })
+      same(grokRemove.status, 200, 'unified remove-provider grok-build returns HTTP 200')
+      same(grokRemove.body.providers.find((p) => p.id === 'grok-build')?.enabled, false, 'grok-build is disabled after remove-provider')
+
+      // 18c. Active login flow blocks remove-provider with 409 LOGIN_IN_PROGRESS until force=true cancels it.
+      const slowCli = join(unifiedRoot, process.platform === 'win32' ? 'slow-codebuddy.cmd' : 'slow-codebuddy.sh')
+      const slowJs = join(unifiedRoot, 'slow-codebuddy.mjs')
+      writeFileSync(slowJs, 'setTimeout(() => {}, 30000)\n', 'utf8')
+      if (process.platform === 'win32') {
+        writeFileSync(slowCli, `@echo off\r\n"${process.execPath}" "${slowJs}" %*\r\n`, 'utf8')
+      } else {
+        writeFileSync(slowCli, `#!/bin/sh\nexec "${process.execPath}" "${slowJs}" "$@"\n`, { mode: 0o755 })
+      }
+      const cbEnable = await postRoute({ action: 'enable', provider: 'codebuddy', command: slowCli })
+      same(cbEnable.status, 200, 'enable codebuddy with slow CLI returns HTTP 200')
+      const cbLoginStart = await postRoute({ action: 'login-flow-start', provider: 'codebuddy', methodId: 'internal' })
+      same(cbLoginStart.body.login?.status, 'waiting', 'codebuddy login-flow-start enters waiting state')
+      const blockedRemove = await postRoute({ action: 'remove-provider', provider: 'codebuddy' })
+      same(blockedRemove.status, 409, 'remove-provider during active login returns HTTP 409')
+      same(blockedRemove.body.code, 'LOGIN_IN_PROGRESS', 'remove-provider during active login reports LOGIN_IN_PROGRESS')
+      same((await getRoute()).body.providers.find((p) => p.id === 'codebuddy')?.enabled, true, 'blocked remove keeps codebuddy enabled')
+      const forcedRemove = await postRoute({ action: 'remove-provider', provider: 'codebuddy', force: true })
+      same(forcedRemove.status, 200, 'remove-provider with force=true returns HTTP 200')
+      same(forcedRemove.body.providers.find((p) => p.id === 'codebuddy')?.enabled, false, 'force remove deletes codebuddy and cancels its login job')
+      const postRemoveStatus = await postRoute({ action: 'login-flow-status', provider: 'codebuddy' })
+      same(postRemoveStatus.body.login?.status, 'idle', 'active login job is cancelled and removed after force remove-provider')
+
+      for (const dispose of disposers.reverse()) { try { dispose() } catch {} }
+    } finally {
+      process.env.DSH_HOME = previousDshHome
+      if (previousNoBrowser === undefined) delete process.env.DSH_PROVIDER_HUB_NO_BROWSER
+      else process.env.DSH_PROVIDER_HUB_NO_BROWSER = previousNoBrowser
+    }
+  })
 }
 
 function kiroSpec() {
@@ -3731,7 +4044,7 @@ try {
 
 if (process.exitCode !== 1) {
   console.log('')
-  console.log(`Sections passed: ${sections.length}/16`)
+  console.log(`Sections passed: ${sections.length}/18`)
   console.log(`Assertions passed: ${passed}`)
   console.log(`CLI discovery: ${JSON.stringify(evidence.cli)}`)
   console.log(`Store CRUD: ${JSON.stringify(evidence.store)}`)

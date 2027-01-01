@@ -39,8 +39,8 @@ function buildAgyCommand(dir, scriptPath, baseName) {
   return wrapper
 }
 
-const realStatePath = join(homedir(), '.dsh', 'provider-google-accounts.json')
-const realStateBefore = existsSync(realStatePath) ? readFileSync(realStatePath) : null
+const realDshFiles = ['provider-google-accounts.json', 'provider-agents.json'].map((name) => join(homedir(), '.dsh', name))
+const realStateBefore = new Map(realDshFiles.map((path) => [path, existsSync(path) ? readFileSync(path) : null]))
 const temp = mkdtempSync(join(tmpdir(), 'dsh-google-agent-test-'))
 const previousDshHome = process.env.DSH_HOME
 process.env.DSH_HOME = join(temp, 'dsh')
@@ -78,10 +78,27 @@ try {
     return { status: res.status, body: await res.json() }
   }
 
-  // A fresh temporary DSH_HOME starts empty; GET mirrors the real signed-in host `agy` account once.
+  // A fresh temporary DSH_HOME starts with google-ai-plan disabled: GET does
+  // not mirror the real signed-in host `agy` account until the provider is enabled.
+  const disabled = await get()
+  assert.equal(disabled.ok, true)
+  assert.equal(disabled.registered, true)
+  assert.equal(disabled.enabled, false, 'fresh unified store starts disabled')
+  assert.deepEqual(disabled.accounts, [], 'disabled google-ai-plan does not auto-sync host agy')
+  assert.equal(disabled.active, '')
+  assert.equal(disabled.hostSyncAvailable, false)
+  assert.equal(disabled.hostEmail, '')
+
+  const enabling = await post({ action: 'enable' })
+  assert.equal(enabling.status, 200)
+  assert.equal(enabling.body.ok, true)
+  assert.equal(enabling.body.enabled, true)
+
+  // Once enabled, GET mirrors the real signed-in host `agy` account.
   const initial = await get()
   assert.equal(initial.ok, true)
   assert.equal(initial.registered, true)
+  assert.equal(initial.enabled, true)
   assert.equal(initial.accounts.length, 1, JSON.stringify(initial))
   const synced = initial.accounts[0]
   assert.equal(synced.id, 'google-host')
@@ -121,8 +138,8 @@ try {
   assert.equal(refreshedRow.alias, 'Work Host', 'alias survives a host resync refresh')
   assert.equal(refreshedRow.label, 'Work Host')
   assert.equal(refreshedRow.email, hostEmail)
-  const storeAfterRename = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-google-accounts.json'), 'utf8'))
-  assert.equal(storeAfterRename.accounts[0].alias, 'Work Host')
+  const storeAfterRename = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-agents.json'), 'utf8'))
+  assert.equal(storeAfterRename.providers['google-ai-plan'].accounts[0].alias, 'Work Host')
 
   const tested = await post({ action: 'test', id: 'google-host' })
   assert.equal(tested.status, 200)
@@ -148,9 +165,9 @@ try {
   assert.equal(afterRemove.active, '')
   assert.equal(afterRemove.hostSyncAvailable, true)
   assert.equal(afterRemove.hostEmail, hostEmail)
-  const storeAfterRemove = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-google-accounts.json'), 'utf8'))
-  assert.deepEqual(storeAfterRemove.accounts, [])
-  assert.ok(storeAfterRemove.dismissedHostEmails.includes(hostEmail.toLowerCase()))
+  const storeAfterRemove = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-agents.json'), 'utf8'))
+  assert.deepEqual(storeAfterRemove.providers['google-ai-plan'].accounts, [])
+  assert.ok(storeAfterRemove.providers['google-ai-plan'].dismissedHostEmails.includes(hostEmail.toLowerCase()))
 
   const resynced = await post({ action: 'sync-host' })
   assert.equal(resynced.status, 200)
@@ -165,8 +182,8 @@ try {
   assert.equal(restored.email, hostEmail)
   assert.equal(resynced.body.active, 'google-host')
   assert.equal(resynced.body.hostSyncAvailable, false)
-  const storeAfterSync = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-google-accounts.json'), 'utf8'))
-  assert.deepEqual(storeAfterSync.dismissedHostEmails, [])
+  const storeAfterSync = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-agents.json'), 'utf8'))
+  assert.deepEqual(storeAfterSync.providers['google-ai-plan'].dismissedHostEmails, [])
 
   const root = join(homedir(), '.dsh-provider-google-accounts')
   const before = new Set(existsSync(root) ? readdirSync(root) : [])
@@ -233,21 +250,29 @@ try {
   mkdirSync(join(existingDir, '.gemini'), { recursive: true })
   writeFileSync(join(existingDir, '.app', 'logged-in'), '1')
   writeFileSync(
-    join(mockDsh, 'provider-google-accounts.json'),
+    join(mockDsh, 'provider-agents.json'),
     JSON.stringify({
       version: 1,
-      accounts: [{
-        id: 'existing-google',
-        dir: existingDir,
-        source: 'isolated',
-        email: existingEmail,
-        alias: existingAlias,
-        label: existingEmail,
-        usageRef: 'GOOGLE_AI_PLAN_EXISTING_GOOGLE',
-      }],
-      active: 'existing-google',
-      dismissedHostEmails: [],
-      loadBalance: false,
+      providers: {
+        'google-ai-plan': {
+          enabled: true,
+          command: '',
+          accounts: [{
+            id: 'existing-google',
+            dir: existingDir,
+            source: 'isolated',
+            email: existingEmail,
+            alias: existingAlias,
+            label: existingEmail,
+            usageRef: 'GOOGLE_AI_PLAN_EXISTING_GOOGLE',
+          }],
+          active: 'existing-google',
+          dismissedHost: false,
+          dismissedHostEmails: [],
+          loadBalance: false,
+        },
+      },
+      managedRouteKeys: [],
     }),
   )
   const savedMockEnv = new Map(['HOME', 'USERPROFILE', 'DSH_HOME', 'FAKE_AGY_NODE', 'FAKE_AGY_SCRIPT', 'MOCK_AGY_DUP_MODE', 'MOCK_AGY_STATUS_MARKER', 'MOCK_AGY_STATUS_DELAY_MS', 'DSH_PROVIDER_HUB_NO_BROWSER'].map((key) => [key, process.env[key]]))
@@ -278,8 +303,8 @@ try {
     return { status: res.status, body: await res.json() }
   }
   const dupRoot = join(mockHome, '.dsh-provider-google-accounts')
-  const accountStorePath = join(mockDsh, 'provider-google-accounts.json')
-  const accountsInStore = () => JSON.parse(readFileSync(accountStorePath, 'utf8')).accounts
+  const accountStorePath = join(mockDsh, 'provider-agents.json')
+  const accountsInStore = () => JSON.parse(readFileSync(accountStorePath, 'utf8')).providers['google-ai-plan'].accounts
   const duplicateText = `账号「${existingAlias}」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。`
   try {
     const listed = await mockGet()
@@ -375,12 +400,18 @@ try {
     assert.equal(existsSync(dupRoot), true, 'cancelled login keeps the root while sibling existing-google exists')
     assert.deepEqual(readdirSync(dupRoot), ['existing-google'], 'cancelled login removes only its temporary dir when a sibling exists')
 
-    const switchMockHome = (name, store) => {
+    const switchMockHome = (name, googleEntry) => {
       const home = join(mockRoot, name)
       const dsh = join(mockRoot, `${name}-dsh`)
       mkdirSync(home, { recursive: true })
       mkdirSync(dsh, { recursive: true })
-      if (store !== undefined) writeFileSync(join(dsh, 'provider-google-accounts.json'), JSON.stringify(store))
+      if (googleEntry !== undefined) {
+        writeFileSync(join(dsh, 'provider-agents.json'), JSON.stringify({
+          version: 1,
+          providers: { 'google-ai-plan': googleEntry },
+          managedRouteKeys: [],
+        }))
+      }
       process.env.HOME = home
       process.env.USERPROFILE = home
       process.env.DSH_HOME = dsh
@@ -476,7 +507,7 @@ try {
       assert.equal(raceAccount.email, 'existing@example.test')
       assert.equal(raceAccount.id, raceDirs[0])
       assert.equal(existsSync(raceDir), true, 'login-submit race: submitted account directory survives the concurrent cancel')
-      const raceStore = JSON.parse(readFileSync(join(race.dsh, 'provider-google-accounts.json'), 'utf8'))
+      const raceStore = JSON.parse(readFileSync(join(race.dsh, 'provider-agents.json'), 'utf8')).providers['google-ai-plan']
       assert.equal(raceStore.accounts.length, 1)
       assert.equal(raceStore.accounts[0].dir, raceDir)
       assert.deepEqual(readdirSync(race.root), [raceDirs[0]], 'login-submit race: only the committed account directory remains')
@@ -517,7 +548,7 @@ try {
       assert.equal(authenticated.body.accounts.length, 1)
       assert.equal(authenticated.body.accounts[0].id, raceDirs[0])
       assert.equal(existsSync(raceDir), true, 'login-status race: committed directory survives the concurrent cancel')
-      const raceStore = JSON.parse(readFileSync(join(race.dsh, 'provider-google-accounts.json'), 'utf8'))
+      const raceStore = JSON.parse(readFileSync(join(race.dsh, 'provider-agents.json'), 'utf8')).providers['google-ai-plan']
       assert.equal(raceStore.accounts.length, 1)
       assert.equal(raceStore.accounts[0].dir, raceDir)
       delete process.env.MOCK_AGY_STATUS_MARKER
@@ -589,9 +620,24 @@ try {
         return { status: res.status, body: await res.json() }
       }
 
+      const disabled = await get()
+      assert.equal(disabled.ok, true)
+      assert.equal(disabled.registered, true)
+      assert.equal(disabled.enabled, false, 'mock-agy unit fresh unified store starts disabled')
+      assert.deepEqual(disabled.accounts, [], 'mock-agy unit disabled google-ai-plan does not auto-sync host agy')
+      assert.equal(disabled.active, '')
+      assert.equal(disabled.hostSyncAvailable, false)
+      assert.equal(disabled.hostEmail, '')
+
+      const enabling = await post({ action: 'enable' })
+      assert.equal(enabling.status, 200)
+      assert.equal(enabling.body.ok, true)
+      assert.equal(enabling.body.enabled, true)
+
       const initial = await get()
       assert.equal(initial.ok, true)
       assert.equal(initial.registered, true)
+      assert.equal(initial.enabled, true)
       assert.equal(initial.accounts.length, 1)
       const synced = initial.accounts[0]
       assert.equal(synced.id, 'google-host')
@@ -628,8 +674,8 @@ try {
       assert.equal(refreshedRow.alias, 'Work Host', 'mock-agy unit trimmed alias persists across GET')
       assert.equal(refreshedRow.label, 'Work Host')
       assert.equal(refreshedRow.email, hostEmail)
-      const storeAfterRename = JSON.parse(readFileSync(join(unitDsh, 'provider-google-accounts.json'), 'utf8'))
-      assert.equal(storeAfterRename.accounts[0].alias, 'Work Host')
+      const storeAfterRename = JSON.parse(readFileSync(join(unitDsh, 'provider-agents.json'), 'utf8'))
+      assert.equal(storeAfterRename.providers['google-ai-plan'].accounts[0].alias, 'Work Host')
 
       const tested = await post({ action: 'test', id: 'google-host' })
       assert.equal(tested.status, 200)
@@ -649,9 +695,9 @@ try {
       assert.equal(removed.body.hostEmail, hostEmail)
       const afterRemove = await get()
       assert.equal(afterRemove.accounts.length, 0, 'mock-agy unit GET does not re-add the dismissed host account')
-      const storeAfterRemove = JSON.parse(readFileSync(join(unitDsh, 'provider-google-accounts.json'), 'utf8'))
-      assert.deepEqual(storeAfterRemove.accounts, [])
-      assert.deepEqual(storeAfterRemove.dismissedHostEmails, [hostEmail.toLowerCase()], 'mock-agy unit remove dismisses the host email')
+      const storeAfterRemove = JSON.parse(readFileSync(join(unitDsh, 'provider-agents.json'), 'utf8'))
+      assert.deepEqual(storeAfterRemove.providers['google-ai-plan'].accounts, [])
+      assert.deepEqual(storeAfterRemove.providers['google-ai-plan'].dismissedHostEmails, [hostEmail.toLowerCase()], 'mock-agy unit remove dismisses the host email')
 
       const resynced = await post({ action: 'sync-host' })
       assert.equal(resynced.status, 200)
@@ -666,8 +712,8 @@ try {
       assert.equal(restored.email, hostEmail)
       assert.equal(resynced.body.active, 'google-host')
       assert.equal(resynced.body.hostSyncAvailable, false)
-      const storeAfterSync = JSON.parse(readFileSync(join(unitDsh, 'provider-google-accounts.json'), 'utf8'))
-      assert.deepEqual(storeAfterSync.dismissedHostEmails, [])
+      const storeAfterSync = JSON.parse(readFileSync(join(unitDsh, 'provider-agents.json'), 'utf8'))
+      assert.deepEqual(storeAfterSync.providers['google-ai-plan'].dismissedHostEmails, [])
       console.log('mock agy unit section passed: provider.start, host auto-sync, rename/test/remove/sync-host')
     } finally {
       for (const [key, value] of unitSaved) {
@@ -677,9 +723,12 @@ try {
     }
   }
 
-  const realStateAfter = existsSync(realStatePath) ? readFileSync(realStatePath) : null
-  if (realStateBefore === null) assert.equal(realStateAfter, null, 'test must not create the real DSH state file')
-  else assert.deepEqual(realStateAfter, realStateBefore, 'test must not modify the real DSH state file')
+  for (const path of realDshFiles) {
+    const before = realStateBefore.get(path)
+    const after = existsSync(path) ? readFileSync(path) : null
+    if (before === null) assert.equal(after, null, `test must not create the real DSH state file ${path}`)
+    else assert.deepEqual(after, before, `test must not modify the real DSH state file ${path}`)
+  }
 
   console.log(`google-agent: ${hasLiveAgy ? 'live agy section' : 'live agy section skipped (official agy not installed)'}; mock agy unit contract and isolated mock agy duplicate login-status/login-submit, empty-root cleanup/sibling retention passed`)
 } finally {

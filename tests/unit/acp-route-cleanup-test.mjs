@@ -325,7 +325,7 @@ try {
     check(!Object.hasOwn(entry.options.config.agents, providerId), `external ${scenario}: removed agents.${providerId}`)
     for (const key of PRESERVED_KEYS) eq(entry.options.config.agents[key], originalAgents[key], `external ${scenario}: preserves agents[${key}] verbatim`)
     check(!existsSync(accountHome), `external ${scenario}: account home deleted when account/provider removed`)
-    const savedStore = JSON.parse(readFileSync(join(dsh, 'provider-external-agents.json'), 'utf8'))
+    const savedStore = JSON.parse(readFileSync(join(dsh, 'provider-agents.json'), 'utf8'))
     if (scenario === 'remove-account') {
       eq(savedStore.providers[providerId].accounts, [], 'external remove-account: persisted store has accounts=[]')
       same(savedStore.providers[providerId].active, '', 'external remove-account: persisted active becomes empty')
@@ -370,7 +370,8 @@ try {
     check(!Object.hasOwn(entry.options.config.agents, 'google-ai-plan'), 'google remove: removed agents["google-ai-plan"] after last account deletion')
     for (const key of ['grok', 'grok-team', 'grok-backup', 'handwritten-acp']) eq(entry.options.config.agents[key], originalAgents[key], `google remove: preserves unrelated agents[${key}] verbatim`)
     check(!existsSync(accountDir), 'google remove: isolated account directory deleted')
-    const savedStore = JSON.parse(readFileSync(join(dsh, 'provider-google-accounts.json'), 'utf8'))
+    const savedUnified = JSON.parse(readFileSync(join(dsh, 'provider-agents.json'), 'utf8'))
+    const savedStore = savedUnified.providers['google-ai-plan']
     eq(savedStore.accounts, [], 'google remove: persisted accounts=[]')
     same(savedStore.active, '', 'google remove: persisted active=""')
     disposeAll()
@@ -408,8 +409,9 @@ try {
     check(edits.length >= 1, 'grok remove: route edited dsh-acp-adapter via injected child editor', `edits=${edits.length}`)
     for (const key of ['grok', 'grok-team', 'grok-backup']) check(!Object.hasOwn(entry.options.config.agents, key), `grok remove: removed agents.${key} after last account deletion`)
     for (const key of ['google-ai-plan', 'handwritten-acp', 'proxy-no-marker', 'codebuddy']) eq(entry.options.config.agents[key], originalAgents[key], `grok remove: preserves unrelated agents[${key}] verbatim`)
-    const savedStore = JSON.parse(readFileSync(join(dsh, 'provider-agent-accounts.json'), 'utf8'))
-    eq(savedStore.accounts, [], 'grok remove: persisted accounts=[]')
+    const savedUnified = JSON.parse(readFileSync(join(dsh, 'provider-agents.json'), 'utf8'))
+    const savedStore = savedUnified.providers['grok-build']
+    eq(savedStore?.accounts ?? [], [], 'grok remove: persisted accounts=[]')
     disposeAll()
   }
 } catch (error) {

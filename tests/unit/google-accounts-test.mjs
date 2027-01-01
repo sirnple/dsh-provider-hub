@@ -101,8 +101,10 @@ try {
   assert.equal(added.rawLabel, 'isolated fixture')
   assert.equal(added.active, true, 'first isolated login becomes the active account')
   assert.equal(submitted.data.active, added.id)
-  const store = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-google-accounts.json'), 'utf8'))
-  assert.equal(store.version, 1)
+  const unified = JSON.parse(readFileSync(join(temp, 'dsh', 'provider-agents.json'), 'utf8'))
+  const store = unified.providers['google-ai-plan']
+  assert.equal(unified.version, 1)
+  assert.equal(store.enabled, true)
   assert.equal(store.accounts.length, 1)
   assert.equal(store.accounts[0].id, added.id)
   assert.equal(store.accounts[0].source, 'isolated')

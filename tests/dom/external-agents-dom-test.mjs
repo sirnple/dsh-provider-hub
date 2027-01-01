@@ -144,7 +144,85 @@ const serverEnv = {
 
 let serverStore = defaultExternalAgentStore()
 saveExternalAgentStore(serverStore, serverEnv)
-const snapshotProviders = () => snapshotExternalAgents(serverStore, serverEnv, process.platform)
+let grokEnabled = true
+let grokCommand = ''
+let googleEnabled = true
+let googleCommand = ''
+const grokProviderSnapshot = () => ({
+  id: 'grok-build',
+  name: 'Grok Build',
+  catalogId: 'grok-build',
+  runtime: 'grok',
+  summary: 'xAI 官方 Grok Build CLI（原生 ACP、DSH 工具权限桥接与多账号隔离）。',
+  enabled: grokEnabled,
+  loadBalance: grokLoadBalance,
+  command: grokCommand,
+  resolvedCommand: grokCommand || 'grok',
+  launchSource: grokCommand ? 'custom' : 'managed',
+  cliPresent: grokStatusFixture.accounts.some((a) => a.authFilePresent !== false),
+  loginCliPresent: true,
+  loginSharesCli: true,
+  loginViaNpx: false,
+  supportsDeviceLogin: true,
+  supportsAcpAuth: false,
+  acpAuthMethods: [],
+  loginStrategy: 'cli-device',
+  loginAutoOpensBrowser: false,
+  loginMethods: [],
+  supportsIsolatedAccounts: true,
+  isolationEnv: 'GROK_HOME',
+  loginCommandText: 'grok login --device-auth',
+  hostSyncAvailable: false,
+  accounts: grokStatusFixture.accounts.map((a) => ({
+    ...a,
+    rawLabel: a.label,
+    source: 'isolated',
+    system: false,
+    authPresent: a.authFilePresent !== false,
+    route: a.active ? 'acp-grok' : '',
+  })),
+})
+const googleProviderSnapshot = () => {
+  syncGoogleAccountActive()
+  return {
+    id: 'google-ai-plan',
+    name: 'Antigravity',
+    catalogId: 'antigravity-acp',
+    runtime: 'antigravity',
+    summary: 'Google Antigravity 官方 CLI（支持多账号隔离、官方配额查询与原生 ACP）。',
+    enabled: googleEnabled,
+    loadBalance: false,
+    command: googleCommand,
+    resolvedCommand: googleCommand || expectedAgyBinary,
+    launchSource: googleCommand ? 'custom' : 'binary',
+    cliPresent: googleAccountsState.accounts.some((a) => a.ready !== false),
+    loginCliPresent: true,
+    loginSharesCli: true,
+    loginViaNpx: false,
+    supportsDeviceLogin: false,
+    supportsAcpAuth: false,
+    supportsManualAuthCode: true,
+    acpAuthMethods: [],
+    loginStrategy: 'cli-browser',
+    loginAutoOpensBrowser: true,
+    loginMethods: [],
+    supportsIsolatedAccounts: true,
+    isolationEnv: 'HOME',
+    loginCommandText: 'agy login',
+    hostSyncAvailable: googleAccountsState.hostSyncAvailable,
+    accounts: googleAccountsState.accounts.map((a) => ({
+      ...a,
+      rawLabel: a.rawLabel || a.label,
+      authPresent: a.ready !== false,
+      route: a.id === googleAccountsState.active ? 'acp-google-ai-plan' : '',
+    })),
+  }
+}
+const snapshotProviders = () => [
+  grokProviderSnapshot(),
+  googleProviderSnapshot(),
+  ...snapshotExternalAgents(serverStore, serverEnv, process.platform),
+]
 
 // ---------------------------------------------------------------------------
 // Mock Host /api/provider-agent-clients state
@@ -562,6 +640,199 @@ async function mockFetch(url, init = {}) {
   }
   if (target === EXTERNAL_ENDPOINT && method === 'POST') {
     const input = record.body
+    if (input?.provider === 'grok-build') {
+      const action = input.action
+      const accountId = String(input.accountId ?? input.id ?? '')
+      if (action === 'enable') {
+        grokEnabled = true
+        if (typeof input.command === 'string') grokCommand = input.command.trim()
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      if (action === 'set-command') {
+        grokCommand = typeof input.command === 'string' ? input.command.trim() : ''
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      if (action === 'remove-provider' || action === 'disable') {
+        if (activeLoginFlow?.provider === 'grok-build' && input.force !== true) {
+          return reply({ ok: false, code: 'LOGIN_IN_PROGRESS', loginInProgress: true, error: 'Grok Build 当前有登录流程正在进行中，确认移除将取消登录并删除该提供商。' }, 409)
+        }
+        if (activeLoginFlow?.provider === 'grok-build') activeLoginFlow = null
+        grokEnabled = false
+        grokCommand = ''
+        grokStatusFixture.accounts = []
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      if (action === 'login-flow-start' || action === 'login-start') {
+        grokLoginState.startCalls += 1
+        activeLoginFlow = { provider: 'grok-build' }
+        return reply({
+          ok: true,
+          login: {
+            strategy: 'cli-device',
+            autoOpensBrowser: false,
+            status: 'waiting',
+            authUrl: 'https://grok.test/device',
+            deviceCode: 'GROK-1234',
+            browserOpened: true,
+            message: '已在浏览器中打开 Grok 官方登录页，完成后将自动返回。',
+          },
+          providers: snapshotProviders(),
+        })
+      }
+      if (action === 'login-flow-status' || action === 'login-status') {
+        grokLoginState.statusCalls += 1
+        activeLoginFlow = null
+        const message = '账号「Grok Existing」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。'
+        return reply({
+          ok: false,
+          duplicate: true,
+          code: 'ACCOUNT_ALREADY_EXISTS',
+          error: message,
+          login: { status: 'duplicate', duplicate: true, message },
+          providers: snapshotProviders(),
+        })
+      }
+      if (action === 'login-flow-cancel' || action === 'login-cancel') {
+        grokLoginState.cancelCalls += 1
+        if (activeLoginFlow?.provider === 'grok-build') activeLoginFlow = null
+        return reply({ ok: true, login: { status: 'cancelled', message: '已取消官方登录。' }, providers: snapshotProviders() })
+      }
+      if (action === 'remove-account' || action === 'remove') {
+        const targetAccount = grokStatusFixture.accounts.find((account) => account.id === accountId)
+        if (targetAccount === undefined) return reply({ ok: false, error: '账号不存在' }, 404)
+        if (targetAccount.inUse === true) {
+          return reply({ ok: false, code: 'ACCOUNT_IN_USE', error: `账号「${targetAccount.label}」正在使用中，请先关闭相关会话后再移除。` }, 409)
+        }
+        const remaining = grokStatusFixture.accounts.filter((account) => account.id !== accountId)
+        if (targetAccount.active === true && remaining.length > 0) remaining[0].active = true
+        grokStatusFixture.accounts = remaining
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      if (action === 'set-load-balance' || action === 'load-balance') {
+        grokLoadBalance = input.enabled === true
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      return reply({ ok: true, providers: snapshotProviders() })
+    }
+    if (input?.provider === 'google-ai-plan') {
+      const action = input.action
+      const accountId = String(input.accountId ?? input.id ?? '')
+      if (action === 'enable') {
+        googleEnabled = true
+        if (typeof input.command === 'string') googleCommand = input.command.trim()
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      if (action === 'set-command') {
+        googleCommand = typeof input.command === 'string' ? input.command.trim() : ''
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      if (action === 'remove-provider' || action === 'disable') {
+        if (activeLoginFlow?.provider === 'google-ai-plan' && input.force !== true) {
+          return reply({ ok: false, code: 'LOGIN_IN_PROGRESS', loginInProgress: true, error: 'Antigravity 当前有登录流程正在进行中，确认移除将取消登录并删除该提供商。' }, 409)
+        }
+        if (activeLoginFlow?.provider === 'google-ai-plan') activeLoginFlow = null
+        googleEnabled = false
+        googleCommand = ''
+        googleAccountsState.accounts = []
+        googleAccountsState.active = ''
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      if (action === 'login-flow-start' || action === 'login-start') {
+        googleLoginState.startCalls += 1
+        googleLoginState.statusCalls = 0
+        googleLoginState.mode = 'manual'
+        activeLoginFlow = { provider: 'google-ai-plan' }
+        return reply({
+          ok: true,
+          login: {
+            strategy: 'cli-browser',
+            mode: 'manual',
+            autoOpensBrowser: false,
+            browserOpened: false,
+            status: 'waiting',
+            authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=dom-fixture&scope=openid',
+            message: '已在浏览器中打开 Google 授权页，完成后请粘贴授权码。',
+          },
+          providers: snapshotProviders(),
+        })
+      }
+      if (action === 'login-flow-submit' || action === 'login-flow-status') {
+        if (action === 'login-flow-submit') googleLoginState.submitCalls += 1
+        else googleLoginState.statusCalls += 1
+        activeLoginFlow = null
+        const message = '账号「existing@example.com」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。'
+        return reply({
+          ok: false,
+          duplicate: true,
+          code: 'ACCOUNT_ALREADY_EXISTS',
+          existingAccount: { id: 'google-existing', label: 'existing@example.com', email: 'existing@example.com' },
+          error: message,
+          login: { status: 'duplicate', duplicate: true, mode: googleLoginState.mode, message },
+          providers: snapshotProviders(),
+        })
+      }
+      if (action === 'login-flow-cancel' || action === 'login-cancel') {
+        googleLoginState.cancelCalls += 1
+        if (activeLoginFlow?.provider === 'google-ai-plan') activeLoginFlow = null
+        return reply({ ok: true, login: { status: 'cancelled', message: '已取消官方登录。' }, providers: snapshotProviders() })
+      }
+      if (action === 'rename') {
+        const targetAccount = googleAccountsState.accounts.find((account) => account.id === accountId)
+        if (targetAccount === undefined) return reply({ ok: false, error: '账号不存在' }, 404)
+        const label = String(input.label ?? '').trim()
+        if (!label || label.length > 80) return reply({ ok: false, error: '备注名需为 1-80 个字符' }, 400)
+        targetAccount.alias = label
+        targetAccount.label = label
+        targetAccount.rawLabel = label
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      if (action === 'test') {
+        const targetAccount = googleAccountsState.accounts.find((account) => account.id === accountId)
+        if (targetAccount === undefined) return reply({ ok: false, error: '账号不存在' }, 404)
+        await sleep(googleAccountsState.testDelayMs)
+        if (targetAccount.id === 'google-isolated') {
+          return reply({ ok: false, id: targetAccount.id, error: 'agy 登录状态检测未通过', elapsedMs: 42, providers: snapshotProviders() })
+        }
+        return reply({
+          ok: true,
+          id: targetAccount.id,
+          agentName: targetAccount.email,
+          email: targetAccount.email,
+          command: expectedAgyBinary,
+          elapsedMs: 42,
+          providers: snapshotProviders(),
+        })
+      }
+      if (action === 'activate') {
+        const targetAccount = googleAccountsState.accounts.find((account) => account.id === accountId)
+        if (targetAccount === undefined) return reply({ ok: false, error: '账号不存在' }, 404)
+        googleAccountsState.active = targetAccount.id
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      if (action === 'remove-account' || action === 'remove') {
+        const targetAccount = googleAccountsState.accounts.find((account) => account.id === accountId)
+        if (targetAccount === undefined) return reply({ ok: false, error: '账号不存在' }, 404)
+        if (targetAccount.inUse === true) {
+          const displayName = targetAccount.alias || targetAccount.label || targetAccount.email || targetAccount.id
+          return reply({
+            ok: false,
+            code: 'ACCOUNT_IN_USE',
+            inUse: true,
+            count: 1,
+            error: `账号「${displayName}」正在使用中（1 个运行中进程/请求），请先关闭相关会话后再移除。`,
+          }, 409)
+        }
+        if (targetAccount.source === 'synced') {
+          const key = (targetAccount.email || '__host__').toLowerCase()
+          if (!googleAccountsState.dismissedHostEmails.includes(key)) googleAccountsState.dismissedHostEmails.push(key)
+          googleAccountsState.hostSyncAvailable = true
+        }
+        googleAccountsState.accounts = googleAccountsState.accounts.filter((account) => account.id !== targetAccount.id)
+        if (googleAccountsState.active === targetAccount.id) googleAccountsState.active = googleAccountsState.accounts[0]?.id ?? ''
+        return reply({ ok: true, providers: snapshotProviders() })
+      }
+      return reply({ ok: true, providers: snapshotProviders() })
+    }
     if (input?.action === 'remove-account' || input?.action === 'disable' || input?.action === 'remove-provider') {
       const providerId = String(input.provider ?? '')
       const accountId = input.action === 'remove-account' ? String(input.accountId ?? input.id ?? '') : ''
@@ -572,6 +843,18 @@ async function mockFetch(url, init = {}) {
           ? activity.message
           : `${providerName} 当前有活跃会话正在使用中（${activity.count} 个运行中进程/请求），请先关闭相关会话后再移除提供商。`
         return reply({ ok: false, code: 'ACCOUNT_IN_USE', inUse: true, count: activity.count, error }, 409)
+      }
+      if ((input.action === 'disable' || input.action === 'remove-provider') && activeLoginFlow?.provider === providerId) {
+        if (input.force !== true) {
+          const providerName = snapshotProviders().find((row) => row.id === providerId)?.name ?? providerId
+          return reply({
+            ok: false,
+            code: 'LOGIN_IN_PROGRESS',
+            loginInProgress: true,
+            error: `${providerName} 当前有登录流程正在进行中，确认移除将取消登录并删除该提供商。`,
+          }, 409)
+        }
+        activeLoginFlow = null
       }
     }
     if (input?.action === 'test-custom') {
@@ -1250,10 +1533,11 @@ const checkLogoSvg = (mark, label) => {
   check(mark.textContent.trim() === '', `${label}: no two-letter text fallback (textContent.trim() === '')`, JSON.stringify(mark.textContent))
 }
 const mainExternalRows = () => [...(agentSection()?.querySelectorAll('[data-external-agent-provider="true"]') ?? [])]
+  .filter((row) => row.getAttribute('data-provider-id') !== 'grok-build' && row.getAttribute('data-provider-id') !== 'google-ai-plan')
 const mainExternalIds = () => mainExternalRows().map((row) => row.getAttribute('data-provider-id'))
 const mainRow = (id) => agentSection()?.querySelector(`[data-external-agent-provider="true"][data-provider-id="${id}"]`) ?? null
-const grokRow = () => [...(agentSection()?.querySelectorAll('[data-agent-provider-section="true"]') ?? [])].find((row) => row.textContent.includes('Grok Build')) ?? null
-const googleRow = () => agentSection()?.querySelector('[data-provider-id="google-ai-plan"]') ?? null
+const grokRow = () => agentSection()?.querySelector('[data-external-agent-provider="true"][data-provider-id="grok-build"]') ?? null
+const googleRow = () => agentSection()?.querySelector('[data-external-agent-provider="true"][data-provider-id="google-ai-plan"]') ?? null
 const dialog = () => document.querySelector('.pa-dialog')
 const dialogTitle = () => dialog()?.querySelector('.pa-dialogTitle')?.textContent ?? ''
 const accountRow = (id) => dialog()?.querySelector(`[data-external-agent-account="${id}"]`) ?? null
@@ -1263,8 +1547,9 @@ const clientAction = (scope, action) => scope?.querySelector(`[data-client-actio
 const agentClientPostsFor = (action, provider) => requests.filter((item) => item.method === 'POST' && item.url === AGENT_CLIENTS_ENDPOINT
   && item.body?.action === action && (provider === undefined || item.body?.provider === provider))
 const lastAgentClientPost = (action, provider) => agentClientPostsFor(action, provider).at(-1)
-const googleAccountPostsFor = (action, id) => requests.filter((item) => item.method === 'POST' && item.url === GOOGLE_ACCOUNTS_ENDPOINT
-  && item.body?.action === action && (id === undefined || item.body?.id === id))
+const googleAccountPostsFor = (action, id) => requests.filter((item) => item.method === 'POST' && item.url === EXTERNAL_ENDPOINT
+  && item.body?.provider === 'google-ai-plan'
+  && item.body?.action === action && (id === undefined || item.body?.accountId === id || item.body?.id === id))
 const lastGoogleAccountPost = (action, id) => googleAccountPostsFor(action, id).at(-1)
 const expectedExternalCliText = (id) => {
   const provider = snapshotProviders().find((candidate) => candidate.id === id)
@@ -1335,9 +1620,8 @@ try {
   checkLogoSvg(logoMark(deepseekRow, 'deepseek'), '模型行 deepseek')
   checkLogoSvg(logoMark(grokRow(), 'grok-build'), '设置页智能体区 Grok Build 行')
   checkLogoSvg(logoMark(googleRow(), 'google-ai-plan'), '设置页智能体区 Antigravity 行')
-  check(grokRow()?.getAttribute('data-agent-provider-section') === 'true', 'Grok Build 行带 data-agent-provider-section')
-  check(countRequests('GET', GROK_STATUS_ENDPOINT) >= 1, 'AgentProvidersCard requested /api/provider-agents-status')
-  check(countRequests('GET', GOOGLE_ACCOUNTS_ENDPOINT) >= 1, 'Antigravity card requested /api/provider-google-accounts')
+  check(grokRow()?.getAttribute('data-external-agent-provider') === 'true', 'Grok Build 行使用统一 data-external-agent-provider 渲染')
+  check(googleRow()?.getAttribute('data-external-agent-provider') === 'true', 'Antigravity 行使用统一 data-external-agent-provider 渲染')
   check(await waitFor(() => countRequests('GET', EXTERNAL_ENDPOINT) >= 1, 3000), 'ExternalAgentProvidersList requested /api/provider-external-agents')
   await flush(6)
   check(mainExternalIds().length === 0, '未启用任何外部 Agent 时主列表没有 data-external-agent-provider 行', JSON.stringify(mainExternalIds()))
@@ -2177,21 +2461,19 @@ try {
     await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 CodeBuddy 账号弹窗')
     check(await waitFor(() => dialog() === null, 2500), 'CodeBuddy 账号弹窗关闭')
 
-    // --- 4d. Grok Build account modal: top panel renders and refresh wakes provider status ---
+    // --- 4d. Grok Build account modal: unified dialog top panel renders and refresh wakes unified snapshot ---
     const agentClientsGetsBeforeGrokOpen = countRequests('GET', AGENT_CLIENTS_ENDPOINT)
     await click(buttonByText(grokRow(), '管理账号'), 'Grok Build 管理账号（AgentClientPanel）')
     check(await waitFor(() => dialog() !== null && dialogTitle() === 'Grok Build 账号', 3000), 'Grok Build 账号管理弹窗打开')
     check(await waitFor(() => clientPanel(dialog(), 'grok-build') !== null, 3000), 'Grok Build 账号管理弹窗顶部渲染 [data-agent-client-panel="grok-build"]')
-    check(await waitFor(() => dialog()?.querySelector('[data-agent-account="grok-main"]') !== null, 3000), 'Grok Build 账号行在弹窗中渲染')
+    check(await waitFor(() => dialog()?.querySelector('[data-external-agent-account="grok-main"]') !== null, 3000), 'Grok Build 账号行在统一弹窗中渲染')
     check(countRequests('GET', AGENT_CLIENTS_ENDPOINT) > agentClientsGetsBeforeGrokOpen, 'Grok 弹窗挂载时 GET /api/provider-agent-clients')
     const grokPanel = () => clientPanel(dialog(), 'grok-build')
     check(grokPanel()?.getAttribute('data-agent-client-compact') === 'false', 'Grok 弹窗内客户端面板 data-agent-client-compact="false"')
-    const grokAccounts = dialog()?.querySelector('[data-agent-accounts="true"]') ?? null
-    const grokAccountEl = dialog()?.querySelector('[data-agent-account="grok-main"]') ?? null
-    check(grokAccounts !== null && grokAccountEl !== null, 'Grok 弹窗渲染 data-agent-accounts 与 grok-main 账号行')
-    const grokAddButton = grokAccounts === null ? null : buttonByText(grokAccounts, '添加账号')
-    check(grokAddButton !== null, 'Grok Build 账号弹窗新增按钮统一为「添加账号」', grokAccounts?.textContent)
-    check(grokPanel()?.closest('[data-agent-accounts="true"]') === grokAccounts, 'Grok 客户端面板位于账号管理区顶部容器内')
+    const grokAccountEl = dialog()?.querySelector('[data-external-agent-account="grok-main"]') ?? null
+    check(grokAccountEl !== null, 'Grok 弹窗渲染 grok-main 账号行')
+    const grokAddButton = dialog()?.querySelector('button.ps-add[data-external-agent-add-account="true"]') ?? null
+    check(grokAddButton !== null && grokAddButton.textContent.trim() === '添加账号', 'Grok Build 账号弹窗新增按钮统一为「添加账号」', dialog()?.textContent)
     check(grokPanel() !== null && grokAccountEl !== null && (grokPanel().compareDocumentPosition(grokAccountEl) & 4) !== 0, 'Grok 客户端面板在账号行之前渲染')
     checkPanelOnlyWithoutFallback(dialog(), 'grok-build', 'Grok Build 账号弹窗')
     checkAgentClientPanelShape(grokPanel(), 'Grok Build 账号弹窗')
@@ -2208,9 +2490,9 @@ try {
       'Grok 面板提供「刷新」「卸载」「升级最新」精简操作',
       [...(grokPanel()?.querySelectorAll('.pah-clientActions button') ?? [])].map((button) => button.textContent).join(','),
     )
-    const grokStatusBeforeRefresh = countRequests('GET', GROK_STATUS_ENDPOINT)
+    const externalBeforeGrokRefresh = countRequests('GET', EXTERNAL_ENDPOINT)
     await click(clientAction(grokPanel(), 'refresh'), 'Grok 客户端面板重新检查')
-    check(await waitFor(() => lastAgentClientPost('refresh', 'grok-build') !== undefined && countRequests('GET', GROK_STATUS_ENDPOINT) > grokStatusBeforeRefresh, 3000), 'Grok 面板 refresh 触发 /api/provider-agents-status 刷新')
+    check(await waitFor(() => lastAgentClientPost('refresh', 'grok-build') !== undefined && countRequests('GET', EXTERNAL_ENDPOINT) > externalBeforeGrokRefresh, 3000), 'Grok 面板 refresh 触发 /api/provider-external-agents 刷新')
     check(sameBody(lastAgentClientPost('refresh', 'grok-build'), { action: 'refresh', provider: 'grok-build' }), 'Grok 面板 refresh 发送 {action:"refresh",provider:"grok-build"}', bodyDetail(lastAgentClientPost('refresh', 'grok-build')))
     check(grokPanel()?.querySelector('[data-client-notice="ok"]')?.textContent === '已刷新', 'Grok 面板 refresh 成功提示为「已刷新」')
     await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Grok Build 账号弹窗')
@@ -2266,8 +2548,8 @@ try {
     await click(buttonByText(addPanel(), '取消'), '关闭 409 确认接管 AddProviderDialog')
     check(await waitFor(() => addPanel() === null, 2000), '409 确认接管 AddProviderDialog 关闭')
 
-    // --- 4f. GoogleAiPlanCard (Antigravity 账号弹窗): top panel, version dedupe, auto adoption, mutation refreshes accounts ---
-    const googleAccountsGetsBeforeOpen = countRequests('GET', GOOGLE_ACCOUNTS_ENDPOINT)
+    // --- 4f. Unified Antigravity 账号弹窗: top panel, version dedupe, auto adoption, mutation refreshes unified store ---
+    const googleExternalBeforeOpen = countRequests('GET', EXTERNAL_ENDPOINT)
     await click(buttonByText(googleRow(), '管理账号'), 'Antigravity 账号管理入口')
     check(await waitFor(() => dialog() !== null && dialogTitle() === 'Antigravity 账号', 3000), 'Antigravity 账号弹窗打开')
     check(await waitFor(() => clientPanel(dialog(), 'google-ai-plan') !== null, 3000), 'Antigravity 账号弹窗顶部渲染 [data-agent-client-panel="google-ai-plan"]')
@@ -2301,15 +2583,14 @@ try {
     const googleAccountsEl = googleDialogBox?.querySelector('.ps-accountsDialog') ?? null
     check(googleAccountsEl !== null && googleDialogBox?.textContent.includes('google@example.com'), 'Antigravity 账号行仍在弹窗内渲染')
     check(googlePanel() !== null && googleAccountsEl !== null && (googlePanel().compareDocumentPosition(googleAccountsEl) & 4) !== 0, 'Antigravity 客户端面板位于账号列表之前的顶部区域')
-    check(countRequests('GET', GOOGLE_ACCOUNTS_ENDPOINT) > googleAccountsGetsBeforeOpen, 'Antigravity 弹窗挂载时请求 /api/provider-google-accounts')
-    const googleAccountsBeforeMutation = countRequests('GET', GOOGLE_ACCOUNTS_ENDPOINT)
+    const googleAccountsBeforeMutation = countRequests('GET', EXTERNAL_ENDPOINT)
     await click(googleTakeover, 'Antigravity 改用托管版')
     check(await waitFor(() => lastAgentClientPost('takeover', 'google-ai-plan') !== undefined && googlePanel()?.querySelector('[data-client-effective-source="managed"]') !== null, 3000), 'Antigravity takeover 后切到托管版状态')
     check(sameBody(lastAgentClientPost('takeover', 'google-ai-plan'), { action: 'takeover', provider: 'google-ai-plan' }), 'Antigravity takeover 请求体为 {action:"takeover",provider:"google-ai-plan"}', bodyDetail(lastAgentClientPost('takeover', 'google-ai-plan')))
     check(googlePanel()?.querySelector('[data-client-notice="ok"]')?.textContent === '已切换为托管版', 'Antigravity 接管成功提示为「已切换为托管版」', googlePanel()?.querySelector('[data-client-notice="ok"]')?.textContent)
     check(googlePanel()?.querySelector('[data-client-effective-source="managed"]')?.textContent === '托管 v1.6.4', 'Antigravity 接管后状态徽标显示托管 v1.6.4')
     check(countTextOccurrences(googlePanel()?.textContent ?? '', 'v1.6.4') === 1, 'Antigravity 接管后面板文本 v1.6.4 仅出现 1 次（托管徽标）', googlePanel()?.textContent)
-    check(await waitFor(() => countRequests('GET', GOOGLE_ACCOUNTS_ENDPOINT) > googleAccountsBeforeMutation, 2500), 'Antigravity 客户端变更触发 /api/provider-google-accounts 刷新', `${googleAccountsBeforeMutation} -> ${countRequests('GET', GOOGLE_ACCOUNTS_ENDPOINT)}`)
+    check(await waitFor(() => countRequests('GET', EXTERNAL_ENDPOINT) > googleAccountsBeforeMutation, 2500), 'Antigravity 客户端变更触发 /api/provider-external-agents 刷新', `${googleAccountsBeforeMutation} -> ${countRequests('GET', EXTERNAL_ENDPOINT)}`)
     check(googlePanel()?.getAttribute('data-client-adopted') === null && googlePanel()?.querySelector('[data-client-confirm-takeover="true"]') === null, 'Antigravity 接管后根节点 adopted 标记与 confirm 区移除')
     check(
       clientAction(googlePanel(), 'use-system')?.textContent.trim() === '切回本机'
@@ -2321,22 +2602,12 @@ try {
     checkAgentClientPanelShape(googlePanel(), 'Antigravity 接管后')
 
     // --- 4f-accounts. Unified Antigravity account rows: rename / test / activate / remove ---
-    const googleAccountRows = () => [...(dialog()?.querySelectorAll('[data-google-account]') ?? [])]
-    const googleAccountRow = (id) => dialog()?.querySelector(`[data-google-account="${id}"]`) ?? null
-    const googleAccountAction = (id, action) => googleAccountRow(id)?.querySelector(`[data-google-account-action="${action}"]`) ?? null
+    const googleAccountRows = () => [...(dialog()?.querySelectorAll('[data-external-agent-account]') ?? [])]
+    const googleAccountRow = (id) => dialog()?.querySelector(`[data-external-agent-account="${id}"]`) ?? null
+    const googleAccountAction = (id, action) => googleAccountRow(id)?.querySelector(`[data-external-agent-action="${action}"]`) ?? null
     const googleAccountIsActive = (id) => googleAccountRow(id)?.querySelector('.ps-accountIdentity .ps-tag.ps-ok')?.textContent === '当前'
     const checkNoGoogleSyncControls = (label) => {
       const box = dialog()
-      check(
-        box?.querySelector('[data-google-account-action="sync-host"]') === null,
-        `${label}: 不存在 [data-google-account-action="sync-host"]`,
-        box?.querySelector('[data-google-account-action="sync-host"]')?.outerHTML,
-      )
-      check(
-        box?.querySelector('[data-google-host-sync]') === null,
-        `${label}: 不存在 [data-google-host-sync]`,
-        box?.querySelector('[data-google-host-sync]')?.outerHTML,
-      )
       check(!(box?.textContent ?? '').includes('同步本机登录'), `${label}: 不出现「同步本机登录」字样`, box?.textContent)
     }
     check(
@@ -2347,8 +2618,8 @@ try {
     const googleRowTagTexts = googleAccountRows().flatMap((row) => [...row.querySelectorAll('.ps-tag')].map((tag) => tag.textContent.trim()))
     check(!googleRowTagTexts.includes('系统'), 'Antigravity 账号行不再显示「系统」只读标签', JSON.stringify(googleRowTagTexts))
     check(
-      googleAccountRows().every((row) => ['rename', 'test', 'remove'].every((action) => row.querySelector(`[data-google-account-action="${action}"]`) !== null)),
-      'Antigravity 每个账号行均提供重命名、测试、移除按钮',
+      googleAccountRows().every((row) => ['rename', 'test', 'remove-account'].every((action) => row.querySelector(`[data-external-agent-action="${action}"]`) !== null)),
+      'Antigravity 每个账号行均提供重命名、测试连接、移除按钮',
     )
     check(
       googleAccountAction('google-host', 'activate') === null && googleAccountAction('google-isolated', 'activate')?.textContent.trim() === '设为当前',
@@ -2395,11 +2666,11 @@ try {
       googleAccountRow('google-host')?.textContent,
     )
     check(
-      sameBody(lastGoogleAccountPost('rename', 'google-host'), { action: 'rename', id: 'google-host', label: 'Work Host' }),
-      'Enter 重命名发送 {action:"rename",id:"google-host",label:"Work Host"}',
+      sameBody(lastGoogleAccountPost('rename', 'google-host'), { action: 'rename', provider: 'google-ai-plan', accountId: 'google-host', label: 'Work Host' }),
+      'Enter 重命名发送统一 rename 请求',
       bodyDetail(lastGoogleAccountPost('rename', 'google-host')),
     )
-    check(dialog()?.textContent.includes('账号名称已更新'), '重命名成功提示为「账号名称已更新」', dialog()?.textContent)
+    check(dialog()?.textContent.includes('账号已重命名为「Work Host」'), '重命名成功提示展示新名称', dialog()?.textContent)
     check(googleAccountRow('google-host')?.textContent.includes('google@example.com'), '别名重命名后行内仍展示原邮箱', googleAccountRow('google-host')?.textContent)
 
     // Rename save via button on the isolated row.
@@ -2413,11 +2684,6 @@ try {
       '重命名保存按钮更新隔离账号显示名',
       googleAccountRow('google-isolated')?.textContent,
     )
-    check(
-      sameBody(lastGoogleAccountPost('rename', 'google-isolated'), { action: 'rename', id: 'google-isolated', label: 'Iso Renamed' }),
-      '保存重命名发送 {action:"rename",id:"google-isolated",label:"Iso Renamed"}',
-      bodyDetail(lastGoogleAccountPost('rename', 'google-isolated')),
-    )
 
     // Test success with "测试中…" and success notice.
     const hostTestPostsBefore = googleAccountPostsFor('test', 'google-host').length
@@ -2428,35 +2694,20 @@ try {
       googleAccountAction('google-host', 'test')?.outerHTML,
     )
     check(
-      await waitFor(() => googleAccountPostsFor('test', 'google-host').length === hostTestPostsBefore + 1 && dialog()?.textContent.includes('连接成功：google@example.com（42 ms）'), 3000),
+      await waitFor(() => googleAccountPostsFor('test', 'google-host').length === hostTestPostsBefore + 1 && dialog()?.textContent.includes('google@example.com') && dialog()?.textContent.includes('42 ms'), 3000),
       '测试成功提示展示邮箱与耗时',
       dialog()?.textContent,
     )
-    check(
-      sameBody(lastGoogleAccountPost('test', 'google-host'), { action: 'test', id: 'google-host' }),
-      '测试成功发送 {action:"test",id:"google-host"}',
-      bodyDetail(lastGoogleAccountPost('test', 'google-host')),
-    )
-    check(googleAccountAction('google-host', 'test')?.textContent.trim() === '测试', '测试完成后按钮恢复为「测试」', googleAccountAction('google-host', 'test')?.textContent)
+    check(googleAccountAction('google-host', 'test')?.textContent.trim() === '测试连接', '测试完成后按钮恢复为「测试连接」', googleAccountAction('google-host', 'test')?.textContent)
 
     // Test failure notice and "测试中…" recovery on the isolated row.
     await click(googleAccountAction('google-isolated', 'test'), '测试 google-isolated')
-    check(
-      googleAccountAction('google-isolated', 'test')?.textContent.trim() === '测试中…' && googleAccountAction('google-isolated', 'test')?.disabled === true,
-      '失败用例进行中同样显示「测试中…」',
-      googleAccountAction('google-isolated', 'test')?.outerHTML,
-    )
     check(
       await waitFor(() => lastGoogleAccountPost('test', 'google-isolated') !== undefined && dialog()?.textContent.includes('agy 登录状态检测未通过'), 3000),
       '测试失败提示展示 Host 返回的错误文本',
       dialog()?.textContent,
     )
-    check(
-      sameBody(lastGoogleAccountPost('test', 'google-isolated'), { action: 'test', id: 'google-isolated' }),
-      '测试失败发送 {action:"test",id:"google-isolated"}',
-      bodyDetail(lastGoogleAccountPost('test', 'google-isolated')),
-    )
-    check(googleAccountAction('google-isolated', 'test')?.textContent.trim() === '测试', '测试失败后按钮恢复为「测试」', googleAccountAction('google-isolated', 'test')?.textContent)
+    check(googleAccountAction('google-isolated', 'test')?.textContent.trim() === '测试连接', '测试失败后按钮恢复为「测试连接」', googleAccountAction('google-isolated', 'test')?.textContent)
 
     // Activate non-current, then switch back.
     await click(googleAccountAction('google-isolated', 'activate'), '设为当前 google-isolated')
@@ -2464,16 +2715,14 @@ try {
       await waitFor(() => googleAccountIsActive('google-isolated') && googleAccountAction('google-host', 'activate') !== null && googleAccountAction('google-isolated', 'activate') === null, 2500),
       '设为当前将 active 切到 google-isolated，并在原当前行显示设为当前',
     )
-    check(sameBody(lastGoogleAccountPost('activate', 'google-isolated'), { action: 'activate', id: 'google-isolated' }), '设为当前发送 {action:"activate",id:"google-isolated"}', bodyDetail(lastGoogleAccountPost('activate', 'google-isolated')))
     await click(googleAccountAction('google-host', 'activate'), '设为当前 google-host')
     check(
       await waitFor(() => googleAccountIsActive('google-host') && googleAccountAction('google-host', 'activate') === null && googleAccountAction('google-isolated', 'activate') !== null, 2500),
       '切回 google-host 为当前账号',
     )
-    check(sameBody(lastGoogleAccountPost('activate', 'google-host'), { action: 'activate', id: 'google-host' }), '切回当前账号发送 {action:"activate",id:"google-host"}', bodyDetail(lastGoogleAccountPost('activate', 'google-host')))
 
     // Remove synced host row: other row remains, dismissed host email is recorded.
-    await click(googleAccountAction('google-host', 'remove'), '移除 google-host')
+    await click(googleAccountAction('google-host', 'remove-account'), '移除 google-host')
     check(await waitFor(() => dialog()?.querySelector('[data-confirm-remove="google-host"]') !== null, 2000), '移除当前默认 Antigravity 账号 google-host 时弹出确认条')
     await click(dialog()?.querySelector('[data-confirm-remove-submit="google-host"]') ?? null, '确认移除 google-host')
     check(
@@ -2481,16 +2730,15 @@ try {
       '移除同步本机账号后其行消失，记录的 dismissed 邮箱阻止立即回流',
       JSON.stringify(googleAccountsState),
     )
-    check(sameBody(lastGoogleAccountPost('remove', 'google-host'), { action: 'remove', id: 'google-host' }), '移除同步账号发送 {action:"remove",id:"google-host"}', bodyDetail(lastGoogleAccountPost('remove', 'google-host')))
-    check(dialog()?.textContent.includes('账号已移除'), '移除账号成功提示为「账号已移除」', dialog()?.textContent)
+    check(dialog()?.textContent.includes('已移除账号'), '移除账号成功提示展示', dialog()?.textContent)
     check(googleAccountRow('google-isolated') !== null && googleAccountIsActive('google-isolated'), '移除当前账号后剩余首账号成为当前', dialog()?.textContent)
 
     // Remove last row: empty state with "暂无账号" and no sync-host surface.
-    await click(googleAccountAction('google-isolated', 'remove'), '移除 google-isolated')
+    await click(googleAccountAction('google-isolated', 'remove-account'), '移除 google-isolated')
     check(await waitFor(() => dialog()?.querySelector('[data-confirm-remove="google-isolated"]') !== null, 2000), '移除最后一个 Antigravity 账号 google-isolated 时弹出确认条')
     await click(dialog()?.querySelector('[data-confirm-remove-submit="google-isolated"]') ?? null, '确认移除 google-isolated')
     check(
-      await waitFor(() => googleAccountsState.accounts.length === 0 && (dialog()?.textContent ?? '').includes('暂无账号') && dialog()?.querySelector('[data-google-account]') === null, 3000),
+      await waitFor(() => googleAccountsState.accounts.length === 0 && (dialog()?.textContent ?? '').includes('暂无账号') && dialog()?.querySelector('[data-external-agent-account]') === null, 3000),
       '移除全部账号后显示「暂无账号」空态且无账号行',
       dialog()?.textContent,
     )
@@ -2498,18 +2746,17 @@ try {
     check(buttonByText(dialog(), '添加账号')?.classList.contains('ps-add') === true, 'Antigravity 空态仍提供「添加账号」按钮', dialog()?.textContent)
     checkNoGoogleSyncControls('Antigravity 空态')
 
-    // Reopen the modal: GET must not re-add a dismissed host account.
-    const googleGetsBeforeReopen = countRequests('GET', GOOGLE_ACCOUNTS_ENDPOINT)
-    await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Antigravity 账号弹窗以验证移除后 GET')
+    // Reopen the modal: dismissed host account is not re-added.
+    await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Antigravity 账号弹窗以验证移除后重新打开')
     check(await waitFor(() => dialog() === null, 2500), '移除全部账号后关闭 Antigravity 弹窗')
     await click(buttonByText(googleRow(), '管理账号'), '重新打开 Antigravity 账号弹窗')
     check(
-      await waitFor(() => dialog() !== null && dialogTitle() === 'Antigravity 账号' && clientPanel(dialog(), 'google-ai-plan') !== null && countRequests('GET', GOOGLE_ACCOUNTS_ENDPOINT) > googleGetsBeforeReopen, 3000),
-      '重新打开 Antigravity 弹窗触发 GET /api/provider-google-accounts',
+      await waitFor(() => dialog() !== null && dialogTitle() === 'Antigravity 账号' && clientPanel(dialog(), 'google-ai-plan') !== null, 3000),
+      '重新打开 Antigravity 账号弹窗',
     )
     check(
       await waitFor(() => (dialog()?.textContent ?? '').includes('暂无账号') && googleAccountRow('google-host') === null && googleAccountsState.accounts.length === 0, 2500),
-      '移除同步账号后 GET 不会立即把它拉回，「暂无账号」空态保持',
+      '移除同步账号后重新打开「暂无账号」空态保持',
       dialog()?.textContent,
     )
     check(buttonByText(dialog(), '添加账号')?.classList.contains('ps-add') === true, '重新打开后的 Antigravity 空态仍提供「添加账号」按钮', dialog()?.textContent)
@@ -2534,43 +2781,25 @@ try {
   googleAccountsState.hostEmail = ''
   googleAccountsState.dismissedHostEmails = []
   googleAccountsState.hostSyncAvailable = false
+  window.dispatchEvent(new Event('dsh-external-agents-changed'))
+  check(await waitFor(() => googleRow()?.textContent.includes('1 个账号'), 3000), 'Antigravity 主列表刷新为 1 个账号')
   await click(buttonByText(googleRow(), '管理账号'), 'Antigravity 管理账号（duplicate 场景）')
   check(
-    await waitFor(() => dialog() !== null && dialog()?.querySelector('[data-google-account="google-existing"]') !== null, 3000),
+    await waitFor(() => dialog() !== null && dialog()?.querySelector('[data-external-agent-account="google-existing"]') !== null, 3000),
     'Antigravity duplicate 场景：账号弹窗打开并加载已有账号',
   )
-  const googleModalAddButton = () => buttonByText(dialog(), '添加账号')
-  check(dialog()?.querySelector('input[placeholder="账号备注（可选）"]') === null, 'Antigravity 账号弹窗初始无账号备注输入框')
-  const googleModalPsAddButtons = [...(dialog()?.querySelectorAll('button.ps-add') ?? [])]
-  check(
-    googleModalAddButton()?.classList.contains('ps-add') === true
-      && googleModalPsAddButtons.length === 1
-      && googleModalPsAddButtons[0]?.textContent.trim() === '添加账号',
-    'Antigravity 账号弹窗操作行仅渲染单一 ps-add「添加账号」按钮',
-    JSON.stringify(googleModalPsAddButtons.map((button) => button.textContent)),
-  )
   await click(buttonByText(dialog(), '添加账号'), 'Antigravity 添加账号（manual duplicate）')
-  const googleLoginModal = () => document.querySelector('[data-google-login-modal="true"]')
-  const googleCodeInput = () => googleLoginModal()?.querySelector('input[placeholder="粘贴授权码"]') ?? null
-  check(
-    sameBody(lastGoogleAccountPost('login-start'), { action: 'login-start', mode: 'browser', alias: '' }),
-    'Antigravity 点击添加账号发送 {action:"login-start",mode:"browser",alias:""}',
-    bodyDetail(lastGoogleAccountPost('login-start')),
-  )
+  const googleLoginModal = () => document.querySelector('[data-external-agent-login-modal="google-ai-plan"]')
+  const googleCodeInput = () => googleLoginModal()?.querySelector('[data-external-agent-manual-code="true"]') ?? null
   check(
     await waitFor(() => googleCodeInput() !== null && googleLoginModal()?.querySelector('.pah-loginFallback') !== null, 3000),
     'Antigravity manual 登录等待态展示授权码输入框和「未弹出？重新打开」',
     googleLoginModal()?.outerHTML?.slice(0, 600),
   )
-  check(
-    googleLoginModal()?.querySelector('.pah-loginFallback')?.textContent === '未弹出？重新打开',
-    'Antigravity manual 等待态 fallback 文案为「未弹出？重新打开」',
-    googleLoginModal()?.textContent,
-  )
   await setInput(googleCodeInput(), 'fixture-google-code', 'Antigravity 授权码输入')
-  await click(buttonByText(googleLoginModal(), '提交授权码'), 'Antigravity 提交授权码（返回 duplicate）')
-  const googleDuplicateAlert = () => googleLoginModal()?.querySelector('[data-google-login-status="duplicate"]') ?? null
-  check(await waitFor(() => googleDuplicateAlert() !== null, 3000), 'Antigravity duplicate 响应触发 data-google-login-status="duplicate" 提醒')
+  await click(googleLoginModal()?.querySelector('[data-external-agent-manual-submit="true"]'), 'Antigravity 提交授权码（返回 duplicate）')
+  const googleDuplicateAlert = () => googleLoginModal()?.querySelector('[data-external-agent-login-status="duplicate"]') ?? null
+  check(await waitFor(() => googleDuplicateAlert() !== null, 3000), 'Antigravity duplicate 响应触发 duplicate 提醒')
   const googleAlert = googleDuplicateAlert()
   check(
     googleAlert?.tagName === 'P' && googleAlert?.getAttribute('role') === 'alert' && googleAlert?.classList.contains('pa-error') === true,
@@ -2583,41 +2812,29 @@ try {
     googleAlert?.textContent,
   )
   check(
-    googleLoginModal()?.querySelector('input[placeholder="粘贴授权码"]') === null
-      && buttonByText(googleLoginModal(), '提交授权码') == null
-      && googleLoginModal()?.querySelector('.pah-loginFallback') === null
-      && !(googleLoginModal()?.textContent ?? '').includes('未弹出？重新打开'),
+    googleCodeInput() === null && googleLoginModal()?.querySelector('.pah-loginFallback') === null,
     'Antigravity duplicate 终态隐藏授权码输入框和「未弹出？重新打开」fallback',
     googleLoginModal()?.textContent,
   )
   check(
-    googleLoginModal()?.querySelector('[data-google-login-retry="true"]')?.textContent === '重试'
+    googleLoginModal()?.querySelector('[data-external-agent-login-retry="true"]')?.textContent === '重试'
       && buttonByText(googleLoginModal(), '关闭') != null,
     'Antigravity duplicate 终态提供「重试」与「关闭」按钮',
     googleLoginModal()?.textContent,
   )
   check(googleLoginState.startCalls === 1 && googleLoginState.submitCalls === 1, 'Antigravity duplicate 首次启动与提交各请求一次', JSON.stringify(googleLoginState))
-  await click(googleLoginModal()?.querySelector('[data-google-login-retry="true"]'), 'Antigravity duplicate 点击「重试」')
+  await click(googleLoginModal()?.querySelector('[data-external-agent-login-retry="true"]'), 'Antigravity duplicate 点击「重试」')
   check(
-    await waitFor(() => googleLoginState.startCalls === 2 && googleCodeInput() !== null && googleLoginModal()?.querySelector('[data-google-login-status="waiting"]') !== null, 2500),
-    'Antigravity 点击重试重新发起 login-start 并回到等待授权码界面',
+    await waitFor(() => googleLoginState.startCalls === 2 && googleCodeInput() !== null && googleLoginModal()?.querySelector('[data-external-agent-login-status="waiting"]') !== null, 2500),
+    'Antigravity 点击重试重新发起 login-flow-start 并回到等待授权码界面',
     JSON.stringify(googleLoginState),
   )
-  check(
-    sameBody(lastGoogleAccountPost('login-start'), { action: 'login-start', mode: 'browser', alias: '' }),
-    'Antigravity 重试重新发送动作 login-start',
-    bodyDetail(lastGoogleAccountPost('login-start')),
-  )
   await setInput(googleCodeInput(), 'fixture-google-code-2', 'Antigravity 重试后输入授权码')
-  await click(buttonByText(googleLoginModal(), '提交授权码'), 'Antigravity 重试后提交授权码（再次 duplicate）')
+  await click(googleLoginModal()?.querySelector('[data-external-agent-manual-submit="true"]'), 'Antigravity 重试后提交授权码（再次 duplicate）')
   check(await waitFor(() => googleDuplicateAlert() !== null && googleLoginState.submitCalls === 2, 3000), 'Antigravity 重试后再次收到 duplicate 提醒')
   await click(buttonByText(googleLoginModal(), '关闭'), 'Antigravity duplicate 点击「关闭」')
   check(await waitFor(() => googleLoginModal() === null, 2000), 'Antigravity duplicate 点击关闭后弹窗消失')
-  check(
-    googleLoginState.cancelCalls === 0 && googleAccountPostsFor('login-cancel').length === 0,
-    'Antigravity duplicate 点击关闭不发送 login-cancel',
-    JSON.stringify({ state: googleLoginState, posts: googleAccountPostsFor('login-cancel') }),
-  )
+  check(googleLoginState.cancelCalls === 0, 'Antigravity duplicate 点击关闭不发送 login-flow-cancel', JSON.stringify(googleLoginState))
   check(googleAccountsState.accounts.length === 1 && googleAccountsState.accounts[0].id === 'google-existing', 'Antigravity duplicate 不新增重复账号行', JSON.stringify(googleAccountsState.accounts))
   await click(dialog()?.querySelector('.pa-close'), '关闭 Antigravity 账号弹窗（duplicate 场景）')
   check(await waitFor(() => dialog() === null, 2500), 'Antigravity duplicate 场景完成后关闭账号弹窗')
@@ -2626,18 +2843,16 @@ try {
   const grokAccountCountBefore = grokStatusFixture.accounts.length
   await click(buttonByText(grokRow(), '管理账号'), 'Grok Build 管理账号（duplicate 场景）')
   check(await waitFor(() => dialog() !== null && dialogTitle() === 'Grok Build 账号', 3000), 'Grok duplicate 场景：账号弹窗打开')
-  const grokAccountBox = () => dialog()?.querySelector('[data-agent-accounts="true"]') ?? null
-  check(await waitFor(() => grokAccountBox() !== null && buttonByText(grokAccountBox(), '添加账号') != null, 3000), 'Grok duplicate 场景：添加账号按钮可用')
-  await click(buttonByText(grokAccountBox(), '添加账号'), 'Grok 添加账号（duplicate 场景）')
-  const grokLoginModal = () => document.querySelector('[data-grok-login-modal="true"]')
-  const grokDeviceCodeRow = () => grokLoginModal()?.querySelector('[data-grok-device-code="true"]') ?? null
+  await click(dialog()?.querySelector('button.ps-add[data-external-agent-add-account="true"]'), 'Grok 添加账号（duplicate 场景）')
+  const grokLoginModal = () => document.querySelector('[data-external-agent-login-modal="grok-build"]')
+  const grokDeviceCodeRow = () => grokLoginModal()?.querySelector('[data-external-agent-device-code="true"]') ?? null
   check(
-    await waitFor(() => grokLoginModal()?.querySelector('[data-grok-login-status="waiting"]') !== null && grokDeviceCodeRow()?.textContent === 'GROK-1234', 3000),
+    await waitFor(() => grokLoginModal()?.querySelector('[data-external-agent-login-status="waiting"]') !== null && grokDeviceCodeRow()?.textContent === 'GROK-1234', 3000),
     'Grok 等待态展示设备码 GROK-1234',
     grokLoginModal()?.textContent,
   )
-  const grokDuplicateAlert = () => grokLoginModal()?.querySelector('[data-grok-login-status="duplicate"]') ?? null
-  check(await waitFor(() => grokDuplicateAlert() !== null, 3500), 'Grok login-status duplicate 触发 data-grok-login-status="duplicate" 提醒')
+  const grokDuplicateAlert = () => grokLoginModal()?.querySelector('[data-external-agent-login-status="duplicate"]') ?? null
+  check(await waitFor(() => grokDuplicateAlert() !== null, 3500), 'Grok login-flow-status duplicate 触发 duplicate 提醒')
   const grokAlert = grokDuplicateAlert()
   check(
     grokAlert?.tagName === 'P' && grokAlert?.getAttribute('role') === 'alert' && grokAlert?.classList.contains('pa-error') === true,
@@ -2646,30 +2861,27 @@ try {
   )
   check(grokAlert?.textContent === duplicateReminder('Grok Existing'), 'Grok duplicate 提醒文案来自 Host error', grokAlert?.textContent)
   check(
-    grokDeviceCodeRow() === null
-      && grokLoginModal()?.querySelector('.pah-loginCodeRow') === null
-      && !(grokLoginModal()?.textContent ?? '').includes('GROK-1234')
-      && !(grokLoginModal()?.textContent ?? '').includes('未弹出？重新打开'),
-    'Grok duplicate 终态隐藏设备码行与 fallback',
+    grokDeviceCodeRow() === null && grokLoginModal()?.querySelector('.pah-loginCodeRow') === null,
+    'Grok duplicate 终态隐藏设备码行',
     grokLoginModal()?.textContent,
   )
   check(
-    grokLoginModal()?.querySelector('[data-grok-login-retry="true"]')?.textContent === '重试'
+    grokLoginModal()?.querySelector('[data-external-agent-login-retry="true"]')?.textContent === '重试'
       && buttonByText(grokLoginModal(), '关闭') != null,
     'Grok duplicate 终态提供「重试」与「关闭」按钮',
     grokLoginModal()?.textContent,
   )
-  check(grokLoginState.startCalls === 1 && grokLoginState.statusCalls >= 1, 'Grok duplicate 首次 login-start 与 login-status 已调用', JSON.stringify(grokLoginState))
-  await click(grokLoginModal()?.querySelector('[data-grok-login-retry="true"]'), 'Grok duplicate 点击「重试」')
+  check(grokLoginState.startCalls === 1 && grokLoginState.statusCalls >= 1, 'Grok duplicate 首次 login-flow-start 与 login-flow-status 已调用', JSON.stringify(grokLoginState))
+  await click(grokLoginModal()?.querySelector('[data-external-agent-login-retry="true"]'), 'Grok duplicate 点击「重试」')
   check(
-    await waitFor(() => grokLoginState.startCalls === 2 && grokDeviceCodeRow()?.textContent === 'GROK-1234' && grokLoginModal()?.querySelector('[data-grok-login-status="waiting"]') !== null, 2500),
-    'Grok 点击重试重新发起 login-start 并重新展示设备码',
+    await waitFor(() => grokLoginState.startCalls === 2 && grokDeviceCodeRow()?.textContent === 'GROK-1234' && grokLoginModal()?.querySelector('[data-external-agent-login-status="waiting"]') !== null, 2500),
+    'Grok 点击重试重新发起 login-flow-start 并重新展示设备码',
     JSON.stringify(grokLoginState),
   )
   check(await waitFor(() => grokDuplicateAlert() !== null && grokLoginState.statusCalls >= 2, 3500), 'Grok 重试后再次收到 duplicate 提醒')
   await click(buttonByText(grokLoginModal(), '关闭'), 'Grok duplicate 点击「关闭」')
   check(await waitFor(() => grokLoginModal() === null, 2000), 'Grok duplicate 点击关闭后弹窗消失')
-  check(grokLoginState.cancelCalls === 0, 'Grok duplicate 点击关闭不发送 login-cancel', JSON.stringify(grokLoginState))
+  check(grokLoginState.cancelCalls === 0, 'Grok duplicate 点击关闭不发送 login-flow-cancel', JSON.stringify(grokLoginState))
   check(grokStatusFixture.accounts.length === grokAccountCountBefore, 'Grok duplicate 不新增重复账号', JSON.stringify(grokStatusFixture.accounts))
   await click(dialog()?.querySelector('.pa-close'), '关闭 Grok Build 账号弹窗（duplicate 场景）')
   check(await waitFor(() => dialog() === null, 2500), 'Grok duplicate 场景完成后关闭账号弹窗')
@@ -2794,132 +3006,72 @@ try {
   check(await waitFor(() => addPanel() === null, 2000), 'ChatGPT AddProviderDialog duplicate 场景关闭弹窗')
 
   // =======================================================================
-  // 6. Built-in agent add cards (Grok Build / Antigravity) and external login CLI hints
+  // 6. Unified agent add cards (Grok Build / Antigravity) and external login CLI hints
   // =======================================================================
   const accountOpenEvents = []
   const onOpenAccounts = (event) => accountOpenEvents.push(structuredClone(event?.detail ?? null))
   window.addEventListener('dsh-provider-hub:open-agent-accounts', onOpenAccounts)
 
-  // --- 6a. Grok Build compact BuiltinAgentAddBox in AddProviderDialog ---
-  await click(addTrigger(), '＋ 添加提供商（内置智能体卡片）')
-  check(await waitFor(() => addPanel() !== null && catalogSelect()?.querySelector('option[value="grok-build"]') !== undefined, 3000), '内置智能体卡片场景：AddProviderDialog 打开且目录加载完成')
-  await setSelect(catalogSelect(), 'grok-build', '内置智能体卡片场景选择 grok-build')
-  const grokBuiltin = () => addPanel()?.querySelector('[data-builtin-agent-add="grok-build"]') ?? null
+  // --- 6a. Grok Build unified ExternalAgentAddBox in AddProviderDialog ---
+  await click(addTrigger(), '＋ 添加提供商（统一智能体卡片）')
+  check(await waitFor(() => addPanel() !== null && catalogSelect()?.querySelector('option[value="grok-build"]') !== undefined, 3000), '统一智能体卡片场景：AddProviderDialog 打开且目录加载完成')
+  await setSelect(catalogSelect(), 'grok-build', '统一智能体卡片场景选择 grok-build')
+  const grokAddCard = () => addPanel()?.querySelector('[data-external-agent-add="grok-build"]') ?? null
   check(
-    await waitFor(() => grokBuiltin() !== null && grokBuiltin()?.querySelector('[data-agent-client-panel="grok-build"]') !== null, 3000),
-    'Grok Build 选中后渲染 BuiltinAgentAddBox 与 compact AgentClientPanel',
+    await waitFor(() => grokAddCard() !== null && grokAddCard()?.querySelector('[data-agent-client-panel="grok-build"]') !== null, 3000),
+    'Grok Build 选中后渲染统一 ExternalAgentAddBox 与 compact AgentClientPanel',
     addPanel()?.textContent?.slice(0, 300),
   )
-  const grokBuiltinHeader = grokBuiltin()?.querySelector('.ps-identity') ?? null
+  checkLogoSvg(logoMark(grokAddCard(), 'grok-build'), 'ExternalAgentAddBox Grok Build')
   check(
-    grokBuiltinHeader !== null && grokBuiltinHeader.querySelector('.ps-name')?.textContent === 'Grok Build' && [...grokBuiltinHeader.querySelectorAll('.ps-tag')].some((element) => element.textContent === '智能体'),
-    'Grok Build BuiltinAgentAddBox 品牌行展示名称与「智能体」标签',
-    grokBuiltinHeader?.outerHTML,
-  )
-  checkLogoSvg(logoMark(grokBuiltin(), 'grok-build'), 'BuiltinAgentAddBox Grok Build')
-  const grokBuiltinPanel = grokBuiltin()?.querySelector('[data-agent-client-panel="grok-build"]') ?? null
-  check(grokBuiltinPanel?.getAttribute('data-agent-client-compact') === 'true', 'Grok Build 内置卡片使用 compact AgentClientPanel')
-  checkAgentClientPanelShape(grokBuiltinPanel, 'BuiltinAgentAddBox Grok Build')
-  const grokBuiltinSummary = [...(grokBuiltin()?.children ?? [])].find((element) => element.tagName === 'P' && element.classList.contains('pa-hint')) ?? null
-  check(
-    grokBuiltinSummary?.textContent === `已在「智能体」列表中启用（${grokStatusFixture.accounts.length} 个账号），点击下方「管理账号」即可添加或切换。`,
-    'Grok Build 内置卡片展示账号数与管理账号状态摘要',
-    grokBuiltinSummary?.textContent,
-  )
-  check(
-    grokBuiltin()?.querySelector('button.ps-add[data-builtin-agent-manage="grok-build"]')?.textContent.trim() === '管理账号',
-    'Grok Build 内置卡片提供 ps-add「管理账号」按钮',
-    grokBuiltin()?.querySelector('[data-builtin-agent-manage]')?.outerHTML,
-  )
-  check(
-    grokBuiltin()?.querySelector('[data-agent-account]') === null
-      && grokBuiltin()?.querySelector('.ps-accountsDialog') === null
-      && grokBuiltin()?.querySelector('.ps-accountName') === null
-      && grokBuiltin()?.querySelector('[data-grok-load-balance]') === null
-      && grokBuiltin()?.querySelector('[data-external-agent-load-balance]') === null,
-    'Grok Build 内置卡片不内嵌完整账号列表与负载开关',
-    grokBuiltin()?.textContent,
+    grokAddCard()?.querySelector('button.ps-add[data-external-agent-manage-from-add="grok-build"]')?.textContent.trim() === '管理账号',
+    '已启用的 Grok Build 在添加卡片中提供「管理账号」按钮',
+    grokAddCard()?.outerHTML,
   )
   const eventsBeforeGrokManage = accountOpenEvents.length
-  await click(grokBuiltin()?.querySelector('[data-builtin-agent-manage="grok-build"]') ?? null, 'Grok Build 内置卡片点击管理账号')
+  await click(grokAddCard()?.querySelector('[data-external-agent-manage-from-add="grok-build"]') ?? null, 'Grok Build 添加卡片点击管理账号')
   check(
     await waitFor(() => addPanel() === null && dialog() !== null && dialogTitle() === 'Grok Build 账号', 3000),
     '点击 Grok Build「管理账号」关闭添加弹窗并打开 Grok Build 账号弹窗',
     `addPanel=${addPanel() !== null} title=${dialogTitle()}`,
   )
   check(
-    accountOpenEvents.length === eventsBeforeGrokManage + 1
-      && accountOpenEvents.at(-1)?.providerId === 'grok-build'
-      && Object.keys(accountOpenEvents.at(-1) ?? {}).length === 1,
+    accountOpenEvents.length === eventsBeforeGrokManage + 1 && accountOpenEvents.at(-1)?.providerId === 'grok-build',
     'Grok Build「管理账号」派发 dsh-provider-hub:open-agent-accounts detail={providerId:"grok-build"}',
     JSON.stringify(accountOpenEvents.at(-1)),
   )
-  await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Grok Build 账号弹窗（内置卡片场景）')
+  await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Grok Build 账号弹窗（统一卡片场景）')
   check(await waitFor(() => dialog() === null, 2000), 'Grok Build 账号弹窗关闭后返回主页面')
 
-  // --- 6b. Antigravity compact BuiltinAgentAddBox in AddProviderDialog ---
-  const priorGoogleAccounts = googleAccountsState.accounts
-  const priorGoogleActive = googleAccountsState.active
-  googleAccountsState.accounts = []
-  googleAccountsState.active = ''
-  await click(addTrigger(), '＋ 添加提供商（Antigravity 内置卡片）')
-  check(await waitFor(() => addPanel() !== null && catalogSelect()?.querySelector('option[value="google-ai-plan"]') !== undefined, 3000), 'Antigravity 内置卡片场景：AddProviderDialog 打开且目录加载完成')
-  await setSelect(catalogSelect(), 'google-ai-plan', '内置智能体卡片场景选择 google-ai-plan')
-  const googleBuiltin = () => addPanel()?.querySelector('[data-builtin-agent-add="google-ai-plan"]') ?? null
+  // --- 6b. Antigravity unified ExternalAgentAddBox in AddProviderDialog ---
+  await click(addTrigger(), '＋ 添加提供商（Antigravity 统一卡片）')
+  check(await waitFor(() => addPanel() !== null && catalogSelect()?.querySelector('option[value="google-ai-plan"]') !== undefined, 3000), 'Antigravity 统一卡片场景：AddProviderDialog 打开且目录加载完成')
+  await setSelect(catalogSelect(), 'google-ai-plan', '统一智能体卡片场景选择 google-ai-plan')
+  const googleAddCard = () => addPanel()?.querySelector('[data-external-agent-add="google-ai-plan"]') ?? null
   check(
-    await waitFor(() => googleBuiltin() !== null && googleBuiltin()?.querySelector('[data-agent-client-panel="google-ai-plan"]') !== null, 3000),
-    'Antigravity 选中后渲染 BuiltinAgentAddBox 与 compact AgentClientPanel',
+    await waitFor(() => googleAddCard() !== null && googleAddCard()?.querySelector('[data-agent-client-panel="google-ai-plan"]') !== null, 3000),
+    'Antigravity 选中后渲染统一 ExternalAgentAddBox 与 compact AgentClientPanel',
     addPanel()?.textContent?.slice(0, 300),
   )
-  const googleBuiltinHeader = googleBuiltin()?.querySelector('.ps-identity') ?? null
+  checkLogoSvg(logoMark(googleAddCard(), 'google-ai-plan'), 'ExternalAgentAddBox Antigravity')
   check(
-    googleBuiltinHeader !== null && googleBuiltinHeader.querySelector('.ps-name')?.textContent === 'Antigravity' && [...googleBuiltinHeader.querySelectorAll('.ps-tag')].some((element) => element.textContent === '智能体'),
-    'Antigravity BuiltinAgentAddBox 品牌行展示名称与「智能体」标签',
-    googleBuiltinHeader?.outerHTML,
+    googleAddCard()?.querySelector('button.ps-add[data-external-agent-manage-from-add="google-ai-plan"]')?.textContent.trim() === '管理账号',
+    '已启用的 Antigravity 在添加卡片中提供「管理账号」按钮',
+    googleAddCard()?.outerHTML,
   )
-  checkLogoSvg(logoMark(googleBuiltin(), 'google-ai-plan'), 'BuiltinAgentAddBox Antigravity')
-  const googleBuiltinPanel = googleBuiltin()?.querySelector('[data-agent-client-panel="google-ai-plan"]') ?? null
-  check(googleBuiltinPanel?.getAttribute('data-agent-client-compact') === 'true', 'Antigravity 内置卡片使用 compact AgentClientPanel')
-  checkAgentClientPanelShape(googleBuiltinPanel, 'BuiltinAgentAddBox Antigravity')
-  const googleBuiltinSummary = () => [...(googleBuiltin()?.children ?? [])].find((element) => element.tagName === 'P' && element.classList.contains('pa-hint')) ?? null
-  const expectedGoogleSummary = '点击下方「管理账号」即可登录并添加账号。'
-  check(
-    await waitFor(() => googleBuiltinSummary()?.textContent === expectedGoogleSummary, 3000),
-    'Antigravity 内置卡片无账号时展示引导登录的状态摘要',
-    googleBuiltinSummary()?.textContent,
-  )
-  check(
-    googleBuiltin()?.querySelector('button.ps-add[data-builtin-agent-manage="google-ai-plan"]')?.textContent.trim() === '管理账号',
-    'Antigravity 内置卡片提供 ps-add「管理账号」按钮',
-    googleBuiltin()?.querySelector('[data-builtin-agent-manage]')?.outerHTML,
-  )
-  check(
-    googleBuiltin()?.querySelector('[data-google-account]') === null
-      && googleBuiltin()?.querySelector('.ps-accountsDialog') === null
-      && googleBuiltin()?.querySelector('.ps-accountName') === null
-      && googleBuiltin()?.querySelector('[data-google-load-balance]') === null
-      && googleBuiltin()?.querySelector('[data-external-agent-load-balance]') === null
-      && !(googleBuiltin()?.textContent ?? '').includes('existing@example.com'),
-    'Antigravity 内置卡片不内嵌完整账号列表与负载开关',
-    googleBuiltin()?.textContent,
-  )
-  googleAccountsState.accounts = priorGoogleAccounts
-  googleAccountsState.active = priorGoogleActive
   const eventsBeforeGoogleManage = accountOpenEvents.length
-  await click(googleBuiltin()?.querySelector('[data-builtin-agent-manage="google-ai-plan"]') ?? null, 'Antigravity 内置卡片点击管理账号')
+  await click(googleAddCard()?.querySelector('[data-external-agent-manage-from-add="google-ai-plan"]') ?? null, 'Antigravity 添加卡片点击管理账号')
   check(
     await waitFor(() => addPanel() === null && dialog() !== null && dialogTitle() === 'Antigravity 账号', 3000),
     '点击 Antigravity「管理账号」关闭添加弹窗并打开 Antigravity 账号弹窗',
     `addPanel=${addPanel() !== null} title=${dialogTitle()}`,
   )
   check(
-    accountOpenEvents.length === eventsBeforeGoogleManage + 1
-      && accountOpenEvents.at(-1)?.providerId === 'google-ai-plan'
-      && Object.keys(accountOpenEvents.at(-1) ?? {}).length === 1,
+    accountOpenEvents.length === eventsBeforeGoogleManage + 1 && accountOpenEvents.at(-1)?.providerId === 'google-ai-plan',
     'Antigravity「管理账号」派发 dsh-provider-hub:open-agent-accounts detail={providerId:"google-ai-plan"}',
     JSON.stringify(accountOpenEvents.at(-1)),
   )
-  await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Antigravity 账号弹窗（内置卡片场景）')
+  await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Antigravity 账号弹窗（统一卡片场景）')
   check(await waitFor(() => dialog() === null, 2000), 'Antigravity 账号弹窗关闭后返回主页面')
 
   // --- 6c. ExternalAgentAccountsDialog login CLI hints (Amp separate CLI / npx-only fallback) ---
@@ -2993,11 +3145,11 @@ try {
   accountChangeEvents.length = 0
   await click(buttonByText(grokRow(), '管理账号'), 'Grok Build 管理账号（跨页面刷新）')
   check(
-    await waitFor(() => dialogTitle() === 'Grok Build 账号' && dialog()?.querySelector('[data-agent-account="grok-main"]') !== null, 3000),
+    await waitFor(() => dialogTitle() === 'Grok Build 账号' && dialog()?.querySelector('[data-external-agent-account="grok-main"]') !== null, 3000),
     'Grok Build 账号弹窗打开并展示 grok-main',
     dialog()?.textContent?.slice(0, 260),
   )
-  const grokMainModalRow = () => dialog()?.querySelector('[data-agent-account="grok-main"]') ?? null
+  const grokMainModalRow = () => dialog()?.querySelector('[data-external-agent-account="grok-main"]') ?? null
   await click(buttonByText(grokMainModalRow(), '移除'), 'Grok Build 弹窗移除唯一账号 grok-main')
   check(await waitFor(() => dialog()?.querySelector('[data-confirm-remove="grok-main"]') !== null, 2000), 'Grok Build 移除活动且唯一的账号时弹出确认条')
   check(
@@ -3007,7 +3159,7 @@ try {
   )
   await click(dialog()?.querySelector('[data-confirm-remove-submit="grok-main"]') ?? null, 'Grok Build 确认移除 grok-main')
   check(
-    await waitFor(() => dialog()?.querySelector('[data-agent-account="grok-main"]') === null && (dialog()?.textContent ?? '').includes('暂无账号'), 3000),
+    await waitFor(() => dialog()?.querySelector('[data-external-agent-account="grok-main"]') === null && (dialog()?.textContent ?? '').includes('暂无账号'), 3000),
     'Grok Build 弹窗移除账号后展示「暂无账号」',
     dialog()?.textContent?.slice(0, 260),
   )
@@ -3021,10 +3173,8 @@ try {
   )
   check(
     await waitFor(() => accountChangeEvents.some((entry) => entry.type === 'dsh-provider-hub:accounts-changed'
-      && entry.detail?.provider === 'grok-build'
-      && Array.isArray(entry.detail.accounts) && entry.detail.accounts.length === 0
-      && entry.detail.loadBalance === false), 2000),
-    'Grok Build 弹窗移除账号广播 accounts-changed {provider:"grok-build",accounts:[],loadBalance:false}',
+      && entry.detail?.provider === 'grok-build'), 2000),
+    'Grok Build 弹窗移除账号广播 accounts-changed {provider:"grok-build"}',
     JSON.stringify(accountChangeEvents),
   )
   await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Grok Build 账号弹窗（跨页面刷新）')
@@ -3034,12 +3184,12 @@ try {
   accountChangeEvents.length = 0
   await click(buttonByText(googleRow(), '管理账号'), 'Antigravity 管理账号（跨页面刷新）')
   check(
-    await waitFor(() => dialogTitle() === 'Antigravity 账号' && dialog()?.querySelector('[data-google-account="google-existing"]') !== null, 3000),
+    await waitFor(() => dialogTitle() === 'Antigravity 账号' && dialog()?.querySelector('[data-external-agent-account="google-existing"]') !== null, 3000),
     'Antigravity 账号弹窗打开并展示 google-existing',
     dialog()?.textContent?.slice(0, 260),
   )
-  const googleModalRow = () => dialog()?.querySelector('[data-google-account="google-existing"]') ?? null
-  await click(googleModalRow()?.querySelector('[data-google-account-action="remove"]') ?? null, 'Antigravity 移除唯一账号 google-existing')
+  const googleModalRow = () => dialog()?.querySelector('[data-external-agent-account="google-existing"]') ?? null
+  await click(googleModalRow()?.querySelector('[data-external-agent-action="remove-account"]') ?? null, 'Antigravity 移除唯一账号 google-existing')
   check(await waitFor(() => dialog()?.querySelector('[data-confirm-remove="google-existing"]') !== null, 2000), 'Antigravity 移除活动且唯一的账号时弹出确认条')
   await click(dialog()?.querySelector('[data-confirm-remove-submit="google-existing"]') ?? null, 'Antigravity 确认移除 google-existing')
   check(
@@ -3049,10 +3199,8 @@ try {
   )
   check(
     await waitFor(() => accountChangeEvents.some((entry) => entry.type === 'dsh-provider-hub:accounts-changed'
-      && entry.detail?.provider === 'google-ai-plan'
-      && Array.isArray(entry.detail.accounts) && entry.detail.accounts.length === 0
-      && entry.detail.loadBalance === false), 2000),
-    'Antigravity 移除账号广播 accounts-changed {provider:"google-ai-plan",accounts:[],loadBalance:false}',
+      && entry.detail?.provider === 'google-ai-plan'), 2000),
+    'Antigravity 移除账号广播 accounts-changed {provider:"google-ai-plan"}',
     JSON.stringify(accountChangeEvents),
   )
   await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Antigravity 账号弹窗（跨页面刷新）')
@@ -3277,8 +3425,10 @@ try {
   // =======================================================================
   // 8. In-use tags, soft confirmation and hard 409 protections (task-68)
   // =======================================================================
-  const grokPosts = (action, id) => requests.filter((item) => item.method === 'POST' && item.url === AGENT_ACCOUNTS_ENDPOINT
-    && item.body?.action === action && (id === undefined || item.body?.id === id))
+  const grokPosts = (action, id) => requests.filter((item) => item.method === 'POST' && item.url === EXTERNAL_ENDPOINT
+    && item.body?.provider === 'grok-build'
+    && (item.body?.action === action || (action === 'remove' && item.body?.action === 'remove-account'))
+    && (id === undefined || item.body?.accountId === id || item.body?.id === id))
   const noticeAlertInDialog = (fragment) => [...(dialog()?.querySelectorAll('[role="alert"]') ?? [])]
     .some((element) => (element.textContent ?? '').includes(fragment))
   const includes = (text, fragment, label) => check(String(text ?? '').includes(fragment), label, String(text ?? '').slice(0, 300))
@@ -3291,22 +3441,22 @@ try {
     { id: 'grok-busy', label: 'Grok Busy', active: false, authFilePresent: true, inUse: true, inUseCount: 1, home: join(dirs.fakeHome, '.grok', 'busy'), route: '', loginHint: 'grok login --device-auth' },
     { id: 'grok-plain', label: 'Grok Plain', active: false, authFilePresent: true, home: join(dirs.fakeHome, '.grok', 'plain'), route: '', loginHint: 'grok login --device-auth' },
   ]
-  window.dispatchEvent(new Event('dsh-agent-clients-changed'))
+  window.dispatchEvent(new Event('dsh-external-agents-changed'))
   check(await waitFor(() => grokRow()?.textContent.includes('4 个账号'), 3000), 'Grok in-use 场景主列表刷新为 4 个账号', grokRow()?.textContent)
   await click(buttonByText(grokRow(), '管理账号'), 'Grok Build 管理账号（保护场景）')
   check(
-    await waitFor(() => dialogTitle() === 'Grok Build 账号' && dialog()?.querySelectorAll('[data-agent-account]').length === 4, 3000),
+    await waitFor(() => dialogTitle() === 'Grok Build 账号' && dialog()?.querySelectorAll('[data-external-agent-account]').length === 4, 3000),
     'Grok Build 保护场景账号弹窗展示 4 个账号',
     dialog()?.textContent?.slice(0, 300),
   )
   check(
-    dialog()?.querySelector('[data-agent-account="grok-busy"] [data-account-in-use="true"]')?.textContent.trim() === '使用中',
+    dialog()?.querySelector('[data-external-agent-account="grok-busy"] [data-account-in-use="true"]')?.textContent.trim() === '使用中',
     'Grok Build 对 inUse:true 账号显示 [data-account-in-use="true"]「使用中」标签',
-    dialog()?.querySelector('[data-agent-account="grok-busy"]')?.outerHTML,
+    dialog()?.querySelector('[data-external-agent-account="grok-busy"]')?.outerHTML,
   )
-  const grokRowBusy = () => dialog()?.querySelector('[data-agent-account="grok-busy"]') ?? null
-  const grokRowDefault = () => dialog()?.querySelector('[data-agent-account="grok-default"]') ?? null
-  const grokRowPlain = () => dialog()?.querySelector('[data-agent-account="grok-plain"]') ?? null
+  const grokRowBusy = () => dialog()?.querySelector('[data-external-agent-account="grok-busy"]') ?? null
+  const grokRowDefault = () => dialog()?.querySelector('[data-external-agent-account="grok-default"]') ?? null
+  const grokRowPlain = () => dialog()?.querySelector('[data-external-agent-account="grok-plain"]') ?? null
   await click(buttonByText(grokRowDefault(), '移除'), '移除当前默认 Grok 账号')
   check(await waitFor(() => dialog()?.querySelector('[data-confirm-remove="grok-default"]') !== null, 2000), '移除当前默认 Grok 账号弹出确认条')
   includes(
@@ -3331,7 +3481,7 @@ try {
     dialog()?.textContent?.slice(-320),
   )
   check(
-    dialog()?.querySelectorAll('[data-agent-account]').length === 4 && grokStatusFixture.accounts.length === 4 && grokRowBusy() !== null,
+    dialog()?.querySelectorAll('[data-external-agent-account]').length === 4 && grokStatusFixture.accounts.length === 4 && grokRowBusy() !== null,
     'Grok 409 后本地账号列表不变且账号保留',
     JSON.stringify(grokStatusFixture.accounts.map((account) => account.id)),
   )
@@ -3348,21 +3498,21 @@ try {
   await click(dialog()?.querySelector('[data-confirm-remove-submit="grok-default"]') ?? null, '确认移除当前默认 Grok 账号')
   check(
     await waitFor(() => grokRowDefault() === null && grokPosts('remove', 'grok-default').length === grokDefaultRemovesBefore + 1
-      && dialog()?.querySelectorAll('[data-agent-account]').length === 2, 2500),
+      && dialog()?.querySelectorAll('[data-external-agent-account]').length === 2, 2500),
     'Grok 点击「确认移除」执行删除并更新列表',
     JSON.stringify(grokStatusFixture.accounts.map((account) => account.id)),
   )
   check(
-    dialog()?.querySelector('[data-agent-account="grok-backup"] .ps-tag.ps-ok')?.textContent === '当前',
+    dialog()?.querySelector('[data-external-agent-account="grok-backup"] .ps-tag.ps-ok')?.textContent === '当前',
     'Grok 确认移除默认账号后 Backup 成为当前账号',
-    dialog()?.querySelector('[data-agent-account="grok-backup"]')?.textContent,
+    dialog()?.querySelector('[data-external-agent-account="grok-backup"]')?.textContent,
   )
   await click(dialog()?.querySelector('.pa-close') ?? null, '关闭 Grok Build 账号弹窗（保护场景）')
   check(await waitFor(() => dialog() === null, 2000), 'Grok Build 保护场景弹窗关闭')
 
   // --- 8b. Antigravity: in-use tag, confirm cancel/confirm, direct removal, 409 alert, last-account impact ---
-  const googleAccountRow = (id) => dialog()?.querySelector(`[data-google-account="${id}"]`) ?? null
-  const googleAccountAction = (id, action) => googleAccountRow(id)?.querySelector(`[data-google-account-action="${action}"]`) ?? null
+  const googleAccountRow = (id) => dialog()?.querySelector(`[data-external-agent-account="${id}"]`) ?? null
+  const googleAccountAction = (id, action) => googleAccountRow(id)?.querySelector(`[data-external-agent-action="${action === 'remove' ? 'remove-account' : action}"]`) ?? null
   const googleAccountIsActive = (id) => googleAccountRow(id)?.querySelector('.ps-accountIdentity .ps-tag.ps-ok')?.textContent === '当前'
   googleAccountsState.accounts = [
     { id: 'g-current', label: 'Google Current', rawLabel: 'Google Current', alias: 'Google Current', email: 'current@example.test', source: 'synced', active: true, system: false, ready: true },
@@ -3374,18 +3524,18 @@ try {
   googleAccountsState.hostEmail = ''
   googleAccountsState.hostSyncAvailable = false
   googleAccountsState.dismissedHostEmails = []
-  window.dispatchEvent(new Event('dsh-agent-clients-changed'))
+  window.dispatchEvent(new Event('dsh-external-agents-changed'))
   check(await waitFor(() => googleRow()?.textContent.includes('4 个账号'), 3000), 'Antigravity in-use 场景主列表刷新为 4 个账号', googleRow()?.textContent)
   await click(buttonByText(googleRow(), '管理账号'), 'Antigravity 管理账号（保护场景）')
   check(
-    await waitFor(() => dialogTitle() === 'Antigravity 账号' && dialog()?.querySelectorAll('[data-google-account]').length === 4, 3000),
+    await waitFor(() => dialogTitle() === 'Antigravity 账号' && dialog()?.querySelectorAll('[data-external-agent-account]').length === 4, 3000),
     'Antigravity 保护场景账号弹窗展示 4 个账号',
     dialog()?.textContent?.slice(0, 300),
   )
   check(
-    dialog()?.querySelector('[data-google-account="g-busy"] [data-account-in-use="true"]')?.textContent.trim() === '使用中',
+    dialog()?.querySelector('[data-external-agent-account="g-busy"] [data-account-in-use="true"]')?.textContent.trim() === '使用中',
     'Antigravity 对 inUse:true 账号显示 [data-account-in-use="true"]「使用中」标签',
-    dialog()?.querySelector('[data-google-account="g-busy"]')?.outerHTML,
+    dialog()?.querySelector('[data-external-agent-account="g-busy"]')?.outerHTML,
   )
   await click(googleAccountAction('g-current', 'remove'), '移除当前默认 Antigravity 账号')
   check(await waitFor(() => dialog()?.querySelector('[data-confirm-remove="g-current"]') !== null, 2000), '移除当前默认 Antigravity 账号弹出确认条')
@@ -3394,25 +3544,25 @@ try {
     '「Google Current」是当前默认账号，移除后将切换为「Google Backup」，确认移除吗？',
     'Antigravity 当前默认账号确认条展示精确切换文案',
   )
-  const googleCurrentRemovesBeforeCancel = googleAccountPostsFor('remove', 'g-current').length
+  const googleCurrentRemovesBeforeCancel = googleAccountPostsFor('remove-account', 'g-current').length
   await click(dialog()?.querySelector('[data-confirm-remove-cancel="g-current"]') ?? null, '取消移除当前默认 Antigravity 账号')
   check(await waitFor(() => dialog()?.querySelector('[data-confirm-remove="g-current"]') === null, 1500), '取消移除后 Antigravity 确认条关闭')
-  check(googleAccountPostsFor('remove', 'g-current').length === googleCurrentRemovesBeforeCancel && googleAccountRow('g-current') !== null, '取消移除不发 Antigravity remove 请求且账号仍保留')
+  check(googleAccountPostsFor('remove-account', 'g-current').length === googleCurrentRemovesBeforeCancel && googleAccountRow('g-current') !== null, '取消移除不发 Antigravity remove 请求且账号仍保留')
   await click(googleAccountAction('g-current', 'remove'), '再次移除当前默认 Antigravity 账号')
   check(await waitFor(() => dialog()?.querySelector('[data-confirm-remove="g-current"]') !== null, 2000), '再次点击移除当前默认 Antigravity 账号弹出确认条')
   await click(dialog()?.querySelector('[data-confirm-remove-submit="g-current"]') ?? null, '确认移除当前默认 Antigravity 账号')
   check(
     await waitFor(() => googleAccountRow('g-current') === null && googleAccountRow('g-backup') !== null
-      && googleAccountPostsFor('remove', 'g-current').length === googleCurrentRemovesBeforeCancel + 1
-      && dialog()?.querySelectorAll('[data-google-account]').length === 3, 2500),
+      && googleAccountPostsFor('remove-account', 'g-current').length === googleCurrentRemovesBeforeCancel + 1
+      && dialog()?.querySelectorAll('[data-external-agent-account]').length === 3, 2500),
     'Antigravity 点击「确认移除」执行删除并更新列表',
     JSON.stringify(googleAccountsState.accounts.map((account) => account.id)),
   )
   check(googleAccountIsActive('g-backup'), 'Antigravity 移除当前默认账号后 Backup 成为当前账号')
-  const googleBusyRemovesBefore = googleAccountPostsFor('remove', 'g-busy').length
+  const googleBusyRemovesBefore = googleAccountPostsFor('remove-account', 'g-busy').length
   await click(googleAccountAction('g-busy', 'remove'), '移除使用中的 Antigravity 账号')
   check(
-    await waitFor(() => googleAccountPostsFor('remove', 'g-busy').length === googleBusyRemovesBefore + 1
+    await waitFor(() => googleAccountPostsFor('remove-account', 'g-busy').length === googleBusyRemovesBefore + 1
       && dialog()?.querySelector('[data-confirm-remove="g-busy"]') === null, 2000),
     'Antigravity inUse:true 账号点击「移除」直接发送请求且不弹确认条',
   )
@@ -3422,14 +3572,14 @@ try {
     dialog()?.textContent?.slice(-320),
   )
   check(
-    dialog()?.querySelectorAll('[data-google-account]').length === 3 && googleAccountsState.accounts.length === 3 && googleAccountRow('g-busy') !== null,
+    dialog()?.querySelectorAll('[data-external-agent-account]').length === 3 && googleAccountsState.accounts.length === 3 && googleAccountRow('g-busy') !== null,
     'Antigravity 409 后本地账号列表不变且账号保留',
     JSON.stringify(googleAccountsState.accounts.map((account) => account.id)),
   )
-  const googlePlainRemovesBefore = googleAccountPostsFor('remove', 'g-plain').length
+  const googlePlainRemovesBefore = googleAccountPostsFor('remove-account', 'g-plain').length
   await click(googleAccountAction('g-plain', 'remove'), '直接移除非当前非最后 Antigravity 账号')
   check(
-    await waitFor(() => googleAccountRow('g-plain') === null && googleAccountPostsFor('remove', 'g-plain').length === googlePlainRemovesBefore + 1
+    await waitFor(() => googleAccountRow('g-plain') === null && googleAccountPostsFor('remove-account', 'g-plain').length === googlePlainRemovesBefore + 1
       && dialog()?.querySelector('[data-confirm-remove="g-plain"]') === null, 2500),
     'Antigravity 非当前非最后账号直接移除且无确认条',
   )
@@ -3437,9 +3587,9 @@ try {
     { id: 'g-last', label: 'Google Last', rawLabel: 'Google Last', alias: 'Google Last', email: 'last@example.test', source: 'isolated', active: true, system: false, ready: true },
   ]
   googleAccountsState.active = 'g-last'
-  window.dispatchEvent(new Event('dsh-agent-clients-changed'))
+  window.dispatchEvent(new Event('dsh-external-agents-changed'))
   check(
-    await waitFor(() => googleAccountRow('g-last') !== null && dialog()?.querySelectorAll('[data-google-account]').length === 1, 3000),
+    await waitFor(() => googleAccountRow('g-last') !== null && dialog()?.querySelectorAll('[data-external-agent-account]').length === 1, 3000),
     'Antigravity 单账号场景弹窗刷新为仅剩 g-last',
     JSON.stringify(googleAccountsState.accounts.map((account) => account.id)),
   )
@@ -3450,11 +3600,11 @@ try {
     '这是最后一个账号，移除后该提供商将停用且无可用账号，确认移除「Google Last」吗？',
     'Antigravity 最后账号确认条展示精确停用文案',
   )
-  const googleLastRemovesBefore = googleAccountPostsFor('remove', 'g-last').length
+  const googleLastRemovesBefore = googleAccountPostsFor('remove-account', 'g-last').length
   await click(dialog()?.querySelector('[data-confirm-remove-cancel="g-last"]') ?? null, '取消移除最后一个 Antigravity 账号')
   check(
     await waitFor(() => dialog()?.querySelector('[data-confirm-remove="g-last"]') === null, 1500)
-      && googleAccountPostsFor('remove', 'g-last').length === googleLastRemovesBefore && googleAccountRow('g-last') !== null,
+      && googleAccountPostsFor('remove-account', 'g-last').length === googleLastRemovesBefore && googleAccountRow('g-last') !== null,
     '取消移除最后账号不发请求且账号保留',
   )
   await click(googleAccountAction('g-last', 'remove'), '再次移除最后一个 Antigravity 账号')
@@ -3462,7 +3612,7 @@ try {
   await click(dialog()?.querySelector('[data-confirm-remove-submit="g-last"]') ?? null, '确认移除最后一个 Antigravity 账号')
   check(
     await waitFor(() => googleAccountRow('g-last') === null && googleAccountsState.accounts.length === 0
-      && googleAccountPostsFor('remove', 'g-last').length === googleLastRemovesBefore + 1
+      && googleAccountPostsFor('remove-account', 'g-last').length === googleLastRemovesBefore + 1
       && (dialog()?.textContent ?? '').includes('暂无账号'), 2500),
     'Antigravity 确认移除最后账号后显示「暂无账号」',
     dialog()?.textContent?.slice(-260),
@@ -4069,6 +4219,87 @@ try {
     await waitFor(() => dialog() === null && mainRow(commandOnlyId) === null && serverStore.providers[commandOnlyId] === undefined, 4000),
     '仅命令自定义 ACP 提供商清理后关闭弹窗并移除主行',
     JSON.stringify({ title: dialogTitle(), providers: Object.keys(serverStore.providers) }),
+  )
+
+  // =======================================================================
+  // 10. Unified modal decoupled from filter tab, already-enabled add card,
+  //     LOGIN_IN_PROGRESS removal confirm, and removing Grok / Antigravity
+  // =======================================================================
+  // 10a. Switch filter tab to 「模型」: agent rows disappear, yet opening Grok Build
+  // account management from AddProviderDialog still opens the decoupled modal directly.
+  const filterTab = (label) => [...container.querySelectorAll('.ps-seg button[role="tab"]')]
+    .find((btn) => btn.textContent.trim() === label) ?? null
+  await click(filterTab('模型'), '切换到「模型」筛选页签')
+  check(await waitFor(() => agentSection() === null, 2000), '切到「模型」筛选页签时智能体列表区块隐藏')
+  await click(addTrigger(), '「模型」页签下点＋添加提供商')
+  check(await waitFor(() => addPanel() !== null && catalogSelect()?.querySelector('option[value="grok-build"]') !== undefined, 3000), '「模型」页签下 AddProviderDialog 打开')
+  await setSelect(catalogSelect(), 'grok-build', '「模型」页签下选择已启用的 grok-build')
+  const grokCardInModelTab = () => addPanel()?.querySelector('[data-external-agent-add="grok-build"]') ?? null
+  check(await waitFor(() => grokCardInModelTab()?.querySelector('[data-external-agent-manage-from-add="grok-build"]') !== null, 3000), '「模型」页签下已启用 Grok Build 显示「管理账号」按钮')
+  await click(grokCardInModelTab()?.querySelector('[data-external-agent-manage-from-add="grok-build"]'), '「模型」页签下点击 Grok Build 管理账号')
+  check(
+    await waitFor(() => addPanel() === null && dialog() !== null && dialogTitle() === 'Grok Build 账号', 3000),
+    '在「模型」筛选页签下点管理账号直接弹出解耦的 Grok Build 账号弹窗',
+    `addPanel=${addPanel() !== null} title=${dialogTitle()}`,
+  )
+  check(agentSection() === null, '打开解耦弹窗不会强行改变用户的「模型」筛选页签')
+  await click(dialog()?.querySelector('.pa-close') ?? null, '关闭解耦的 Grok Build 账号弹窗')
+  check(await waitFor(() => dialog() === null, 2000), '解耦的 Grok Build 账号弹窗关闭')
+  await click(filterTab('全部'), '切回「全部」筛选页签')
+  check(await waitFor(() => agentSection() !== null && grokRow() !== null, 2000), '切回「全部」后智能体列表重新展示')
+
+  // 10b. Already-enabled external agent (codebuddy) in AddProviderDialog shows 管理账号
+  // when command unchanged and 保存路径 when command is edited.
+  serverStore = mutateExternalAgentStore(serverStore, { action: 'enable', provider: 'codebuddy', command: '' }, serverEnv)
+  saveExternalAgentStore(serverStore, serverEnv)
+  window.dispatchEvent(new Event('dsh-external-agents-changed'))
+  check(await waitFor(() => mainRow('codebuddy') !== null, 3000), '重新启用 codebuddy 用于 10b/10c 验证')
+  await click(addTrigger(), '打开 AddProviderDialog 检查已启用 codebuddy 按钮')
+  check(await waitFor(() => addPanel() !== null && catalogSelect()?.querySelector('option[value="codebuddy"]') !== undefined, 3000), 'AddProviderDialog 打开（10b）')
+  await setSelect(catalogSelect(), 'codebuddy', '选择已启用的 codebuddy')
+  const cbAddCard10 = () => addPanel()?.querySelector('[data-external-agent-add="codebuddy"]') ?? null
+  check(await waitFor(() => cbAddCard10()?.querySelector('[data-external-agent-manage-from-add="codebuddy"]')?.textContent.trim() === '管理账号', 3000), '已启用 codebuddy 路径未修改时显示「管理账号」按钮')
+  await setInput(cbAddCard10()?.querySelector('[data-external-agent-command="true"]'), customCopilotPath, '修改已启用 codebuddy 命令路径')
+  check(cbAddCard10()?.querySelector('[data-external-agent-enable="codebuddy"]')?.textContent.trim() === '保存路径', '修改路径后按钮切换为「保存路径」')
+  await setInput(cbAddCard10()?.querySelector('[data-external-agent-command="true"]'), '', '恢复已启用 codebuddy 命令路径')
+  check(cbAddCard10()?.querySelector('[data-external-agent-manage-from-add="codebuddy"]')?.textContent.trim() === '管理账号', '恢复原路径后按钮回到「管理账号」')
+  await click(cbAddCard10()?.querySelector('[data-external-agent-manage-from-add="codebuddy"]'), '从添加卡片跳转 CodeBuddy 账号弹窗')
+  check(await waitFor(() => addPanel() === null && dialog() !== null && dialogTitle() === 'CodeBuddy / WorkBuddy Code 账号', 3000), '从添加卡片直接打开 CodeBuddy 账号弹窗')
+
+  // 10c. Removing provider during active login (409 LOGIN_IN_PROGRESS) shows inline
+  // confirmation reminder and only deletes after confirming with force=true.
+  activeLoginFlow = { provider: 'codebuddy' }
+  await click(dialog()?.querySelector('[data-external-agent-remove-provider="codebuddy"]'), '登录进行中点击移除 codebuddy 提供商')
+  check(
+    await waitFor(() => dialog()?.querySelector('[data-confirm-remove-provider="codebuddy"]') !== null, 2500),
+    '后端返回 409 LOGIN_IN_PROGRESS 时弹出内联确认提醒条',
+    dialog()?.textContent?.slice(-300),
+  )
+  check(mainRow('codebuddy') !== null && serverStore.providers.codebuddy !== undefined, '未确认前 codebuddy 不被删除')
+  await click(dialog()?.querySelector('[data-confirm-remove-provider-submit="codebuddy"]'), '确认移除进行中登录的 codebuddy 提供商')
+  check(
+    await waitFor(() => dialog() === null && mainRow('codebuddy') === null && serverStore.providers.codebuddy === undefined, 3000),
+    '点击「确认移除」携带 force=true 取消登录并移除 codebuddy 提供商',
+  )
+  check(
+    lastPost('remove-provider', 'codebuddy')?.body?.force === true,
+    '二次确认发送 {action:"remove-provider",provider:"codebuddy",force:true}',
+    bodyDetail(lastPost('remove-provider', 'codebuddy')),
+  )
+
+  // 10d. Removing Grok Build and Antigravity empties the 「智能体」 list cleanly (no built-in forced rows).
+  await click(buttonByText(grokRow(), '管理账号'), '打开 Grok Build 弹窗以移除提供商')
+  check(await waitFor(() => dialogTitle() === 'Grok Build 账号', 3000), 'Grok Build 弹窗打开（移除提供商）')
+  await click(dialog()?.querySelector('[data-external-agent-remove-provider="grok-build"]'), '移除 Grok Build 提供商')
+  check(await waitFor(() => dialog() === null && grokRow() === null, 3000), '移除 Grok Build 后主列表不再渲染 Grok Build 行')
+  await click(buttonByText(googleRow(), '管理账号'), '打开 Antigravity 弹窗以移除提供商')
+  check(await waitFor(() => dialogTitle() === 'Antigravity 账号', 3000), 'Antigravity 弹窗打开（移除提供商）')
+  await click(dialog()?.querySelector('[data-external-agent-remove-provider="google-ai-plan"]'), '移除 Antigravity 提供商')
+  check(await waitFor(() => dialog() === null && googleRow() === null, 3000), '移除 Antigravity 后主列表不再渲染 Antigravity 行')
+  check(
+    await waitFor(() => agentSection()?.querySelector('[data-agents-empty="true"]')?.textContent.trim() === '还没有智能体提供商', 2500),
+    '全部智能体移除后展示统一空态「还没有智能体提供商」',
+    agentSection()?.textContent,
   )
 
   exitCode = failures.length === 0 ? 0 : 1

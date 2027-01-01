@@ -1,8 +1,6 @@
 /** The settings page itself. */
 import { ProviderMark } from '../../assets/logos.ts'
-import { AgentProvidersCard } from '../agents/AgentProvidersCard.tsx'
-import { ExternalAgentProvidersList } from '../agents/ExternalAgentProvidersList.tsx'
-import { GoogleAiPlanCard } from '../agents/GoogleAiPlanCard.tsx'
+import { ExternalAgentAccountsHost, ExternalAgentProvidersList } from '../agents/ExternalAgentProvidersList.tsx'
 import { AccountDialog, DeleteAccountDialog, DeleteProviderDialog, OAuthAccountDialog } from './AccountDialogs.tsx'
 import { AddProviderDialog } from './AddProviderDialog.tsx'
 import { CompactionCard } from './CompactionCard.tsx'
@@ -20,6 +18,7 @@ export function ProviderAccountsSection(props: any) {
 	const state = useSnapshot(controller)
 	const [notice, setNotice] = React.useState(null)
 	const [dialog, setDialog] = React.useState(null)
+	const [managedAgentId, setManagedAgentId] = React.useState(null)
 	const [providerFilter, setProviderFilter] = React.useState('all')
 	const [savingFailover, setSavingFailover] = React.useState(false)
 	/** The account whose activation write is in flight, if any. */
@@ -121,11 +120,8 @@ const saved = (message: any) => {
 					modelRows.length === 0 ? h('div', { className: 'ps-rows ps-empty' }, '还没有模型提供商') : h('div', { className: 'ps-rows' }, modelRows)) : null,
 				providerFilter !== 'model' ? h('div', { key: 'agents' },
 					h('div', { className: 'ps-label' }, '智能体'),
-					h('div', { className: 'ps-rows' }, [
-						h(AgentProvidersCard, { key: 'grok', t, embedded: true, manage: false }),
-						h(GoogleAiPlanCard, { key: 'google-ai-plan', t, operations }),
-						h(ExternalAgentProvidersList, { key: 'external-agents', t }),
-					])) : null),
+					h('div', { className: 'ps-rows' },
+						h(ExternalAgentProvidersList, { key: 'external-agents', t, showEmpty: true, onManage: (id: any) => setManagedAgentId(id) }))) : null),
 			dialog?.kind === 'provider-add'
 				? renderDialog()
 				: dialog === null
@@ -134,7 +130,6 @@ const saved = (message: any) => {
 							type: 'button',
 							className: 'pah-addTrigger',
 							'data-add-provider-trigger': 'true',
-							disabled: state.writable !== true,
 							onClick: () => openDialog({ kind: 'provider-add' }),
 						}, `＋ ${t('addProvider')}`))
 					: null,
@@ -142,7 +137,13 @@ const saved = (message: any) => {
 				h('summary', null, '高级设置'),
 				h(FailoverCard, { t, state, disabled, busy: savingFailover, onToggle: toggleFailover }),
 				h(CompactionCard, { t, state, controller, operations, disabled: readOnly, onSaved: () => saved(t('compactionSaved')) })),
-			dialog === null || dialog.kind === 'provider-add' ? null : renderDialog())
+			dialog === null || dialog.kind === 'provider-add' ? null : renderDialog(),
+			h(ExternalAgentAccountsHost, {
+				t,
+				manageId: managedAgentId,
+				onOpen: (id: any) => setManagedAgentId(id),
+				onClose: () => setManagedAgentId(null),
+			}))
 	return h('div', { className: 'pa-section', 'data-provider-hub': 'redesigned' }, header, redesignedBody)
 	/** Render whichever dialog is open; each owns its own draft and busy state. */
 	function renderDialog() {

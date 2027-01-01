@@ -279,6 +279,34 @@ try {
     const missingResult = await projectAcpAgentsConfig({ configEditor: { entries: () => [], edit() {} } }, (current) => current)
     deepSame(missingResult, { found: false, edited: false }, 'projectAcpAgentsConfig reports a missing adapter row')
 
+    // Cordis 4 Context Proxy throws `cannot get property "<name>" without inject`
+    // for any uninjected property access (including `.entries` and uninjected `.configEditor`).
+    const makeCordisProxy = (injected = {}) => new Proxy({}, {
+      get(_target, prop) {
+        if (prop === 'get') return (name) => injected[name]
+        if (prop === 'inject' || prop === 'effect' || prop === 'logger') return undefined
+        if (typeof prop === 'string' && Object.prototype.hasOwnProperty.call(injected, prop)) {
+          return injected[prop]
+        }
+        if (typeof prop === 'symbol') return undefined
+        throw new Error(`cannot get property "${String(prop)}" without inject`)
+      },
+    })
+    const strictInjectedCtx = makeCordisProxy({ configEditor: editEditor })
+    const strictUninjectedCtx = makeCordisProxy({})
+    same(resolveConfigEditor(strictInjectedCtx), editEditor, 'resolveConfigEditor resolves configEditor from a strict Cordis Proxy')
+    same(resolveConfigEditor(strictUninjectedCtx), undefined, 'resolveConfigEditor returns undefined without throwing on an uninjected Cordis Proxy')
+    same(findAcpAdapterEntry(strictInjectedCtx), entry, 'findAcpAdapterEntry resolves the adapter row from a strict Cordis Proxy without reading ctx.entries')
+    same(findAcpAdapterEntry(strictUninjectedCtx), undefined, 'findAcpAdapterEntry returns undefined on an uninjected Cordis Proxy')
+    const strictProjectResult = await projectAcpAgentsConfig(
+      strictInjectedCtx,
+      (current) => ({ ...current, agents: { ...current.agents, codebuddy: { name: 'CodeBuddy' } } }),
+    )
+    deepSame(strictProjectResult, { found: true, edited: true }, 'projectAcpAgentsConfig edits via a strict Cordis Proxy without reading ctx.entries')
+    same(entry.options.config.agents.codebuddy?.name, 'CodeBuddy', 'projectAcpAgentsConfig writes projected agent through a strict Cordis Proxy')
+    const strictMissingResult = await projectAcpAgentsConfig(strictUninjectedCtx, (current) => current)
+    deepSame(strictMissingResult, { found: false, edited: false }, 'projectAcpAgentsConfig returns found=false on an uninjected Cordis Proxy')
+
     const originalSetTimeout = globalThis.setTimeout
     const originalClearTimeout = globalThis.clearTimeout
     const timers = []
@@ -521,7 +549,7 @@ try {
       same(config.highRiskAction, 'ask', `${label}: highRiskAction is preserved`)
       same(config.customField, 'preserved', `${label}: unknown top-level fields are preserved`)
     }
-    const savedStore = () => JSON.parse(readFileSync(join(dsh, 'provider-agent-accounts.json'), 'utf8'))
+    const savedStore = () => JSON.parse(readFileSync(join(dsh, 'provider-agents.json'), 'utf8')).providers['grok-build']
 
     same(editorEdits.length, 0, 'Grok apply alone does not edit before startup projection fires')
 
@@ -530,7 +558,7 @@ try {
     same(result.body.ok, true, 'activate acct-one returns ok=true')
     same(editorEdits.length, 1, 'activate acct-one triggers one projection edit')
     expectSingleRoute(adapterEntry.options.config, 'after activate acct-one', { label: 'Account One', home: homeOne })
-    same(savedStore().accounts.find((account) => account.active)?.id, 'acct-one', 'activate persists acct-one as the active account')
+    same(savedStore().active, 'acct-one', 'activate persists acct-one as the active account')
 
     result = await post({ action: 'rename', id: 'acct-one', label: 'Renamed One' })
     same(result.status, 200, 'rename acct-one returns HTTP 200')
@@ -544,7 +572,7 @@ try {
     same(editorEdits.length, 3, 'add acct-three triggers one projection edit')
     expectSingleRoute(adapterEntry.options.config, 'after add acct-three', { label: 'Renamed One', home: homeOne })
     const added = savedStore().accounts.find((account) => account.id === 'grok-acct-three')
-    same(added?.active, false, 'added account starts inactive')
+    same(savedStore().active === 'grok-acct-three', false, 'added account starts inactive')
     same(added?.home, homeThree, 'added account persists its home')
 
     result = await post({ action: 'activate', id: 'grok-acct-three' })
@@ -559,14 +587,14 @@ try {
     same(editorEdits.length, 5, 'remove grok-acct-three triggers one projection edit')
     expectSingleRoute(adapterEntry.options.config, 'after remove grok-acct-three', { label: 'Renamed One', home: homeOne })
     same(savedStore().accounts.some((account) => account.id === 'grok-acct-three'), false, 'removed account leaves the stored catalog')
-    same(savedStore().accounts.find((account) => account.active)?.id, 'acct-one', 'remove promotes the first remaining account as active')
+    same(savedStore().active, 'acct-one', 'remove promotes the first remaining account as active')
 
     result = await post({ action: 'remove', id: 'acct-one' })
     same(result.status, 200, 'remove acct-one returns HTTP 200')
     same(result.body.ok, true, 'remove acct-one returns ok=true')
     same(editorEdits.length, 6, 'remove acct-one triggers one projection edit')
     expectSingleRoute(adapterEntry.options.config, 'after remove acct-one', { label: 'Account Two', home: homeTwo })
-    same(savedStore().accounts.find((account) => account.active)?.id, 'acct-two', 'remove acct-one promotes acct-two as active')
+    same(savedStore().active, 'acct-two', 'remove acct-one promotes acct-two as active')
 
     for (const dispose of disposers.reverse()) {
       try { dispose() } catch {}
@@ -621,16 +649,16 @@ try {
     const homeOnly = { HOME: join(ROOT, 'home-only-a'), USERPROFILE: join(ROOT, 'home-only-b') }
     const hostBase = resolveHostDshHome(homeOnly)
     same(hostBase, resolveHostDshHome({}), 'resolveHostDshHome ignores HOME/USERPROFILE without DSH_HOME')
-    same(externalAgentStatePath(homeOnly), join(hostBase, 'provider-external-agents.json'), 'external-store path is <host base>/provider-external-agents.json when only HOME is set')
+    same(externalAgentStatePath(homeOnly), join(hostBase, 'provider-agents.json'), 'external-store path is <host base>/provider-agents.json when only HOME is set')
     same(balanceStatePath(homeOnly), join(hostBase, 'provider-load-balance.json'), 'account-balancer path is <host base>/provider-load-balance.json when only HOME is set')
     same(dirname(externalAgentStatePath(homeOnly)), dirname(balanceStatePath(homeOnly)), 'external-store and account-balancer share the same base directory')
     same(dirname(leaseDir(homeOnly)), hostBase, 'account-leases uses the same host base directory')
     same(usageSpoolDir(homeOnly), join(hostBase, 'storages', 'provider-accounts', 'acp-pending'), 'usage-spool uses the same host base directory')
-    same(externalAgentStatePath({ DSH_HOME: '   ', ...homeOnly }), join(hostBase, 'provider-external-agents.json'), 'blank DSH_HOME falls back to the host base, not HOME')
+    same(externalAgentStatePath({ DSH_HOME: '   ', ...homeOnly }), join(hostBase, 'provider-agents.json'), 'blank DSH_HOME falls back to the host base, not HOME')
 
     const liteSource = readFileSync(new URL('../../dist/lib/proxy/external-store-lite.js', import.meta.url), 'utf8')
-    includes(liteSource, 'resolveHostDshHome(env)', 'external-store-lite reads provider-external-agents.json via resolveHostDshHome')
-    includes(liteSource, '"provider-external-agents.json"', 'external-store-lite targets provider-external-agents.json')
+    includes(liteSource, 'resolveHostDshHome(env)', 'external-store-lite reads provider-agents.json via resolveHostDshHome')
+    includes(liteSource, '"provider-agents.json"', 'external-store-lite targets provider-agents.json')
 
     const isoHome = join(ROOT, 'iso-dsh')
     mkdirSync(isoHome, { recursive: true })
@@ -658,7 +686,7 @@ try {
       managedRouteKeys: ['github-copilot'],
     }
     saveExternalAgentStore(store, isoEnv)
-    same(externalAgentStatePath(isoEnv), join(isoHome, 'provider-external-agents.json'), 'saveExternalAgentStore writes <DSH_HOME>/provider-external-agents.json')
+    same(externalAgentStatePath(isoEnv), join(isoHome, 'provider-agents.json'), 'saveExternalAgentStore writes <DSH_HOME>/provider-agents.json')
     same(existsSync(externalAgentStatePath(isoEnv)), true, 'external state file exists at the shared DSH_HOME path')
     deepSame(loadExternalAgentStore(isoEnv).providers['github-copilot'].active, 'work', 'external-store reloads the same file')
     same(resolveExternalLeaseAccountId('github-copilot', undefined, isoEnv), 'work', 'external-store-lite resolves the active account from the same file')

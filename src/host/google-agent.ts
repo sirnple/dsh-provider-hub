@@ -4,9 +4,9 @@
  */
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizedTokenUsage, usageAttempt, usageOutcome } from './usage-hooks.js'
 import { USAGE_ENV, usageSpoolDir } from './usage-spool.js'
@@ -14,9 +14,10 @@ import { AGY_COMPACTION_ENV, antigravityCompactionValue } from './external-compa
 import { findExecutableOnHost, getClientSourcePreference, resolveManagedClientLaunch } from './agent-clients.js'
 import { checkAccountInUse, decrementInFlight, incrementInFlight } from './account-leases.js'
 import { openSystemBrowser } from './browser-open.js'
-import { atomicWriteJsonSync, removeDirIfEmpty } from './lib/core/fs-atomic.js'
+import { removeDirIfEmpty } from './lib/core/fs-atomic.js'
 import { resolveConfigEditor, findAcpAdapterEntry, createEditorContextTracker } from './lib/agents/acp-projection.js'
-import { LOGIN_JOB_TTL_MS, appendBoundedOutput, createLoginJobRegistry, extractUrlFromText, stripAnsi } from './lib/agents/login-runner.js'
+import { GOOGLE_PROVIDER_ID, readUnifiedProviderEntry, writeUnifiedProviderEntry } from './lib/agents/agent-store.js'
+import { LOGIN_JOB_TTL_MS, appendBoundedOutput, createLoginJobRegistry, extractUrlFromText, spawnLoginProcess, stripAnsi } from './lib/agents/login-runner.js'
 
 export const GOOGLE_AGENT_PROVIDER = 'google-ai-plan'
 export const GOOGLE_SYSTEM_USAGE_REF = 'GOOGLE_AI_PLAN_SYSTEM'
@@ -27,7 +28,7 @@ const AGY_ACP_PROXY = fileURLToPath(new URL('./agy-acp-proxy.js', import.meta.ur
 const AGY_DSH_ALLOW_ENV = 'DSH_ACP_ANTIGRAVITY_ALLOW_DSH_TOOLS'
 const ROOT = () => join(homedir(), '.dsh-provider-google-accounts')
 const loginJobs = createLoginJobRegistry({
-  terminate: (job: any) => { try { job.child?.kill() } catch {} },
+  terminate: (job: any) => { job.cancelled = true; try { job.child?.kill() } catch {} },
   cleanup: (job: any) => {
     if (job.dir && !job.committed) {
       try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
@@ -35,21 +36,23 @@ const loginJobs = createLoginJobRegistry({
     }
   },
 })
-const STATE = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'provider-google-accounts.json')
 const duplicateMessage = (display: any) => `账号「${display}」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。`
 const duplicateGoogleAccount = (next: any, email: any) => {
   const emailKey = String(email || '').trim().toLowerCase()
   if (!emailKey) return undefined
   return next.accounts.find((account: any) => String(account.email || '').trim().toLowerCase() === emailKey)
 }
-const emptyStore = () => ({ version: 1, accounts: [], active: '', dismissedHostEmails: [], loadBalance: false })
+const emptyStore = () => ({ version: 1, enabled: false, command: '', accounts: [], active: '', dismissedHostEmails: [], loadBalance: false })
 const normalizeAccount = (account: any) => {
   if (!account || typeof account !== 'object' || typeof account.id !== 'string' || account.id.length === 0) return undefined
-  const dir = typeof account.dir === 'string' ? account.dir : ''
+  const dir = typeof account.dir === 'string'
+    ? account.dir.trim()
+    : (typeof account.home === 'string' ? account.home.trim() : '')
   const source = account.source === 'synced' || account.source === 'isolated' ? account.source : dir ? 'isolated' : 'synced'
   return {
     id: account.id,
     dir,
+    home: dir,
     source,
     email: typeof account.email === 'string' ? account.email : '',
     alias: typeof account.alias === 'string' ? account.alias : '',
@@ -60,19 +63,49 @@ const normalizeAccount = (account: any) => {
   }
 }
 const normalizeStore = (value: any) => {
-  if (!value || value.version !== 1 || !Array.isArray(value.accounts)) return emptyStore()
+  if (!value || !Array.isArray(value.accounts)) return emptyStore()
+  const accounts = value.accounts.map(normalizeAccount).filter(Boolean)
+  const dismissedHostEmails = Array.isArray(value.dismissedHostEmails)
+    ? [...new Set(value.dismissedHostEmails.filter((email: any) => typeof email === 'string' && email.trim()).map((email: any) => email.trim().toLowerCase()))]
+    : []
   return {
     version: 1,
-    accounts: value.accounts.map(normalizeAccount).filter(Boolean),
+    enabled: value.enabled === true || accounts.length > 0,
+    command: typeof value.command === 'string' ? value.command.trim() : '',
+    accounts,
     active: typeof value.active === 'string' ? value.active : '',
-    dismissedHostEmails: Array.isArray(value.dismissedHostEmails)
-      ? [...new Set(value.dismissedHostEmails.filter((email: any) => typeof email === 'string' && email.trim()).map((email: any) => email.trim().toLowerCase()))]
-      : [],
+    dismissedHostEmails,
     loadBalance: value.loadBalance === true,
   }
 }
-const load = () => { try { return normalizeStore(JSON.parse(readFileSync(STATE(), 'utf8'))) } catch { return emptyStore() } }
-const save = (s: any) => { atomicWriteJsonSync(STATE(), s, { throwOnError: true }) }
+const load = (env: any = process.env) => {
+  try {
+    const entry = readUnifiedProviderEntry(GOOGLE_PROVIDER_ID, env)
+    return entry ? normalizeStore(entry) : emptyStore()
+  } catch {
+    return emptyStore()
+  }
+}
+const save = (s: any, env: any = process.env) => {
+  const accounts = Array.isArray(s?.accounts) ? s.accounts.map(normalizeAccount).filter(Boolean) : []
+  const dismissedHostEmails = Array.isArray(s?.dismissedHostEmails) ? s.dismissedHostEmails : []
+  const enabled = s?.enabled === true || (s?.enabled !== false && accounts.length > 0)
+  if (!enabled && accounts.length === 0 && dismissedHostEmails.length === 0) {
+    writeUnifiedProviderEntry(GOOGLE_PROVIDER_ID, undefined, env)
+    return
+  }
+  const rawActive = typeof s?.active === 'string' ? s.active : ''
+  const active = accounts.some((a: any) => a.id === rawActive) ? rawActive : (accounts[0]?.id ?? '')
+  writeUnifiedProviderEntry(GOOGLE_PROVIDER_ID, {
+    enabled,
+    command: typeof s?.command === 'string' ? s.command.trim() : '',
+    active,
+    accounts: accounts.map((a: any) => ({ ...a, system: false })),
+    dismissedHost: false,
+    dismissedHostEmails,
+    loadBalance: s?.loadBalance === true,
+  }, env)
+}
 let systemIdentity = { email: '', checkedAt: 0 }
 let systemIdentityPending: any
 const SYSTEM_IDENTITY_TTL_MS = 60_000
@@ -194,7 +227,13 @@ function isolatedEnv(account: any) {
 function run(command: any, args: any, { env = process.env, cwd, input, timeoutMs = 20000 }: any = {}): Promise<any> {
   return new Promise((resolve: any) => {
     let stdout = '', stderr = '', settled = false
-    const child = spawn(command, args, { cwd, env, windowsHide: true, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
+    let child: any
+    try {
+      child = spawn(command, args, { cwd, env, windowsHide: true, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
+    } catch (error: any) {
+      resolve({ code: -1, stdout: '', stderr: String(error?.message ?? error) })
+      return
+    }
     if (input !== undefined) { child.stdin!.on('error', () => {}); child.stdin!.end(input) }
     child.stdout?.on('data', (b: any) => { stdout += String(b) })
     child.stderr?.on('data', (b: any) => { stderr += String(b) })
@@ -212,7 +251,10 @@ async function status(command: any, account: any) {
 }
 export async function listGoogleAccounts(command: any) {
   const store = load()
-  const sync = await syncHostGoogleAccount(command, store)
+  const effectiveCommand = resolveAgy(store.command || command)
+  const sync = store.enabled === true
+    ? await syncHostGoogleAccount(effectiveCommand, store)
+    : { hostSyncAvailable: false, hostEmail: '', hostReady: false, synced: false }
   if (store.accounts.length > 0 && !store.accounts.some((a: any) => a.id === store.active)) {
     store.active = store.accounts[0].id
     save(store)
@@ -228,9 +270,13 @@ export async function listGoogleAccounts(command: any) {
       alias: a.alias || '',
       email: a.email || '',
       source: a.dir ? 'isolated' : 'synced',
-      active: store.active === a.id,
       system: false,
+      home: a.dir || '',
+      active: store.active === a.id,
       ready: false,
+      authPresent: false,
+      route: store.active === a.id ? `acp-${GOOGLE_AGENT_PROVIDER}` : '',
+      usageRef: a.usageRef || googleUsageRef(a.id),
       inUse: usageCheck.inUse,
       inUseCount: usageCheck.count,
     }
@@ -239,10 +285,12 @@ export async function listGoogleAccounts(command: any) {
     const account = row.account
     if (!account.dir) {
       row.ready = Boolean(sync.hostReady)
+      row.authPresent = row.ready
       return
     }
-    const result = await status(command, account)
+    const result = await status(effectiveCommand, account)
     row.ready = Boolean(result.ready)
+    row.authPresent = row.ready
     if (result.email) {
       const oldEmail = account.email || ''
       const emailChanged = account.email !== result.email
@@ -259,12 +307,86 @@ export async function listGoogleAccounts(command: any) {
   }))
   if (saveNeeded) save(store)
   return {
+    enabled: store.enabled === true,
+    command: store.command || '',
     accounts: rows.map(({ account: _account, ...row }: any) => row),
     active: store.active || '',
     loadBalance: store.loadBalance === true,
     hostSyncAvailable: Boolean(sync.hostSyncAvailable),
     hostEmail: sync.hostEmail || '',
   }
+}
+
+function resolveGoogleLaunchInfo(configuredCommand = '', env: any = process.env): { command: string; source: string; cliPresent: boolean } {
+  const custom = typeof configuredCommand === 'string' ? configuredCommand.trim() : ''
+  if (custom.length > 0) {
+    const cliPresent = isAbsolute(custom)
+      ? statSync(custom, { throwIfNoEntry: false })?.isFile() === true
+      : findExecutableOnHost([custom], env, process.platform) !== undefined
+    return { command: custom, source: 'custom', cliPresent }
+  }
+  const managed = resolveManagedClientLaunch(GOOGLE_AGENT_PROVIDER, { env })
+  const preference = getClientSourcePreference(GOOGLE_AGENT_PROVIDER, { env })
+  const win = process.platform === 'win32'
+  const systemCandidates = [
+    win ? (env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : '') : '',
+    win ? join(homedir(), '.local', 'bin', 'agy.exe') : join(homedir(), '.local', 'bin', 'agy'),
+  ]
+  const systemPath = systemCandidates.find((p: any) => p && existsSync(p)) ?? findExecutableOnHost(['agy'], env, process.platform)
+  const managedPath = managed.installed === true ? (managed.command || managed.directCommand) : undefined
+  if (preference === 'system') {
+    if (systemPath) return { command: systemPath, source: 'binary', cliPresent: true }
+    if (managedPath) return { command: managedPath, source: 'managed', cliPresent: true }
+  } else {
+    if (managedPath) return { command: managedPath, source: 'managed', cliPresent: true }
+    if (systemPath) return { command: systemPath, source: 'binary', cliPresent: true }
+  }
+  return { command: win ? 'agy.exe' : 'agy', source: 'missing', cliPresent: false }
+}
+
+/** Unified provider snapshot for `/api/provider-external-agents` (Antigravity). */
+export async function snapshotGoogleAgentProvider(configuredCommand = '', env: any = process.env): Promise<any> {
+  const store = load(env)
+  const launch = resolveGoogleLaunchInfo(store.command || configuredCommand, env)
+  const listed = store.enabled === true
+    ? await listGoogleAccounts(store.command || configuredCommand)
+    : { accounts: [], active: '', loadBalance: false, hostSyncAvailable: false }
+  return {
+    id: GOOGLE_AGENT_PROVIDER,
+    name: 'Antigravity',
+    catalogId: 'antigravity-acp',
+    runtime: 'antigravity',
+    summary: 'Google Antigravity 官方 CLI（支持多账号隔离、官方配额查询与原生 ACP）。',
+    enabled: store.enabled === true,
+    loadBalance: store.loadBalance === true,
+    command: store.command || '',
+    resolvedCommand: launch.command,
+    launchSource: launch.source,
+    cliPresent: launch.cliPresent,
+    loginCliPresent: launch.cliPresent,
+    loginSharesCli: true,
+    loginViaNpx: false,
+    supportsDeviceLogin: false,
+    supportsAcpAuth: false,
+    supportsManualAuthCode: true,
+    acpAuthMethods: [],
+    loginStrategy: 'cli-browser',
+    loginAutoOpensBrowser: true,
+    loginMethods: [],
+    supportsIsolatedAccounts: true,
+    isolationEnv: 'HOME',
+    loginCommandText: 'agy login',
+    hostSyncAvailable: listed.hostSyncAvailable === true,
+    accounts: listed.accounts,
+  }
+}
+
+export function hasActiveGoogleLoginJob(): boolean {
+  return loginJobs.jobs.size > 0
+}
+
+export function cancelGoogleLoginJobs(): void {
+  loginJobs.disposeAll()
 }
 
 /** Stable ledger reference for one managed Google account (never a credential). */
@@ -274,17 +396,12 @@ export function googleUsageRef(id: any) {
 
 /** Account rows for the session panel's usage surface. */
 export function listGoogleUsageAccounts() {
-  const store = load(); const active = store.active || ''
-  const rows = store.accounts.map((a: any) => ({
+  const store = load()
+  if (store.enabled !== true) return []
+  const active = store.active || ''
+  return store.accounts.map((a: any) => ({
     id: a.id, ref: a.usageRef || googleUsageRef(a.id), label: a.alias || a.email || a.label || a.id, active: active === a.id, system: false,
   }))
-  if (rows.length === 0 && systemIdentity.email) {
-    const key = systemIdentity.email.toLowerCase()
-    if (!store.dismissedHostEmails.includes(key)) {
-      rows.push({ id: 'google-host', ref: GOOGLE_SYSTEM_USAGE_REF, label: systemIdentity.email, active: true, system: false })
-    }
-  }
-  return rows
 }
 
 /** Ledger reference of the account selected when a call starts. */
@@ -340,8 +457,11 @@ export async function projectGoogleAcp(ctx: any, command: any = resolveAgy(), co
   const entry = findAcpAdapterEntry(editor)
   if (!entry) return false
   const store = load()
-  if (store.accounts.length === 0) await syncHostGoogleAccount(command, store)
-  const account = store.accounts.find((a: any) => a.id === store.active) ?? store.accounts[0]
+  const effectiveCommand = store.command ? store.command : command
+  if (store.enabled === true && store.accounts.length === 0) await syncHostGoogleAccount(effectiveCommand, store)
+  const account = store.enabled === true
+    ? (store.accounts.find((a: any) => a.id === store.active) ?? store.accounts[0])
+    : undefined
   if (!account) {
     await editor.edit(entry, (current: any) => {
       const agents = { ...(current?.agents ?? {}) }
@@ -375,7 +495,7 @@ export async function projectGoogleAcp(ctx: any, command: any = resolveAgy(), co
     runtime: 'antigravity',
     name: `Antigravity · ${label}`,
     command: process.execPath,
-    args: [AGY_ACP_PROXY, command, ...agyArgs],
+    args: [AGY_ACP_PROXY, effectiveCommand, ...agyArgs],
     env,
     loginHint: isolated ? `agy acp --login（隔离目录 ${account.dir}）` : 'agy login',
   }
@@ -439,7 +559,437 @@ export class GoogleAiPlanProvider {
   }
 }
 
+let registeredGoogleCommand = ''
+
+export async function executeGoogleAccountAction(
+  input: any,
+  { editorCtx, configuredCommand = registeredGoogleCommand }: { editorCtx: any; configuredCommand?: string } = { editorCtx: undefined },
+): Promise<{ status: number; body: any }> {
+  const store = load()
+  const command = resolveAgy(store.command || configuredCommand)
+  const accountId = String(input?.accountId ?? input?.id ?? '')
+  const action = input?.action
+  try {
+    if (action === 'enable') {
+      store.enabled = true
+      if (typeof input.command === 'string') store.command = input.command.trim()
+      save(store)
+      const effectiveCmd = resolveAgy(store.command || configuredCommand)
+      await syncHostGoogleAccount(effectiveCmd, store)
+      await projectGoogleAcp(editorCtx, effectiveCmd)
+      return { status: 200, body: { ok: true, ...(await listGoogleAccounts(effectiveCmd)) } }
+    }
+    if (action === 'set-command') {
+      store.enabled = true
+      store.command = typeof input.command === 'string' ? input.command.trim() : ''
+      save(store)
+      const effectiveCmd = resolveAgy(store.command || configuredCommand)
+      await projectGoogleAcp(editorCtx, effectiveCmd)
+      return { status: 200, body: { ok: true, ...(await listGoogleAccounts(effectiveCmd)) } }
+    }
+    if (action === 'remove-provider' || action === 'disable') {
+      const check = checkAccountInUse({ providerId: GOOGLE_AGENT_PROVIDER, accountId: '' })
+      if (check.inUse) {
+        return {
+          status: 409,
+          body: {
+            ok: false,
+            code: 'ACCOUNT_IN_USE',
+            inUse: true,
+            count: check.count,
+            error: `Antigravity 当前有活跃会话正在使用中（${check.count} 个运行中进程/请求），请先关闭相关会话后再移除提供商。`,
+          },
+        }
+      }
+      if (loginJobs.jobs.size > 0 && input.force !== true) {
+        return {
+          status: 409,
+          body: {
+            ok: false,
+            code: 'LOGIN_IN_PROGRESS',
+            loginInProgress: true,
+            error: 'Antigravity 当前有登录流程正在进行中，确认移除将取消登录并删除该提供商。',
+          },
+        }
+      }
+      if (loginJobs.jobs.size > 0) loginJobs.disposeAll()
+      for (const account of store.accounts) {
+        if (account.dir) {
+          try { rmSync(account.dir, { recursive: true, force: true }) } catch {}
+        }
+      }
+      removeDirIfEmpty(ROOT())
+      save(emptyStore())
+      await projectGoogleAcp(editorCtx, command)
+      return { status: 200, body: { ok: true, ...(await listGoogleAccounts(command)) } }
+    }
+    if (action === 'login-start' || action === 'login-flow-start') {
+      loginJobs.disposeAll()
+      const id = `google-${Date.now().toString(36)}`
+      const dir = join(ROOT(), id)
+      mkdirSync(join(dir, '.gemini'), { recursive: true })
+      mkdirSync(join(dir, '.app'), { recursive: true })
+      const browserMode = input.mode === 'browser' || (action === 'login-flow-start' && input.mode !== 'manual')
+      // Browser login runs the official interactive `agy login` so agy opens
+      // the system default browser itself and listens on its localhost OAuth
+      // callback. Only automated tests (DSH_PROVIDER_HUB_NO_BROWSER=1) use the
+      // non-interactive URL prompt to avoid opening a real browser window.
+      const interactiveBrowser = browserMode && process.env.DSH_PROVIDER_HUB_NO_BROWSER !== '1'
+      const loginArgs = interactiveBrowser ? ['login'] : ['login', '--no-browser']
+      const cleanupDir = () => {
+        try { rmSync(dir, { recursive: true, force: true }) } catch {}
+        removeDirIfEmpty(ROOT())
+      }
+      let child: any
+      try {
+        child = spawnLoginProcess(command, loginArgs, {
+          env: isolatedEnv({ dir }),
+          windowsHide: true,
+          stdio: [interactiveBrowser ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+        }, cleanupDir)
+      } catch (error: any) {
+        const message = String(error?.message ?? error)
+        return {
+          status: 200,
+          body: { ok: false, error: message, auth: { phase: 'failed', mode: browserMode ? 'browser' : 'manual', message } },
+        }
+      }
+      const job: any = {
+        id, dir, child, output: '',
+        mode: browserMode ? 'browser' : 'manual',
+        alias: String(input.alias ?? input.label ?? '').trim(),
+        url: '',
+        browserOpened: interactiveBrowser,
+        code: null,
+        committed: false,
+        cancelled: false,
+        finalizing: null,
+      }
+      loginJobs.set(id, job, { ttlMs: LOGIN_JOB_TTL_MS })
+      child.stdin?.on('error', () => {})
+      const collect = (b: any) => {
+        const raw = stripAnsi(job.output + String(b))
+        if (!job.url) {
+          const found = extractUrlFromText(raw)
+          if (found && /accounts\.google\.com/i.test(found)) {
+            job.url = job.url || found
+            if (job.mode === 'browser') job.browserOpened = interactiveBrowser
+          }
+        }
+        job.output = appendBoundedOutput(job.output, b, 8000)
+      }
+      child.stdout!.on('data', collect); child.stderr!.on('data', collect)
+      child.on('error', (e: any) => { job.output = `${job.output}\n${e.message}`.slice(-8000); job.code = -1 })
+      job.exit = new Promise((resolve: any) => child.on('close', (code: any) => { job.code = code ?? -1; resolve(job.code) }))
+      if (browserMode) {
+        for (let n = 0; n < 8 && job.code === null && !job.url; n += 1) await new Promise((r: any) => setTimeout(r, 100))
+        if (job.code !== null && job.code !== 0) {
+          loginJobs.remove(id)
+          cleanupDir()
+          const error = `agy 登录启动失败（exit ${job.code}）${job.output.trim() ? `：${job.output.trim().slice(-400)}` : ''}`
+          return { status: 200, body: { ok: false, error, auth: { phase: 'failed', mode: 'browser', message: error } } }
+        }
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            auth: {
+              phase: 'waiting',
+              mode: 'browser',
+              url: job.url,
+              browserOpened: job.browserOpened,
+              message: '已在浏览器中打开 Google 登录页，完成授权后将自动添加账号。',
+            },
+          },
+        }
+      }
+      for (let n = 0; n < 20 && !job.url && job.code === null; n += 1) await new Promise((r: any) => setTimeout(r, 150))
+      const url = job.url || /https:\/\/accounts\.google\.com[^\s"'<>]+/.exec(job.output)?.[0]
+      const browserOpened = url ? openSystemBrowser(url) : false
+      job.browserOpened = browserOpened
+      if (!url) {
+        loginJobs.remove(id)
+        try { job.child.kill() } catch {}
+        cleanupDir()
+      }
+      return {
+        status: 200,
+        body: {
+          ok: Boolean(url),
+          auth: {
+            phase: url ? 'waiting' : 'failed',
+            mode: 'manual',
+            url,
+            browserOpened,
+            message: url ? '已在浏览器中打开 Google 授权页，完成后请粘贴授权码。' : job.output.slice(-500),
+          },
+        },
+      }
+    }
+    if (action === 'login-status' || action === 'login-flow-status') {
+      const job = [...loginJobs.values()].at(-1)
+      if (!job) return { status: 200, body: { ok: true, auth: { phase: 'idle' } } }
+      if (job.code === null) {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            auth: {
+              phase: 'waiting',
+              mode: job.mode,
+              url: job.url,
+              browserOpened: job.browserOpened,
+              message: job.mode === 'browser' && job.browserOpened
+                ? '已在浏览器中打开 Google 登录页，完成授权后将自动添加账号。'
+                : '等待 Google 授权完成…',
+            },
+          },
+        }
+      }
+      if (job.code !== 0) {
+        loginJobs.remove(job.id)
+        const error = `agy 登录未完成（exit ${job.code}）${job.output.trim() ? `：${job.output.trim().slice(-400)}` : ''}`
+        return { status: 200, body: { ok: false, error, auth: { phase: 'failed', mode: job.mode, message: error } } }
+      }
+      if (!job.finalizing) {
+        job.finalizing = (async () => {
+          loginJobs.remove(job.id, { terminate: false, cleanup: false })
+          if (job.cancelled) {
+            try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
+            removeDirIfEmpty(ROOT())
+            throw new Error('登录已取消。')
+          }
+          const s = await status(command, { dir: job.dir })
+          if (job.cancelled) {
+            try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
+            removeDirIfEmpty(ROOT())
+            throw new Error('登录已取消。')
+          }
+          if (!s.ready) {
+            rmSync(job.dir, { recursive: true, force: true })
+            removeDirIfEmpty(ROOT())
+            throw new Error('登录后状态检查未通过')
+          }
+          const next = load()
+          const existing = duplicateGoogleAccount(next, s.email)
+          if (existing) {
+            rmSync(job.dir, { recursive: true, force: true })
+            removeDirIfEmpty(ROOT())
+            const message = duplicateMessage(existing.alias || existing.email || existing.id)
+            const error: any = new Error(message)
+            error.duplicate = true
+            error.code = 'ACCOUNT_ALREADY_EXISTS'
+            error.existingAccount = { id: existing.id, label: existing.alias || existing.email || existing.id, email: existing.email || '' }
+            error.auth = { phase: 'duplicate', duplicate: true, mode: job.mode, message }
+            throw error
+          }
+          const hadActive = next.accounts.some((a: any) => a.id === next.active)
+          const entry = {
+            id: job.id,
+            dir: job.dir,
+            home: job.dir,
+            source: 'isolated',
+            email: s.email || '',
+            alias: job.alias || '',
+            label: s.email || job.id,
+            usageRef: googleUsageRef(job.id),
+          }
+          next.enabled = true
+          next.accounts.push(entry)
+          if (!next.active || next.active === 'system' || !hadActive) next.active = entry.id
+          save(next)
+          job.committed = true
+          await projectGoogleAcp(editorCtx, command)
+          return entry
+        })()
+      }
+      try {
+        const entry = await job.finalizing
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            auth: { phase: 'authenticated', message: `已完成登录并添加账号「${entry.alias || entry.email || entry.id}」。` },
+            ...(await listGoogleAccounts(command)),
+          },
+        }
+      } catch (error: any) {
+        loginJobs.remove(job.id)
+        const message = String(error?.message ?? error)
+        if (error?.duplicate === true || error?.code === 'ACCOUNT_ALREADY_EXISTS') {
+          return {
+            status: 200,
+            body: {
+              ok: false,
+              duplicate: true,
+              code: 'ACCOUNT_ALREADY_EXISTS',
+              existingAccount: error.existingAccount,
+              error: message,
+              auth: { phase: 'duplicate', duplicate: true, mode: job.mode, message },
+              ...(await listGoogleAccounts(command)),
+            },
+          }
+        }
+        if (!job.committed && job.dir) {
+          try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
+          removeDirIfEmpty(ROOT())
+        }
+        return { status: 200, body: { ok: false, error: message, auth: { phase: 'failed', mode: job.mode, message } } }
+      }
+    }
+    if (action === 'login-submit' || action === 'login-flow-submit') {
+      const job = [...loginJobs.values()].at(-1); if (!job) return { status: 400, body: { ok: false, error: '没有等待中的登录' } }
+      const code = String(input.code || '').trim(); if (!code || /[\r\n]/.test(code)) return { status: 400, body: { ok: false, error: '请输入有效授权码' } }
+      job.child.stdin.write(`${code}\n`); const codeExit = await Promise.race([job.exit, new Promise((r: any) => setTimeout(() => r(-1), 25000))])
+      // The child has exited, so detach the job from the registry before
+      // any await: a concurrent login-cancel or TTL expiry must not delete
+      // the directory while status / save is using it.
+      loginJobs.remove(job.id, { terminate: false, cleanup: false })
+      const discardJobDir = () => {
+        if (job.committed) return
+        try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
+        removeDirIfEmpty(ROOT())
+      }
+      try {
+        if (codeExit === -1) { try { job.child.kill() } catch {} }
+        if (job.cancelled) { discardJobDir(); return { status: 200, body: { ok: false, error: '登录已取消。', auth: { phase: 'cancelled', message: '登录已取消。' } } } }
+        if (codeExit !== 0) { discardJobDir(); const error = `agy 登录退出码 ${codeExit}${job.output.trim() ? `：${job.output.trim().slice(-500)}` : ''}`; return { status: 200, body: { ok: false, error, auth: { phase: 'failed', message: error } } } }
+        const s = await status(command, { dir: job.dir }); if (!s.ready) { discardJobDir(); return { status: 200, body: { ok: false, error: '登录后状态检查未通过', auth: { phase: 'failed', message: '登录后状态检查未通过' } } } }
+        if (job.cancelled) { discardJobDir(); return { status: 200, body: { ok: false, error: '登录已取消。', auth: { phase: 'cancelled', message: '登录已取消。' } } } }
+        const next = load()
+        const existing = duplicateGoogleAccount(next, s.email)
+        if (existing) {
+          discardJobDir()
+          const message = duplicateMessage(existing.alias || existing.email || existing.id)
+          return {
+            status: 200,
+            body: {
+              ok: false,
+              duplicate: true,
+              code: 'ACCOUNT_ALREADY_EXISTS',
+              existingAccount: { id: existing.id, label: existing.alias || existing.email || existing.id, email: existing.email || '' },
+              error: message,
+              auth: { phase: 'duplicate', duplicate: true, mode: job.mode, message },
+              ...(await listGoogleAccounts(command)),
+            },
+          }
+        }
+        const hadActive = next.accounts.some((a: any) => a.id === next.active)
+        const entry = {
+          id: job.id,
+          dir: job.dir,
+          home: job.dir,
+          source: 'isolated',
+          email: s.email || '',
+          alias: String(input.alias ?? input.label ?? '').trim(),
+          label: s.email || job.id,
+          usageRef: googleUsageRef(job.id),
+        }
+        next.enabled = true
+        next.accounts.push(entry)
+        if (!next.active || next.active === 'system' || !hadActive) next.active = entry.id
+        save(next)
+        job.committed = true
+        await projectGoogleAcp(editorCtx, command)
+        return { status: 200, body: { ok: true, authenticated: true, ...(await listGoogleAccounts(command)) } }
+      } catch (error: any) {
+        discardJobDir()
+        return { status: 500, body: { ok: false, error: String(error?.message ?? error) } }
+      }
+    }
+    if (action === 'login-cancel' || action === 'login-flow-cancel') {
+      const job = [...loginJobs.values()].at(-1)
+      if (job) {
+        loginJobs.remove(job.id)
+        try { job.child.kill() } catch {}
+      }
+      return { status: 200, body: { ok: true, auth: { phase: 'idle' }, ...(await listGoogleAccounts(command)) } }
+    }
+    if (action === 'load-balance' || action === 'set-load-balance') {
+      store.loadBalance = input.enabled === true
+      save(store)
+      return { status: 200, body: { ok: true, ...(await listGoogleAccounts(command)) } }
+    }
+    if (action === 'activate') {
+      const target = store.accounts.find((a: any) => a.id === accountId)
+      if (!target) return { status: 404, body: { ok: false, error: '账号不存在' } }
+      store.active = target.id
+      save(store)
+      await projectGoogleAcp(editorCtx, command)
+      return { status: 200, body: { ok: true, ...(await listGoogleAccounts(command)) } }
+    }
+    if (action === 'rename') {
+      const target = store.accounts.find((a: any) => a.id === accountId)
+      if (!target) return { status: 404, body: { ok: false, error: '账号不存在' } }
+      const label = String(input.label ?? '').trim()
+      if (!label || label.length > 80) return { status: 400, body: { ok: false, error: '备注名需为 1-80 个字符' } }
+      target.alias = label
+      save(store)
+      await projectGoogleAcp(editorCtx, command)
+      return { status: 200, body: { ok: true, ...(await listGoogleAccounts(command)) } }
+    }
+    if (action === 'test') {
+      const target = store.accounts.find((a: any) => a.id === accountId)
+      if (!target) return { status: 404, body: { ok: false, error: '账号不存在' } }
+      const started = Date.now()
+      let result
+      try {
+        result = await status(command, target)
+      } catch (error: any) {
+        result = { ready: false, error: String(error?.message ?? error) }
+      }
+      const elapsedMs = Date.now() - started
+      if (result.ready) {
+        const listed = await listGoogleAccounts(command)
+        return {
+          status: 200,
+          body: {
+            ...listed,
+            ok: true,
+            id: target.id,
+            agentName: result.email || target.email || 'Antigravity',
+            email: result.email || target.email || '',
+            command,
+            elapsedMs,
+          },
+        }
+      }
+      return { status: 200, body: { ok: false, id: target.id, error: result.error || 'agy 登录状态检测未通过', elapsedMs } }
+    }
+    if (action === 'remove' || action === 'remove-account') {
+      const target = store.accounts.find((a: any) => a.id === accountId)
+      if (!target) return { status: 404, body: { ok: false, error: '账号不存在' } }
+      const check = checkAccountInUse({ providerId: GOOGLE_AGENT_PROVIDER, accountId: target.id })
+      if (check.inUse) {
+        return { status: 409, body: { ok: false, code: 'ACCOUNT_IN_USE', inUse: true, count: check.count, error: check.message } }
+      }
+      if (target.dir) {
+        try { rmSync(target.dir, { recursive: true, force: true }) } catch {}
+      } else {
+        const key = (target.email || '__host__').toLowerCase()
+        if (!store.dismissedHostEmails.includes(key)) store.dismissedHostEmails.push(key)
+      }
+      removeDirIfEmpty(ROOT())
+      store.accounts = store.accounts.filter((a: any) => a.id !== target.id)
+      if (store.active === target.id) store.active = store.accounts[0]?.id ?? ''
+      save(store)
+      await projectGoogleAcp(editorCtx, command)
+      return { status: 200, body: { ok: true, ...(await listGoogleAccounts(command)) } }
+    }
+    if (action === 'sync-host') {
+      const sync = await syncHostGoogleAccount(command, store, { force: true })
+      if (sync.synced) await projectGoogleAcp(editorCtx, command)
+      return { status: 200, body: { ok: true, synced: Boolean(sync.synced), ...(await listGoogleAccounts(command)) } }
+    }
+    return { status: 400, body: { ok: false, error: '未知操作' } }
+  } catch (error: any) {
+    return { status: 500, body: { ok: false, error: String(error?.message ?? error) } }
+  }
+}
+
 export function registerGoogleAgent(ctx: any, settings: any = {}) {
+  registeredGoogleCommand = typeof settings?.command === 'string' ? settings.command : ''
   // Keep the user's configured command (possibly empty) in the provider and
   // route: resolveAgy() is re-evaluated per invocation so installing a managed
   // agy or switching use-managed/use-system takes effect without a restart.
@@ -461,290 +1011,9 @@ export function registerGoogleAgent(ctx: any, settings: any = {}) {
       const command = resolveAgy(settings.command)
       try {
         if (request.method === 'GET') return reply({ ok: true, registered, ...(await listGoogleAccounts(command)) })
-        const input = await request.json(); const store = load()
-        if (input.action === 'login-start') {
-          loginJobs.disposeAll()
-          const id = `google-${Date.now().toString(36)}`; const dir = join(ROOT(), id); mkdirSync(join(dir, '.gemini'), { recursive: true }); mkdirSync(join(dir, '.app'), { recursive: true })
-          const browserMode = input.mode === 'browser'
-          // Browser login runs the official interactive `agy login` so agy opens
-          // the system default browser itself and listens on its localhost OAuth
-          // callback. Only automated tests (DSH_PROVIDER_HUB_NO_BROWSER=1) use the
-          // non-interactive URL prompt to avoid opening a real browser window.
-          const interactiveBrowser = browserMode && process.env.DSH_PROVIDER_HUB_NO_BROWSER !== '1'
-          const loginArgs = interactiveBrowser ? ['login'] : ['login', '--no-browser']
-          const child = spawn(command, loginArgs, { env: isolatedEnv({ dir }), windowsHide: true, stdio: [interactiveBrowser ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
-          const job: any = { id, dir, child, output: '', mode: browserMode ? 'browser' : 'manual', alias: String(input.alias || '').trim(), url: '', browserOpened: interactiveBrowser, code: null, committed: false, finalizing: null }
-          loginJobs.set(id, job, { ttlMs: LOGIN_JOB_TTL_MS })
-          child.stdin?.on('error', () => {})
-          const collect = (b: any) => {
-            const raw = stripAnsi(job.output + String(b))
-            if (!job.url) {
-              const found = extractUrlFromText(raw)
-              if (found && /accounts\.google\.com/i.test(found)) {
-                job.url = job.url || found
-                if (job.mode === 'browser') job.browserOpened = interactiveBrowser
-              }
-            }
-            job.output = appendBoundedOutput(job.output, b, 8000)
-          }
-          child.stdout!.on('data', collect); child.stderr!.on('data', collect)
-          child.on('error', (e: any) => { job.output = `${job.output}\n${e.message}`.slice(-8000); job.code = -1 })
-          job.exit = new Promise((resolve: any) => child.on('close', (code: any) => { job.code = code ?? -1; resolve(job.code) }))
-          if (browserMode) {
-            for (let n = 0; n < 8 && job.code === null && !job.url; n += 1) await new Promise((r: any) => setTimeout(r, 100))
-            if (job.code !== null && job.code !== 0) {
-              loginJobs.remove(id)
-              rmSync(dir, { recursive: true, force: true })
-              removeDirIfEmpty(ROOT())
-              const error = `agy 登录启动失败（exit ${job.code}）${job.output.trim() ? `：${job.output.trim().slice(-400)}` : ''}`
-              return reply({ ok: false, error, auth: { phase: 'failed', mode: 'browser', message: error } })
-            }
-            return reply({
-              ok: true,
-              auth: {
-                phase: 'waiting',
-                mode: 'browser',
-                url: job.url,
-                browserOpened: job.browserOpened,
-                message: '已在浏览器中打开 Google 登录页，完成授权后将自动添加账号。',
-              },
-            })
-          }
-          for (let n = 0; n < 20 && !job.url; n += 1) await new Promise((r: any) => setTimeout(r, 150))
-          const url = job.url || /https:\/\/accounts\.google\.com[^\s"'<>]+/.exec(job.output)?.[0]
-          const browserOpened = url ? openSystemBrowser(url) : false
-          job.browserOpened = browserOpened
-          if (!url) {
-            loginJobs.remove(id)
-            try { job.child.kill() } catch {}
-            try { rmSync(dir, { recursive: true, force: true }) } catch {}
-            removeDirIfEmpty(ROOT())
-          }
-          return reply({ ok: Boolean(url), auth: { phase: url ? 'waiting' : 'failed', mode: 'manual', url, browserOpened, message: url ? '已在浏览器中打开 Google 授权页，完成后请粘贴授权码。' : job.output.slice(-500) } })
-        }
-        if (input.action === 'login-status') {
-          const job = [...loginJobs.values()].at(-1)
-          if (!job) return reply({ ok: true, auth: { phase: 'idle' } })
-          if (job.code === null) {
-            return reply({
-              ok: true,
-              auth: {
-                phase: 'waiting',
-                mode: job.mode,
-                url: job.url,
-                browserOpened: job.browserOpened,
-                message: job.mode === 'browser' && job.browserOpened
-                  ? '已在浏览器中打开 Google 登录页，完成授权后将自动添加账号。'
-                  : '等待 Google 授权完成…',
-              },
-            })
-          }
-          if (job.code !== 0) {
-            loginJobs.remove(job.id)
-            const error = `agy 登录未完成（exit ${job.code}）${job.output.trim() ? `：${job.output.trim().slice(-400)}` : ''}`
-            return reply({ ok: false, error, auth: { phase: 'failed', mode: job.mode, message: error } })
-          }
-          if (!job.finalizing) {
-            job.finalizing = (async () => {
-              loginJobs.remove(job.id, { terminate: false, cleanup: false })
-              const s = await status(command, { dir: job.dir })
-              if (!s.ready) {
-                rmSync(job.dir, { recursive: true, force: true })
-                removeDirIfEmpty(ROOT())
-                throw new Error('登录后状态检查未通过')
-              }
-              const next = load()
-              const existing = duplicateGoogleAccount(next, s.email)
-              if (existing) {
-                rmSync(job.dir, { recursive: true, force: true })
-                removeDirIfEmpty(ROOT())
-                const message = duplicateMessage(existing.alias || existing.email || existing.id)
-                const error: any = new Error(message)
-                error.duplicate = true
-                error.code = 'ACCOUNT_ALREADY_EXISTS'
-                error.existingAccount = { id: existing.id, label: existing.alias || existing.email || existing.id, email: existing.email || '' }
-                error.auth = { phase: 'duplicate', duplicate: true, mode: job.mode, message }
-                throw error
-              }
-              const hadActive = next.accounts.some((a: any) => a.id === next.active)
-              const entry = {
-                id: job.id,
-                dir: job.dir,
-                source: 'isolated',
-                email: s.email || '',
-                alias: job.alias || '',
-                label: s.email || job.id,
-                usageRef: googleUsageRef(job.id),
-              }
-              next.accounts.push(entry)
-              if (!next.active || next.active === 'system' || !hadActive) next.active = entry.id
-              save(next)
-              job.committed = true
-              await projectGoogleAcp(editorContext.getCtx() ?? ctx, command)
-              return entry
-            })()
-          }
-          try {
-            const entry = await job.finalizing
-            return reply({
-              ok: true,
-              authenticated: true,
-              auth: { phase: 'authenticated', message: `已完成登录并添加账号「${entry.alias || entry.email || entry.id}」。` },
-              ...(await listGoogleAccounts(command)),
-            })
-          } catch (error: any) {
-            loginJobs.remove(job.id)
-            const message = String(error?.message ?? error)
-            if (error?.duplicate === true || error?.code === 'ACCOUNT_ALREADY_EXISTS') {
-              return reply({
-                ok: false,
-                duplicate: true,
-                code: 'ACCOUNT_ALREADY_EXISTS',
-                existingAccount: error.existingAccount,
-                error: message,
-                auth: { phase: 'duplicate', duplicate: true, mode: job.mode, message },
-                ...(await listGoogleAccounts(command)),
-              })
-            }
-            if (!job.committed && job.dir) {
-              try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
-              removeDirIfEmpty(ROOT())
-            }
-            return reply({ ok: false, error: message, auth: { phase: 'failed', mode: job.mode, message } })
-          }
-        }
-        if (input.action === 'login-submit') {
-          const job = [...loginJobs.values()].at(-1); if (!job) return reply({ ok: false, error: '没有等待中的登录' }, 400)
-          const code = String(input.code || '').trim(); if (!code || /[\r\n]/.test(code)) return reply({ ok: false, error: '请输入有效授权码' }, 400)
-          job.child.stdin.write(`${code}\n`); const codeExit = await Promise.race([job.exit, new Promise((r: any) => setTimeout(() => r(-1), 25000))])
-          // The child has exited, so detach the job from the registry before
-          // any await: a concurrent login-cancel or TTL expiry must not delete
-          // the directory while status / save is using it.
-          loginJobs.remove(job.id, { terminate: false, cleanup: false })
-          const discardJobDir = () => {
-            if (job.committed) return
-            try { rmSync(job.dir, { recursive: true, force: true }) } catch {}
-            removeDirIfEmpty(ROOT())
-          }
-          try {
-            if (codeExit === -1) { try { job.child.kill() } catch {} }
-            if (codeExit !== 0) { discardJobDir(); const error = `agy 登录退出码 ${codeExit}${job.output.trim() ? `：${job.output.trim().slice(-500)}` : ''}`; return reply({ ok: false, error, auth: { phase: 'failed', message: error } }) }
-            const s = await status(command, { dir: job.dir }); if (!s.ready) { discardJobDir(); return reply({ ok: false, error: '登录后状态检查未通过', auth: { phase: 'failed', message: '登录后状态检查未通过' } }) }
-            const next = load()
-            const existing = duplicateGoogleAccount(next, s.email)
-            if (existing) {
-              discardJobDir()
-              const message = duplicateMessage(existing.alias || existing.email || existing.id)
-              return reply({
-                ok: false,
-                duplicate: true,
-                code: 'ACCOUNT_ALREADY_EXISTS',
-                existingAccount: { id: existing.id, label: existing.alias || existing.email || existing.id, email: existing.email || '' },
-                error: message,
-                auth: { phase: 'duplicate', duplicate: true, mode: job.mode, message },
-                ...(await listGoogleAccounts(command)),
-              })
-            }
-            const hadActive = next.accounts.some((a: any) => a.id === next.active)
-            const entry = {
-              id: job.id,
-              dir: job.dir,
-              source: 'isolated',
-              email: s.email || '',
-              alias: String(input.alias || '').trim(),
-              label: s.email || job.id,
-              usageRef: googleUsageRef(job.id),
-            }
-            next.accounts.push(entry)
-            if (!next.active || next.active === 'system' || !hadActive) next.active = entry.id
-            save(next)
-            job.committed = true
-            await projectGoogleAcp(editorContext.getCtx() ?? ctx, command)
-            return reply({ ok: true, ...(await listGoogleAccounts(command)) })
-          } catch (error: any) {
-            discardJobDir()
-            return reply({ ok: false, error: String(error?.message ?? error) }, 500)
-          }
-        }
-        if (input.action === 'login-cancel') {
-          const job = [...loginJobs.values()].at(-1)
-          if (job) {
-            loginJobs.remove(job.id)
-            try { job.child.kill() } catch {}
-          }
-          return reply({ ok: true, auth: { phase: 'idle' }, ...(await listGoogleAccounts(command)) })
-        }
-        if (input.action === 'load-balance') {
-          store.loadBalance = input.enabled === true
-          save(store)
-          return reply({ ok: true, ...(await listGoogleAccounts(command)) })
-        }
-        if (input.action === 'activate') {
-          const target = store.accounts.find((a: any) => a.id === input.id)
-          if (!target) return reply({ ok: false, error: '账号不存在' }, 404)
-          store.active = target.id
-          save(store)
-          await projectGoogleAcp(editorContext.getCtx() ?? ctx, command)
-          return reply({ ok: true, ...(await listGoogleAccounts(command)) })
-        }
-        if (input.action === 'rename') {
-          const target = store.accounts.find((a: any) => a.id === input.id)
-          if (!target) return reply({ ok: false, error: '账号不存在' }, 404)
-          const label = String(input.label ?? '').trim()
-          if (!label || label.length > 80) return reply({ ok: false, error: '备注名需为 1-80 个字符' }, 400)
-          target.alias = label
-          save(store)
-          await projectGoogleAcp(editorContext.getCtx() ?? ctx, command)
-          return reply({ ok: true, ...(await listGoogleAccounts(command)) })
-        }
-        if (input.action === 'test') {
-          const target = store.accounts.find((a: any) => a.id === input.id)
-          if (!target) return reply({ ok: false, error: '账号不存在' }, 404)
-          const started = Date.now()
-          let result
-          try {
-            result = await status(command, target)
-          } catch (error: any) {
-            result = { ready: false, error: String(error?.message ?? error) }
-          }
-          const elapsedMs = Date.now() - started
-          if (result.ready) {
-            return reply({
-              ok: true,
-              id: target.id,
-              email: result.email || target.email || '',
-              elapsedMs,
-              ...(await listGoogleAccounts(command)),
-            })
-          }
-          return reply({ ok: false, id: target.id, error: result.error || 'agy 登录状态检测未通过', elapsedMs })
-        }
-        if (input.action === 'remove') {
-          const target = store.accounts.find((a: any) => a.id === input.id)
-          if (!target) return reply({ ok: false, error: '账号不存在' }, 404)
-          const check = checkAccountInUse({ providerId: GOOGLE_AGENT_PROVIDER, accountId: target.id })
-          if (check.inUse) {
-            return reply({ ok: false, code: 'ACCOUNT_IN_USE', inUse: true, count: check.count, error: check.message }, 409)
-          }
-          if (target.dir) {
-            try { rmSync(target.dir, { recursive: true, force: true }) } catch {}
-          } else {
-            const key = (target.email || '__host__').toLowerCase()
-            if (!store.dismissedHostEmails.includes(key)) store.dismissedHostEmails.push(key)
-          }
-          removeDirIfEmpty(ROOT())
-          store.accounts = store.accounts.filter((a: any) => a.id !== target.id)
-          if (store.active === target.id) store.active = store.accounts[0]?.id ?? ''
-          save(store)
-          await projectGoogleAcp(editorContext.getCtx() ?? ctx, command)
-          return reply({ ok: true, ...(await listGoogleAccounts(command)) })
-        }
-        if (input.action === 'sync-host') {
-          const sync = await syncHostGoogleAccount(command, store, { force: true })
-          if (sync.synced) await projectGoogleAcp(editorContext.getCtx() ?? ctx, command)
-          return reply({ ok: true, synced: Boolean(sync.synced), ...(await listGoogleAccounts(command)) })
-        }
-        return reply({ ok: false, error: '未知操作' }, 400)
+        const input = await request.json()
+        const result = await executeGoogleAccountAction(input, { editorCtx: editorContext.getCtx() ?? ctx, configuredCommand: settings.command })
+        return reply(result.body, result.status)
       } catch (error: any) { return reply({ ok: false, error: String(error?.message ?? error) }, 500) }
     } }), 'provider-agents: Antigravity accounts')
   })

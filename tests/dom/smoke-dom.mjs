@@ -43,7 +43,26 @@ globalThis.fetch = async (url, init) => {
   const answer = (value) => ({ ok: true, status: 200, json: async () => value, text: async () => JSON.stringify(value) })
   if (target.endsWith('/api/provider-agents-status')) return answer(agentStatus)
   if (target.endsWith('/api/provider-agents-catalog')) return answer({ ok: true, providers: [] })
-  if (target.endsWith('/api/provider-external-agents')) return answer({ ok: true, providers: [] })
+  if (target.endsWith('/api/provider-external-agents')) return answer({
+    ok: true,
+    providers: [{
+      id: 'grok-build',
+      name: 'Grok Build',
+      catalogId: 'grok-build',
+      runtime: 'grok',
+      enabled: true,
+      cliPresent: true,
+      loadBalance: false,
+      command: '',
+      resolvedCommand: 'grok',
+      launchSource: 'binary',
+      supportsIsolatedAccounts: true,
+      accounts: [
+        { id: 'grok-1', label: 'Grok Build account', rawLabel: 'Grok Build account', source: 'isolated', authPresent: true, active: true, inUse: false },
+        { id: 'grok-2', label: 'Grok second account', rawLabel: 'Grok second account', source: 'isolated', authPresent: true, active: false, inUse: false },
+      ],
+    }],
+  })
   if (target.endsWith('/api/provider-agent-clients')) return answer({ ok: true, providers: [] })
   if (target.endsWith('/api/provider-google-accounts')) return answer({ ok: true, accounts: [], auth: null, loadBalance: false })
   if (target.endsWith('/provider-accounts-chatgpt/status')) return answer({ ok: true, signedIn: false })
@@ -210,7 +229,7 @@ check(providerRow('chatgpt')?.querySelector('.ps-name')?.textContent === 'ChatGP
 check(container.querySelectorAll('.ps-surface [title]').length === 0, 'provider rows carry no native browser titles')
 check(container.querySelector('[role="switch"]') !== null, 'failover switch renders inside the advanced section')
 {
-  const agentRow = container.querySelector('[data-agent-provider-section="true"]')
+  const agentRow = providerRow('grok-build')
   check(agentRow !== null && (agentRow.textContent ?? '').includes('Grok Build') && (agentRow.textContent ?? '').includes('智能体') && (agentRow.textContent ?? '').includes('2 个账号'), 'agent section shows the Grok Build row with its account count', agentRow?.textContent)
   check(buttonIn(agentRow, '管理账号')?.disabled === false, 'the Grok Build agent row offers an enabled manage-accounts control', String(buttonIn(agentRow, '管理账号')?.disabled))
   check(agentRow?.textContent?.includes('已启用') === true, 'the Grok Build agent row reports its enabled state', agentRow?.textContent)

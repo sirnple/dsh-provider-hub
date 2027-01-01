@@ -44,6 +44,7 @@ import {
   extractDeviceCodeFromText,
   extractUrlFromText,
   scheduleLoginTimeout,
+  spawnLoginProcess,
   stripAnsi,
 } from './login-runner.js'
 
@@ -337,7 +338,7 @@ export function startExternalAcpLoginJob({
   const isNew = existingId.length === 0
   let targetAccount: any
   if (isNew) {
-    const id = nextAccountIdFor(entry, rawLabel)
+    const id = nextAccountIdFor(entry, rawLabel, { providerId: spec.id, env })
     const home = join(authRoot(env), spec.id, id)
     ensureExternalAccountHome(spec, home, platform)
     targetAccount = {
@@ -405,17 +406,12 @@ export function startExternalAcpLoginJob({
     ...(spec.staticEnv ?? {}),
     ...accountIsolationEnv(spec, targetAccount, platform),
   }
-  try {
-    child = spawn(launch.command, launch.args, {
-      env: childEnv,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-      shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(launch.command),
-    })
-  } catch (error: any) {
-    cleanupTempHome()
-    throw new Error(`启动登录进程失败：${error.message}`)
-  }
+  child = spawnLoginProcess(launch.command, launch.args, {
+    env: childEnv,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+    shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(launch.command),
+  }, cleanupTempHome)
 
   scheduleLoginTimeout(state, timeoutMs, () => {
     fail(`官方登录超时（${Math.round(timeoutMs / 1000)} 秒），请重试。`)
@@ -731,7 +727,7 @@ export function startExternalLoginFlowJob({
   const isNew = existingId.length === 0
   let targetAccount: any
   if (isNew) {
-    const id = nextAccountIdFor(entry, rawLabel)
+    const id = nextAccountIdFor(entry, rawLabel, { providerId: spec.id, env })
     const home = join(authRoot(env), spec.id, id)
     ensureExternalAccountHome(spec, home, platform)
     targetAccount = {
@@ -898,18 +894,15 @@ export function startExternalLoginFlowJob({
       ...(spec.staticEnv ?? {}),
       ...accountIsolationEnv(spec, targetAccount, platform),
     }
-    try {
-      child = spawn(launch.command, launch.args, {
-        env: childEnv,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
-        shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(launch.command),
-      })
-    } catch (error: any) {
+    child = spawnLoginProcess(launch.command, launch.args, {
+      env: childEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(launch.command),
+    }, () => {
       stopTimers()
       cleanupTempHome()
-      throw new Error(`启动登录进程失败：${error.message}`)
-    }
+    })
     const onChunk = (chunk: any) => {
       const full = `${output}${stripAnsi(chunk)}`
       let changed = false

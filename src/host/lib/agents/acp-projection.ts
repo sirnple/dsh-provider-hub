@@ -6,11 +6,19 @@
 export const ACP_ADAPTER_ENTRY_IDS = Object.freeze(['dsh-acp-adapter', 'include:dsh-acp-adapter'])
 
 export function resolveConfigEditor(ctx: any): any {
-  return typeof ctx?.get === 'function' ? (ctx.get('configEditor') ?? ctx.configEditor) : ctx?.configEditor
+  if (ctx === null || ctx === undefined || typeof ctx !== 'object') return undefined
+  if (typeof ctx.get === 'function') {
+    const resolved = ctx.get('configEditor')
+    if (resolved !== undefined) return resolved
+    // Only fall back to an own property on plain mock contexts; never trigger a
+    // Cordis Context Proxy's getter for an uninjected service.
+    return Object.prototype.hasOwnProperty.call(ctx, 'configEditor') ? ctx.configEditor : undefined
+  }
+  return typeof ctx.entries === 'function' ? ctx : ctx.configEditor
 }
 
 export function findAcpAdapterEntry(ctx: any): any {
-  const editor = typeof ctx?.entries === 'function' ? ctx : resolveConfigEditor(ctx)
+  const editor = resolveConfigEditor(ctx)
   if (typeof editor?.entries !== 'function') return undefined
   return editor.entries().find((row: any) =>
     row?.options?.id === 'dsh-acp-adapter' || row?.options?.id === 'include:dsh-acp-adapter')
@@ -139,7 +147,7 @@ export async function projectAcpAgentsConfig(
   buildNext: (current: any) => any,
   options: { sameConfig?: (current: any, next: any) => boolean } = {},
 ): Promise<ProjectAcpResult> {
-  const editor = typeof ctx?.entries === 'function' ? ctx : resolveConfigEditor(ctx)
+  const editor = resolveConfigEditor(ctx)
   if (typeof editor?.edit !== 'function' || typeof editor?.entries !== 'function') {
     return { found: false, edited: false }
   }

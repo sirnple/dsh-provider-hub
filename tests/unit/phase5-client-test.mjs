@@ -518,7 +518,7 @@ await check('dist/client.js omits retired Gemini and dead legacy client code', (
   ]) {
     assert.equal(CLIENT_TEXT.includes(marker), false, `retired marker still present: ${marker}`)
   }
-  for (const marker of ['function AgentProvidersCard', 'function AgentAccountsManager', 'data-agent-provider-section', 'data-agent-provider-catalog', 'data-agent-provider-test', 'data-provider-hub']) {
+  for (const marker of ['function ExternalAgentProvidersList', 'function ExternalAgentAccountsHost', 'function ExternalAgentAccountsDialog', 'function ExternalAgentAddBox', 'data-external-agent-provider', 'data-confirm-remove-provider', 'data-provider-hub']) {
     assert.equal(CLIENT_TEXT.includes(marker), true, `expected marker missing: ${marker}`)
   }
 })
@@ -570,9 +570,9 @@ await check('every modular client source file exists', () => {
   const expected = [
     'src/client/index.ts', 'src/client/types.ts', 'src/client/constants.ts',
     'src/client/assets/glyphs.tsx', 'src/client/assets/logos.ts', 'src/client/components/shared.tsx',
-    'src/client/features/agents/AgentClientPanel.tsx', 'src/client/features/agents/AgentProvidersCard.tsx',
+    'src/client/features/agents/AgentClientPanel.tsx',
     'src/client/features/agents/ExternalAgentAccountsDialog.tsx', 'src/client/features/agents/ExternalAgentAddBoxes.tsx',
-    'src/client/features/agents/ExternalAgentProvidersList.tsx', 'src/client/features/agents/GoogleAiPlanCard.tsx',
+    'src/client/features/agents/ExternalAgentProvidersList.tsx',
     'src/client/features/providers/AccountDialogs.tsx', 'src/client/features/providers/AddProviderDialog.tsx',
     'src/client/features/providers/CompactionCard.tsx', 'src/client/features/providers/EditProviderDialog.tsx',
     'src/client/features/providers/FailoverCard.tsx', 'src/client/features/providers/ModelAccountsDialog.tsx',

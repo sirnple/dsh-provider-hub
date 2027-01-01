@@ -1,10 +1,30 @@
 /**
- * Shared login-job lifecycle primitives for Google Antigravity, Grok Build and
- * the external official Agent Providers. Timers are always unref'ed and
- * cleared on replacement, terminal state and connection disposal.
+ * Shared login-job lifecycle primitives for all 12 official Agent Providers.
+ * Timers are always unref'ed and cleared on replacement, terminal state and
+ * connection disposal.
  */
+import { spawn } from 'node:child_process'
 
 export const LOGIN_JOB_TTL_MS = 15 * 60_000
+
+/**
+ * Spawn one CLI login child process safely: any synchronous throw (invalid
+ * path, EACCES, EINVAL) runs `onSyncError` cleanup before rethrowing a
+ * formatted Error so callers never leak uncommitted isolated directories.
+ */
+export function spawnLoginProcess(
+  command: string,
+  args: string[],
+  options: Record<string, any>,
+  onSyncError?: (error: unknown) => void,
+): any {
+  try {
+    return spawn(command, args, options)
+  } catch (error: any) {
+    try { onSyncError?.(error) } catch {}
+    throw new Error(`启动登录进程失败：${error?.message ?? error}`)
+  }
+}
 
 export function stripAnsi(text: any): string {
   return String(text ?? '').replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '')

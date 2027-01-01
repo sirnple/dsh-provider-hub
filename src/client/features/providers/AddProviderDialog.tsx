@@ -1,7 +1,7 @@
 /** Add a provider: catalog preset or hand-declared endpoint. */
 import { DialogActions, EnvVarListEditor, Field, KeyInput, ModelListEditor, deriveCustomAgentName, parseAcpArgsInput, rowsToCustomStaticEnv } from '../../components/shared.tsx'
 import { CHATGPT_PROVIDER, CHATGPT_URL, GROK_URL, PRESETS, PROTOCOLS } from '../../constants.ts'
-import { BuiltinAgentAddBox, ExternalAgentAddBox } from '../agents/ExternalAgentAddBoxes.tsx'
+import { ExternalAgentAddBox } from '../agents/ExternalAgentAddBoxes.tsx'
 import { asString, copy, messageOf } from '../../lib/format.ts'
 import { apiKeyFailure, discoveredModel, isHttpUrl, mergeModelItems, presetModelValues, refFromRoute, selectedModelsOf } from '../../lib/models.ts'
 import { compareProviderNames } from '../../lib/pinyin.ts'
@@ -122,6 +122,7 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 	const effectiveCustomRef = customRef.trim().length > 0 ? customRef.trim() : refFromRoute(customId.trim())
 	/** Device sign-in used by the OAuth preset. */
 	const startOauth = async () => {
+		if (state.writable !== true) return
 		if (oauthStatus === 'starting' || oauthStatus === 'waiting' || oauthStatus === 'exchanging') return
 		const isChatGpt = preset?.id === CHATGPT_PROVIDER
 		const oauthUrl = isChatGpt ? CHATGPT_URL : GROK_URL
@@ -500,7 +501,7 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 			h('button', {
 				type: 'button',
 				className: 'pa-btnPrimary',
-				disabled: busy || oauthStatus === 'waiting' || oauthStatus === 'starting' || oauthStatus === 'exchanging',
+				disabled: busy || state.writable !== true || oauthStatus === 'waiting' || oauthStatus === 'starting' || oauthStatus === 'exchanging',
 				onClick: () => { void startOauth() },
 			}, t(oauthStatus === 'ok' ? 'grokRelogin' : oauthStatus === 'failed' ? 'retry' : oauthStatus === 'waiting' ? 'grokWaitingShort' : 'grokLogin'))),
 		oauthDevice === null ? null : h('div', { className: 'pa-grokCode' },
@@ -519,16 +520,7 @@ export function AddProviderDialog({ t, state, operations, controller, onClose, o
 		providerField,
 		presetHint,
 		preset?.kind === 'agent'
-		? (preset.id === 'grok-build' || preset.id === 'google-ai-plan'
-			? h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-agentSection' },
-				h(BuiltinAgentAddBox, {
-					key: preset.id,
-					t,
-					providerId: preset.id,
-					name: preset.id === 'grok-build' ? 'Grok Build' : 'Antigravity',
-					onClose,
-				}))
-			: isExternalAgentUiId(preset.id)
+			? (isExternalAgentUiId(preset.id)
 				? h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-agentSection' },
 					h(ExternalAgentAddBox, { key: preset.id, t, preset, onSaved, onClose }))
 				: h('div', { key: 'agent-provider-login', 'data-provider-kind': 'agent', className: 'pah-agentSection' },

@@ -7,13 +7,13 @@
  * lib/agents/external-acp.js. This file keeps the original public export
  * surface and owns the HTTP route plus startup projection wiring.
  */
-import { spawn } from 'node:child_process'
 import { checkAccountInUse } from './account-leases.js'
 import { resolveManagedClientLaunch } from './agent-clients.js'
 import {
   createEditorContextTracker,
   scheduleAcpProjectionWithRetry,
 } from './lib/agents/acp-projection.js'
+import { migrateLegacyAgentStores } from './lib/agents/agent-store.js'
 import {
   projectExternalAgentsAcp as _projectExternalAgentsAcp,
   probeExternalAgentHandshake as _probeExternalAgentHandshake,
@@ -33,6 +33,7 @@ import {
   LOGIN_JOB_TTL_MS,
   appendBoundedOutput,
   createLoginJobRegistry,
+  spawnLoginProcess,
 } from './lib/agents/login-runner.js'
 import {
   accountIsolationEnv as _accountIsolationEnv,
@@ -96,14 +97,83 @@ function jsonReply(value: any, status: any = 200) {
   })
 }
 
-/** Register HTTP endpoints and startup ACP projection for external Agent Providers. */
-export function registerExternalAgents(ctx: any) {
+function normalizeGoogleUnifiedBody(body: any): any {
+  if (!body || typeof body !== 'object') return body
+  const auth = body.auth && typeof body.auth === 'object' ? body.auth : undefined
+  if (!auth) return body
+  const status = auth.phase || 'idle'
+  return {
+    ...body,
+    login: {
+      strategy: 'cli-browser',
+      mode: auth.mode || 'browser',
+      autoOpensBrowser: auth.mode !== 'manual',
+      browserOpened: auth.browserOpened === true,
+      status,
+      authUrl: auth.url || '',
+      deviceCode: '',
+      loginCommand: '',
+      message: auth.message || body.error || '',
+      ...(status === 'failed' || status === 'duplicate' ? { error: body.error || auth.message || '' } : {}),
+      ...(status === 'duplicate' || body.duplicate === true ? { duplicate: true } : {}),
+    },
+  }
+}
+
+export interface ExternalAgentsBridges {
+  grok?: {
+    snapshot(): any
+    execute(input: any, editorCtx: any): Promise<{ status: number; body: any }>
+  }
+  google?: {
+    snapshot(): Promise<any> | any
+    execute(input: any, editorCtx: any): Promise<{ status: number; body: any }>
+  }
+}
+
+/** Register HTTP endpoints and startup ACP projection for all Agent Providers. */
+export function registerExternalAgents(ctx: any, bridges: ExternalAgentsBridges = {}) {
   if (typeof ctx?.inject !== 'function') return
+  migrateLegacyAgentStores()
   const acpLoginJobs = new Map()
   const loginJobs = createLoginJobRegistry({
     terminate: (job: any) => { try { job.child?.kill() } catch {} },
   })
   const editorContext = createEditorContextTracker()
+
+  const buildAllProvidersSnapshot = async (store: any = loadExternalAgentStore()) => {
+    const rows: any[] = []
+    if (bridges.grok) {
+      try { rows.push(await bridges.grok.snapshot()) } catch {}
+    }
+    if (bridges.google) {
+      try { rows.push(await bridges.google.snapshot()) } catch {}
+    }
+    rows.push(...snapshotExternalAgents(store))
+    return rows
+  }
+
+  const hasActiveLoginForProvider = (providerId: string): boolean => {
+    const acpJob = acpLoginJobs.get(providerId)
+    if (acpJob && acpJob.status === 'waiting') return true
+    const prefix = `${providerId}:`
+    for (const [key, job] of loginJobs.jobs.entries()) {
+      if (key.startsWith(prefix) && job?.exitCode === null) return true
+    }
+    return false
+  }
+
+  const cancelAllLoginsForProvider = (providerId: string): void => {
+    const acpJob = acpLoginJobs.get(providerId)
+    if (acpJob) {
+      try { acpJob.cancel() } catch {}
+      acpLoginJobs.delete(providerId)
+    }
+    const prefix = `${providerId}:`
+    for (const key of [...loginJobs.jobs.keys()]) {
+      if (key.startsWith(prefix)) loginJobs.remove(key)
+    }
+  }
 
   ctx.inject(['configEditor'], (child: any) => {
     editorContext.attach(child, 'provider-agents: cache external configEditor sub-context')
@@ -145,10 +215,25 @@ export function registerExternalAgents(ctx: any) {
               const projected = await _projectExternalAgentsAcp(editorCtx(), store)
               if (!projected) saveExternalAgentStore(store)
             }
-            return jsonReply({ ok: true, version: 1, providers: snapshotExternalAgents(store) })
+            return jsonReply({ ok: true, version: 1, providers: await buildAllProvidersSnapshot(store) })
           }
           const input = await request.json()
           const store = loadExternalAgentStore()
+
+          if (input?.provider === 'grok-build' && bridges.grok) {
+            const result = await bridges.grok.execute(input, editorCtx())
+            return jsonReply({
+              ...result.body,
+              providers: await buildAllProvidersSnapshot(loadExternalAgentStore()),
+            }, result.status)
+          }
+          if (input?.provider === 'google-ai-plan' && bridges.google) {
+            const result = await bridges.google.execute(input, editorCtx())
+            return jsonReply({
+              ...normalizeGoogleUnifiedBody(result.body),
+              providers: await buildAllProvidersSnapshot(loadExternalAgentStore()),
+            }, result.status)
+          }
 
           if (input?.action === 'test-custom') {
             if (probing) return jsonReply({ ok: false, error: '已有连接探测正在运行，请稍候' })
@@ -200,7 +285,7 @@ export function registerExternalAgents(ctx: any) {
             return jsonReply({
               ok: true,
               provider: providerId,
-              providers: snapshotExternalAgents(next),
+              providers: await buildAllProvidersSnapshot(next),
             })
           }
 
@@ -215,7 +300,7 @@ export function registerExternalAgents(ctx: any) {
                 ?? entry.accounts[0]
                 ?? { id: 'host', label: '本机登录', source: 'synced', system: false, home: '' }
               const probe = await _probeExternalAgentHandshake(spec, entry, account)
-              return jsonReply({ ...probe, providers: snapshotExternalAgents(store) })
+              return jsonReply({ ...probe, providers: await buildAllProvidersSnapshot(store) })
             } finally {
               probing = false
             }
@@ -236,10 +321,10 @@ export function registerExternalAgents(ctx: any) {
               methodId: input.methodId,
               onComplete: async ({ isNew, targetAccount, rawLabel, publicName, identityKey }: any) => {
                 const latest = loadExternalAgentStore()
-                if (!latest.providers[spec.id]) {
-                  latest.providers[spec.id] = { enabled: true, command: entry.command ?? '', active: '', accounts: [], dismissedHost: false, loadBalance: false }
-                }
                 const targetEntry = latest.providers[spec.id]
+                if (!targetEntry || targetEntry.enabled !== true) {
+                  throw new Error('该提供商已移除，已取消本次登录。')
+                }
                 if (isNew) {
                   const duplicate = findDuplicateExternalAccount(spec, targetEntry, process.env, process.platform, typeof identityKey === 'string' ? identityKey : '')
                   if (duplicate) {
@@ -288,7 +373,7 @@ export function registerExternalAgents(ctx: any) {
                 ? { duplicate: true, code: 'ACCOUNT_ALREADY_EXISTS', existingAccount: login.existingAccount, error: login.error || login.message }
                 : (login.status === 'failed' ? { error: login.error || login.message } : {})),
               login,
-              providers: snapshotExternalAgents(freshStore),
+              providers: await buildAllProvidersSnapshot(freshStore),
             })
           }
 
@@ -298,7 +383,7 @@ export function registerExternalAgents(ctx: any) {
               return jsonReply({
                 ok: true,
                 login: { status: 'idle', message: '当前没有进行中的登录。' },
-                providers: snapshotExternalAgents(store),
+                providers: await buildAllProvidersSnapshot(store),
               })
             }
             const login = job.snapshot()
@@ -312,7 +397,7 @@ export function registerExternalAgents(ctx: any) {
                 : (login.status === 'failed' ? { error: login.error || login.message } : {})),
               authenticated: login.status === 'authenticated',
               login,
-              providers: snapshotExternalAgents(freshStore),
+              providers: await buildAllProvidersSnapshot(freshStore),
             })
           }
 
@@ -325,7 +410,7 @@ export function registerExternalAgents(ctx: any) {
             return jsonReply({
               ok: true,
               login: { status: 'cancelled', message: '已取消官方登录。' },
-              providers: snapshotExternalAgents(loadExternalAgentStore()),
+              providers: await buildAllProvidersSnapshot(loadExternalAgentStore()),
             })
           }
 
@@ -350,7 +435,7 @@ export function registerExternalAgents(ctx: any) {
             const targetAccount = account ?? { id: 'host', source: 'synced', system: false, home: '' }
             const jobKey = `${spec.id}:${targetAccount.id}`
             loginJobs.remove(jobKey)
-            const proc = spawn(loginBin, loginArgs, {
+            const proc = spawnLoginProcess(loginBin, loginArgs, {
               env: { ...process.env, ...(spec.staticEnv ?? {}), ..._accountIsolationEnv(spec, targetAccount) },
               stdio: ['ignore', 'pipe', 'pipe'],
               windowsHide: true,
@@ -364,13 +449,18 @@ export function registerExternalAgents(ctx: any) {
             proc.on('exit', (code: any) => { job.exitCode = code ?? -1 })
             loginJobs.set(jobKey, job, { ttlMs: LOGIN_JOB_TTL_MS })
             await new Promise((resolve: any) => setTimeout(resolve, 350))
+            if (job.exitCode !== null) {
+              loginJobs.remove(jobKey, { terminate: false, cleanup: false })
+            }
+            const failedEarly = job.exitCode !== null && job.exitCode !== 0
             return jsonReply({
-              ok: true,
+              ok: !failedEarly,
+              ...(failedEarly ? { error: job.output.trim() || `官方登录进程已退出（exit ${job.exitCode}）。` } : {}),
               login: {
                 status: job.exitCode === null ? 'waiting' : job.exitCode === 0 ? 'authenticated' : 'failed',
                 message: job.output.trim() || `已启动 ${spec.loginCommandText}，请按提示完成官方登录。`,
               },
-              providers: snapshotExternalAgents(store),
+              providers: await buildAllProvidersSnapshot(store),
             })
           }
 
@@ -384,14 +474,14 @@ export function registerExternalAgents(ctx: any) {
               return jsonReply({
                 ok: true,
                 login: { status: auth.authPresent ? 'authenticated' : 'idle', message: auth.authPresent ? '已检测到官方登录态。' : '当前没有进行中的登录。' },
-                providers: snapshotExternalAgents(store),
+                providers: await buildAllProvidersSnapshot(store),
               })
             }
             if (job.exitCode === null && !auth.authPresent) {
               return jsonReply({
                 ok: true,
                 login: { status: 'waiting', message: job.output.trim().slice(-900) || '等待官方登录完成…' },
-                providers: snapshotExternalAgents(store),
+                providers: await buildAllProvidersSnapshot(store),
               })
             }
             if (auth.authPresent || job.exitCode === 0) {
@@ -401,14 +491,14 @@ export function registerExternalAgents(ctx: any) {
                 ok: true,
                 authenticated: true,
                 login: { status: 'authenticated', message: '已完成官方登录并刷新状态。' },
-                providers: snapshotExternalAgents(store),
+                providers: await buildAllProvidersSnapshot(store),
               })
             }
             loginJobs.remove(jobKey, { cleanup: false })
             return jsonReply({
               ok: false,
               error: `官方登录进程已退出（exit ${job.exitCode}）。${job.output.trim().slice(-800)}`,
-              providers: snapshotExternalAgents(store),
+              providers: await buildAllProvidersSnapshot(store),
             })
           }
 
@@ -434,12 +524,21 @@ export function registerExternalAgents(ctx: any) {
                 error: `${spec.name} 当前有活跃会话正在使用中（${check.count} 个运行中进程/请求），请先关闭相关会话后再移除提供商。`,
               }, 409)
             }
+            if (hasActiveLoginForProvider(spec.id) && input?.force !== true) {
+              return jsonReply({
+                ok: false,
+                code: 'LOGIN_IN_PROGRESS',
+                loginInProgress: true,
+                error: `${spec.name} 当前有登录流程正在进行中，确认移除将取消登录并删除该提供商。`,
+              }, 409)
+            }
+            cancelAllLoginsForProvider(spec.id)
           }
 
           const next = mutateExternalAgentStore(store, input)
           const projected = await _projectExternalAgentsAcp(editorCtx(), next)
           if (!projected) saveExternalAgentStore(next)
-          return jsonReply({ ok: true, providers: snapshotExternalAgents(next) })
+          return jsonReply({ ok: true, providers: await buildAllProvidersSnapshot(next) })
         } catch (error: any) {
           return jsonReply({ ok: false, error: String(error?.message ?? error).slice(0, 500) }, 400)
         }

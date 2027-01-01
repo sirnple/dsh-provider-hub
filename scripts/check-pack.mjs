@@ -63,11 +63,11 @@ const REQUIRED_FILES = [
   'assets/icon-180.png',
   'screenshots.json',
 ]
-// The packed tarball carries exactly 67 entries: 51 compiled JS files, the
+// The packed tarball carries exactly 68 entries: 52 compiled JS files, the
 // copied locked registry JSON, package.json, the auto-included LICENSE and the
 // 13 whitelisted static files (including PLUGIN_GUIDE.md).
-const EXPECTED_PACKED_ENTRIES = 67
-const EXPECTED_PACKED_JS_FILES = 51
+const EXPECTED_PACKED_ENTRIES = 68
+const EXPECTED_PACKED_JS_FILES = 52
 // Paths under package/ that must never be packed. Directories end with '/';
 // the build staging prefixes catch .host-build-tmp/, .host-build-old/ and
 // .client-build-*.js backups under dist/.

@@ -13,7 +13,7 @@
  * lib/proxy/runtime.js (shared ACP child skeleton); this file is the thin
  * CLI/account-selection facade.
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { applyGoogleLoadBalance, googleUsageRef } from './account-balancer.js'
 import { acquireAccountLease } from './account-leases.js'
@@ -34,7 +34,14 @@ function resolveGoogleAccountId(selection: any, env: any = process.env) {
   }
   try {
     const dshHome = resolveHostDshHome(env)
-    const raw = JSON.parse(readFileSync(join(dshHome, 'provider-google-accounts.json'), 'utf8'))
+    const unifiedPath = join(dshHome, 'provider-agents.json')
+    let raw: any
+    if (existsSync(unifiedPath)) {
+      const unified = JSON.parse(readFileSync(unifiedPath, 'utf8'))
+      raw = unified?.providers?.[GOOGLE_AGENT_PROVIDER]
+    } else {
+      raw = JSON.parse(readFileSync(join(dshHome, 'provider-google-accounts.json'), 'utf8'))
+    }
     const accounts = Array.isArray(raw?.accounts)
       ? raw.accounts.filter((account: any) => account !== null && typeof account === 'object' && typeof account.id === 'string' && account.id.length > 0)
       : []

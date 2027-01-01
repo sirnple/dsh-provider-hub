@@ -1,15 +1,16 @@
 /**
- * Catalog card for one of the external Agent Providers: shows the Host
- * snapshot (summary, CLI discovery, isolation env) and enables the provider
- * with an optional custom command override.
+ * Unified catalog card for all 12 official Agent Providers: shows the Host
+ * snapshot (managed client controls, CLI discovery, optional custom command
+ * override) and either enables the provider or jumps straight to account
+ * management when already enabled.
  */
 import { ProviderMark } from '../../assets/logos.ts'
-import { ACCOUNTS_CHANGED_EVENT } from '../../constants.ts'
 import { AgentClientPanel } from './AgentClientPanel.tsx'
 import { messageOf } from '../../lib/format.ts'
 import { React, h } from '../../lib/react-env.ts'
 import { agentsStore, externalAgentCliStatusText, fetchExternalAgentProviders, notifyExternalAgentsChanged, postExternalAgentAction } from '../../stores/agents-store.ts'
-export function ExternalAgentAddBox({ preset, onSaved }: any) {
+
+export function ExternalAgentAddBox({ preset, onSaved, onClose }: any) {
 	const [load, setLoad] = React.useState(() => {
 		if (agentsStore.external.at > 0) {
 			const cached = agentsStore.external.providers.find((candidate: any) => candidate.id === preset.id)
@@ -37,7 +38,7 @@ export function ExternalAgentAddBox({ preset, onSaved }: any) {
 			if (!alive) return
 			const provider = providers.find((candidate: any) => candidate.id === preset.id)
 			if (provider === undefined) {
-				setLoad({ status: 'unavailable', message: `Host 未返回 ${preset.id} 的外部 Agent 状态。` })
+				setLoad({ status: 'unavailable', message: `Host 未返回 ${preset.id} 的智能体状态。` })
 				return
 			}
 			if (!touched.current) setCommand(provider.command ?? '')
@@ -63,6 +64,10 @@ export function ExternalAgentAddBox({ preset, onSaved }: any) {
 		}
 	}, [preset.id])
 	const provider = load.status === 'ready' ? load.provider : undefined
+	const openAccounts = () => {
+		if (typeof onClose === 'function') onClose()
+		agentsStore.emit('dsh-provider-hub:open-agent-accounts', { providerId: preset.id })
+	}
 	const enable = async () => {
 		if (busy) return
 		setBusy(true)
@@ -79,7 +84,7 @@ export function ExternalAgentAddBox({ preset, onSaved }: any) {
 				}
 			}
 			notifyExternalAgentsChanged()
-			if (typeof onSaved === 'function') onSaved(`${preset.name} 已添加到智能体列表。`)
+			if (typeof onSaved === 'function') onSaved(alreadyEnabled ? `${preset.name} 命令路径已保存。` : `${preset.name} 已添加到智能体列表。`)
 		} catch (error) {
 			if (mounted.current) setNotice({ ok: false, text: messageOf(error) })
 		} finally {
@@ -99,10 +104,12 @@ export function ExternalAgentAddBox({ preset, onSaved }: any) {
 	if (load.status === 'unavailable') {
 		return h('div', { 'data-external-agent-add': preset.id, style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
 			header,
-			h('p', { className: 'pa-error', role: 'alert', style: { margin: 0 } }, `无法读取外部 Agent 状态：${load.message ?? '未知错误'}`),
+			h('p', { className: 'pa-error', role: 'alert', style: { margin: 0 } }, `无法读取智能体状态：${load.message ?? '未知错误'}`),
 			h('div', { className: 'pah-inlineActions' },
 				h('button', { type: 'button', className: 'pah-outlineButton', onClick: () => { setLoad({ status: 'loading' }); setReloadToken((value: any) => value + 1) } }, '重新检测')))
 	}
+	const alreadyEnabled = provider.enabled === true
+	const commandChanged = command.trim() !== String(provider.command ?? '').trim()
 	return h('div', { 'data-external-agent-add': preset.id, style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
 		header,
 		h(AgentClientPanel, {
@@ -125,101 +132,20 @@ export function ExternalAgentAddBox({ preset, onSaved }: any) {
 			onChange: (event: any) => { touched.current = true; setCommand(event.target.value) },
 		}),
 		h('div', { className: 'pah-inlineActions' },
-			h('button', { type: 'button', className: 'ps-add', disabled: busy, 'data-external-agent-enable': preset.id, onClick: () => { void enable() } },
-				busy ? '正在保存…' : provider.enabled === true ? '已启用' : '添加并启用')),
+			alreadyEnabled && !commandChanged
+				? h('button', {
+					type: 'button',
+					className: 'ps-add',
+					disabled: busy,
+					'data-external-agent-manage-from-add': preset.id,
+					onClick: openAccounts,
+				}, '管理账号')
+				: h('button', {
+					type: 'button',
+					className: 'ps-add',
+					disabled: busy,
+					'data-external-agent-enable': preset.id,
+					onClick: () => { void enable() },
+				}, busy ? '正在保存…' : alreadyEnabled ? '保存路径' : '添加并启用')),
 		notice === null ? null : h('p', { className: notice.ok ? 'pa-hint' : 'pa-error', role: notice.ok ? 'status' : 'alert', style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, notice.text))
-}
-
-/** Compact add-dialog card for built-in Agent Providers (Grok Build / Antigravity). */
-export function BuiltinAgentAddBox({ t, providerId, name, onClose }: any) {
-	const isGoogle = providerId === 'google-ai-plan'
-	const [accounts, setAccounts] = React.useState(() => {
-		if (!isGoogle || agentsStore.google.at <= 0 || !Array.isArray(agentsStore.google.accounts)) return []
-		return agentsStore.google.accounts
-	})
-	React.useEffect(() => {
-		let alive = true
-		const endpoint = isGoogle ? '/api/provider-google-accounts' : '/api/provider-agents-status'
-		if (isGoogle && agentsStore.google.at > 0 && Array.isArray(agentsStore.google.accounts)) {
-			setAccounts(agentsStore.google.accounts)
-		}
-		fetch(endpoint, { credentials: 'same-origin' })
-			.then((response: any) => response.json())
-			.then((body: any) => {
-				if (!alive) return
-				if (body?.ok !== true || !Array.isArray(body.accounts)) return
-				setAccounts(body.accounts)
-				if (isGoogle) {
-					Object.assign(agentsStore.google, {
-						at: Date.now(),
-						accounts: body.accounts,
-						auth: agentsStore.google.auth ?? null,
-						loadBalance: body.loadBalance === true,
-					})
-				}
-		})
-		.catch(() => {})
-		return () => { alive = false }
-	}, [isGoogle, providerId])
-	React.useEffect(() => {
-		let disposed = false
-		const target = typeof window !== 'undefined' ? window : undefined
-		const endpoint = isGoogle ? '/api/provider-google-accounts' : '/api/provider-agents-status'
-		const onAccountsChanged = (event: any) => {
-			if (event?.detail?.provider !== providerId) return
-			const nextAccounts = event.detail.accounts
-			if (Array.isArray(nextAccounts)) {
-				setAccounts(nextAccounts)
-				if (isGoogle) {
-					const nextLoadBalance = typeof event.detail.loadBalance === 'boolean' ? event.detail.loadBalance : agentsStore.google.loadBalance === true
-					Object.assign(agentsStore.google, { at: Date.now(), accounts: nextAccounts, loadBalance: nextLoadBalance })
-				}
-				return
-			}
-			fetch(endpoint, { credentials: 'same-origin' })
-				.then((response: any) => response.json())
-				.then((body: any) => {
-					if (disposed || body?.ok !== true || !Array.isArray(body.accounts)) return
-					setAccounts(body.accounts)
-					if (isGoogle) Object.assign(agentsStore.google, { at: Date.now(), accounts: body.accounts, loadBalance: body.loadBalance === true })
-				})
-				.catch(() => {})
-		}
-		if (typeof target?.addEventListener === 'function') target.addEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
-		return () => {
-			disposed = true
-			if (typeof target?.removeEventListener === 'function') target.removeEventListener(ACCOUNTS_CHANGED_EVENT, onAccountsChanged)
-		}
-	}, [isGoogle, providerId])
-	const count = accounts.length
-	const ready = accounts.some((account: any) => account !== null && typeof account === 'object'
-		&& (isGoogle ? account.ready === true : account.authFilePresent === true))
-	const statusText = count > 0
-		? `已在「智能体」列表中启用（${count} 个账号），点击下方「管理账号」即可添加或切换。`
-		: '点击下方「管理账号」即可登录并添加账号。'
-	const openAccounts = () => {
-		if (typeof onClose === 'function') onClose()
-		if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
-		const EventCtor = typeof window.CustomEvent === 'function'
-			? window.CustomEvent
-			: (typeof CustomEvent === 'function' ? CustomEvent : undefined)
-		if (EventCtor === undefined) return
-		window.dispatchEvent(new EventCtor('dsh-provider-hub:open-agent-accounts', { detail: { providerId } }))
-	}
-	return h('div', { 'data-builtin-agent-add': providerId, style: { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 } },
-		h('div', { className: 'ps-identity' },
-			h(ProviderMark, { id: providerId, name }),
-			h('span', { className: 'ps-name' }, name),
-			h('span', { className: 'ps-tag' }, '智能体'),
-			ready ? h('span', { className: 'ps-tag ps-ok' }, '已启用') : null,
-			count > 0 ? h('span', { className: 'ps-count' }, `${count} 个账号`) : null),
-		h(AgentClientPanel, { key: 'agent-client', providerId, compact: true }),
-		h('p', { className: 'pa-hint', style: { margin: 0, overflowWrap: 'anywhere' } }, statusText),
-		h('button', {
-			type: 'button',
-			className: 'ps-add',
-			'data-builtin-agent-manage': providerId,
-			style: { alignSelf: 'flex-start', maxWidth: '100%' },
-			onClick: openAccounts,
-		}, '管理账号'))
 }

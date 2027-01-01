@@ -395,7 +395,7 @@ try {
   process.env.FAKE_AGY_SCRIPT = agySlowScript
   process.env.DSH_PROVIDER_HUB_NO_BROWSER = '1'
   const antRoot = join(antHome, '.dsh-provider-google-accounts')
-  const antStorePath = join(antDsh, 'provider-google-accounts.json')
+  const antStorePath = join(antDsh, 'provider-agents.json')
   const antRoutes = new Map()
   const antProviders = new Map()
   const antDisposers = []
@@ -431,10 +431,18 @@ try {
     writeFileSync(join(dir, '.app', 'logged-in'), '1', 'utf8')
     writeJson(antStorePath, {
       version: 1,
-      accounts: [{ id, dir, source: 'isolated', email: `${id}@example.test`, alias, label: `${id}@example.test`, usageRef: `GOOGLE_AI_PLAN_${id.replace(/[^a-z0-9]+/gi, '_').toUpperCase()}` }],
-      active: id,
-      dismissedHostEmails: [],
-      loadBalance: false,
+      providers: {
+        'google-ai-plan': {
+          enabled: true,
+          command: '',
+          accounts: [{ id, dir, home: dir, source: 'isolated', email: `${id}@example.test`, alias, label: `${id}@example.test`, usageRef: `GOOGLE_AI_PLAN_${id.replace(/[^a-z0-9]+/gi, '_').toUpperCase()}` }],
+          active: id,
+          dismissedHost: false,
+          dismissedHostEmails: [],
+          loadBalance: false,
+        },
+      },
+      managedRouteKeys: [],
     })
     return dir
   }
@@ -507,10 +515,20 @@ try {
   const grokAuthTwo = mkdir(grokBase2, 'acct-two')
   writeFileSync(join(grokAuthOne, 'auth.json'), '{"token":"one"}\n', 'utf8')
   writeFileSync(join(grokAuthTwo, 'auth.json'), '{"token":"two"}\n', 'utf8')
-  const grokStorePath = join(grokDsh2, 'provider-agent-accounts.json')
+  const grokStorePath = join(grokDsh2, 'provider-agents.json')
   const writeGrokStore2 = (id, home, label) => writeJson(grokStorePath, {
-    version: 1, loadBalance: false,
-    accounts: [{ id, label, home, active: true, usageRef: `GROK_BUILD_OAUTH_${id.replace(/[^a-z0-9]+/gi, '_').toUpperCase()}` }],
+    version: 1,
+    providers: {
+      'grok-build': {
+        enabled: true,
+        command: '',
+        active: id,
+        loadBalance: false,
+        dismissedHost: false,
+        accounts: [{ id, label, home, source: 'isolated', system: false, usageRef: `GROK_BUILD_OAUTH_${id.replace(/[^a-z0-9]+/gi, '_').toUpperCase()}` }],
+      },
+    },
+    managedRouteKeys: [],
   })
   writeGrokStore2('grok-one', grokAuthOne, 'Grok One')
   const grokRoutes2 = new Map()
@@ -560,7 +578,7 @@ try {
   eq(response.status, 200, 'Grok remove succeeds after lease release')
   eq(response.body.ok, true, 'Grok remove after release returns ok')
   same(response.body.accounts, [], 'Grok remove after release leaves zero accounts')
-  eq(readJson(grokStorePath).accounts.length, 0, 'Grok persisted store has zero accounts after remove')
+  eq(readJson(grokStorePath).providers?.['grok-build']?.accounts?.length ?? 0, 0, 'Grok persisted store has zero accounts after remove')
 
   // GrokSubagentProvider in-flight protection.
   writeGrokStore2('grok-two', grokAuthTwo, 'Grok Two')
@@ -591,7 +609,7 @@ try {
   await until(() => checkAccountInUse({ providerId: 'grok-build', accountId: 'grok-two' }).inUse === false, 2500, 'Grok provider in-flight release')
   response = await grokPost({ action: 'remove', id: 'grok-two' })
   eq(response.status, 200, 'Grok remove succeeds after in-flight run finishes')
-  eq(readJson(grokStorePath).accounts.length, 0, 'Grok in-flight account removed after release')
+  eq(readJson(grokStorePath).providers?.['grok-build']?.accounts?.length ?? 0, 0, 'Grok in-flight account removed after release')
   for (const dispose of grokDisposers) { try { dispose() } catch {} }
 
   // 3c. External Agent: lease blocks remove-account, disable and remove-provider; release allows them.

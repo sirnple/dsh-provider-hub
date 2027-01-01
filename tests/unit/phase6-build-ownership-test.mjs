@@ -179,13 +179,13 @@ if (existsSync(join(REPO_ROOT, '.git'))) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. dist/lib/**/*.js <-> src/host/lib/**/*.ts (29 modules + 1 JSON)
+// 2. dist/lib/**/*.js <-> src/host/lib/**/*.ts (30 modules + 1 JSON)
 // ---------------------------------------------------------------------------
 const libJs = walk(join(DIST_DIR, 'lib'), (name) => name.endsWith('.js'))
   .map((file) => relative(join(DIST_DIR, 'lib'), file).replaceAll('\\', '/'))
 const libTs = walk(join(SRC_HOST, 'lib'), (name) => name.endsWith('.ts') && !name.endsWith('.d.ts'))
   .map((file) => relative(join(SRC_HOST, 'lib'), file).replaceAll('\\', '/').replace(/\.ts$/, '.js'))
-same(libJs.length, 29, 'dist/lib holds exactly 29 compiled JS modules')
+same(libJs.length, 30, 'dist/lib holds exactly 30 compiled JS modules')
 same(libTs, libJs, 'dist/lib/**/*.js maps 1:1 to src/host/lib/**/*.ts')
 ok(
   existsSync(join(SRC_HOST, 'lib', 'clients', 'locked-registry.json')),
@@ -294,9 +294,10 @@ const EXPECTED_EXPORTS = {
   'failure-classification.js': ['ACCOUNT_FAILOVER_CODES', 'classifyHttpFailure', 'isAccountFailoverCode'],
   'google-agent.js': [
     'GOOGLE_AGENT_PROVIDER', 'GOOGLE_SYSTEM_USAGE_REF', 'GoogleAiPlanProvider', 'LOGIN_JOB_TTL_MS',
-    'activeGoogleUsageRef', 'googleUsageRef', 'listGoogleAccounts', 'listGoogleUsageAccounts',
-    'projectGoogleAcp', 'queryGoogleUsage', 'refreshGoogleSystemIdentity', 'registerGoogleAgent',
-    'resolveAgy', 'syncHostGoogleAccount',
+    'activeGoogleUsageRef', 'cancelGoogleLoginJobs', 'executeGoogleAccountAction', 'googleUsageRef',
+    'hasActiveGoogleLoginJob', 'listGoogleAccounts', 'listGoogleUsageAccounts', 'projectGoogleAcp',
+    'queryGoogleUsage', 'refreshGoogleSystemIdentity', 'registerGoogleAgent', 'resolveAgy',
+    'snapshotGoogleAgentProvider', 'syncHostGoogleAccount',
   ],
   'grok-acp-proxy.js': [
     'GROK_PERMISSION_CONFIG_ID', 'GROK_PERMISSION_MODES', 'createGrokPermissionBridge',
@@ -480,7 +481,7 @@ try {
 // 6. Rebuilding src/host with the build's esbuild options matches dist/ bytes
 // ---------------------------------------------------------------------------
 const hostSources = walk(SRC_HOST, (name) => name.endsWith('.ts') && !name.endsWith('.d.ts'))
-same(hostSources.length, 50, 'src/host holds 50 TypeScript modules (21 top-level + 29 lib)')
+same(hostSources.length, 51, 'src/host holds 51 TypeScript modules (21 top-level + 30 lib)')
 // The esbuild child process is denied writes under os.tmpdir() on this host,
 // so the rebuild uses an isolated directory inside the ignored node_modules/.
 const rebuildCacheRoot = join(REPO_ROOT, 'node_modules', '.cache')
@@ -513,7 +514,7 @@ try {
     if (!readFileSync(rebuilt).equals(readFileSync(shipped))) mismatched.push(relJs)
   }
   same(missingOutputs, [], 'every src/host module has both a rebuilt and a shipped artifact to compare')
-  same(compared, 50, 'all 50 esbuild-rebuilt host modules are compared against dist/')
+  same(compared, 51, 'all 51 esbuild-rebuilt host modules are compared against dist/')
   same(mismatched, [], 'esbuild rebuild of src/host matches dist/*.js and dist/lib/**/*.js byte for byte (Buffer.equals)')
 } finally {
   rmSync(rebuildDir, { recursive: true, force: true })

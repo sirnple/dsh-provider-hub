@@ -145,6 +145,7 @@ export const EXTERNAL_AGENTS_CHANGED_EVENT = 'dsh-external-agents-changed'
 export const ACCOUNTS_CHANGED_EVENT = 'dsh-provider-hub:accounts-changed'
 export const EXTERNAL_AGENTS_CACHE_MS = 5000
 export const EXTERNAL_AGENT_UI_IDS = Object.freeze([
+	'grok-build', 'google-ai-plan',
 	'github-copilot', 'codebuddy', 'kiro', 'devin', 'qoder',
 	'auggie', 'amp', 'factory-droid', 'junie', 'muse-code',
 ])

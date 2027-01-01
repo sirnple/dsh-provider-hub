@@ -118,13 +118,13 @@ await check('bundle ships three enabled components and no obsolete subagent tool
 await check('settings page renders an Agent provider catalog and status card with live test control', () => {
   const client = readFileSync(new URL('../../dist/client.js', import.meta.url), 'utf8')
   for (const marker of [
-    'AgentProvidersCard',
-    '/api/provider-agents-status',
-    '/api/provider-agents-test',
-    'data-agent-provider-section',
-    'data-agent-provider-catalog',
-    'agentProvidersTitle',
-    'addAgentProvider',
+    'ExternalAgentProvidersList',
+    'ExternalAgentAccountsHost',
+    'ExternalAgentAccountsDialog',
+    'ExternalAgentAddBox',
+    '/api/provider-external-agents',
+    '/api/provider-agents-catalog',
+    'data-external-agent-provider',
   ]) assert.equal(client.includes(marker), true, `missing UI marker: ${marker}`)
 })
 await check('AgentProvider status and live-test routes work with the official tool contract', async () => {

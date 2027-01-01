@@ -7,7 +7,7 @@
  * loads `external-agents.js` or `agent-clients.js` (which pull in the whole
  * account registry, catalog and client manager).
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveHostDshHome } from '../core/paths.js'
 
@@ -96,8 +96,11 @@ export function resolveExternalLeaseAccountId(
   }
   if (typeof providerId !== 'string' || providerId.length === 0) return ''
   try {
+    const dshHome = resolveHostDshHome(env)
+    const unifiedPath = join(dshHome, 'provider-agents.json')
+    const storePath = existsSync(unifiedPath) ? unifiedPath : join(dshHome, 'provider-external-agents.json')
     const raw = JSON.parse(
-      readFileSync(join(resolveHostDshHome(env), 'provider-external-agents.json'), 'utf8'),
+      readFileSync(storePath, 'utf8'),
     ) as { version?: unknown; providers?: Record<string, { accounts?: unknown; active?: unknown }> } | null
     // loadExternalAgentStore treats every other version as an empty default store.
     if (raw === null || typeof raw !== 'object' || raw.version !== 1) return ''

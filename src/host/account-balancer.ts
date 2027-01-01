@@ -21,7 +21,7 @@
  * isolation directories and usage ledger refs.
  */
 import { randomUUID } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { atomicWriteJsonSync, sleepSync } from './lib/core/fs-atomic.js'
 import { resolveHostDshHome, resolveHostHome } from './lib/core/paths.js'
@@ -39,6 +39,7 @@ export const GROK_USAGE_REF = 'GROK_BUILD_OAUTH'
 export const MAX_SESSION_BINDINGS = 4096
 
 const PROVIDER_STORE_FILES = Object.freeze({
+  unified: 'provider-agents.json',
   google: 'provider-google-accounts.json',
   grok: 'provider-agent-accounts.json',
   external: 'provider-external-agents.json',
@@ -466,26 +467,42 @@ function readRawStore(fileName: any, env: any) {
   }
 }
 
+function readUnifiedRawStore(env: any) {
+  const filePath = join(resolveDshHome(env), PROVIDER_STORE_FILES.unified)
+  if (!existsSync(filePath)) return undefined
+  return readRawStore(PROVIDER_STORE_FILES.unified, env)
+}
+
 function validAccount(raw: any) {
   return raw !== null && typeof raw === 'object' && raw.id !== undefined && raw.id !== null && String(raw.id).length > 0
 }
 
 /**
- * Raw view of `provider-google-accounts.json` for the Antigravity provider.
- * `loadBalance` is read from the top level or from
- * `providers['google-ai-plan'].loadBalance`, and only boolean `true` enables it.
+ * Raw view of Antigravity accounts from `provider-agents.json` (or legacy
+ * `provider-google-accounts.json` before migration).
  */
 export function readGoogleBalanceState(env: any = process.env) {
-  const raw = readRawStore(PROVIDER_STORE_FILES.google, env)
-  const accounts = Array.isArray(raw?.accounts) ? raw.accounts.filter(validAccount).map((account: any) => ({ ...account })) : []
+  const unified = readUnifiedRawStore(env)
+  const raw = unified !== undefined
+    ? (unified?.providers?.[GOOGLE_STORE_PROVIDER] && typeof unified.providers[GOOGLE_STORE_PROVIDER] === 'object' ? unified.providers[GOOGLE_STORE_PROVIDER] : undefined)
+    : readRawStore(PROVIDER_STORE_FILES.google, env)
+  const accounts = Array.isArray(raw?.accounts)
+    ? raw.accounts.filter(validAccount).map((account: any) => ({
+      ...account,
+      dir: typeof account.dir === 'string' ? account.dir : (typeof account.home === 'string' ? account.home : ''),
+    }))
+    : []
   const loadBalance = raw?.loadBalance === true || raw?.providers?.[GOOGLE_STORE_PROVIDER]?.loadBalance === true
   const activeId = typeof raw?.active === 'string' ? raw.active : ''
   return { exists: raw !== undefined, loadBalance, accounts, activeId }
 }
 
-/** Raw view of `provider-agent-accounts.json` for Grok Build. */
+/** Raw view of Grok Build accounts from `provider-agents.json` (or legacy `provider-agent-accounts.json`). */
 export function readGrokBalanceState(env: any = process.env) {
-  const raw = readRawStore(PROVIDER_STORE_FILES.grok, env)
+  const unified = readUnifiedRawStore(env)
+  const raw = unified !== undefined
+    ? (unified?.providers?.[GROK_AGENT_PROVIDER] && typeof unified.providers[GROK_AGENT_PROVIDER] === 'object' ? unified.providers[GROK_AGENT_PROVIDER] : undefined)
+    : readRawStore(PROVIDER_STORE_FILES.grok, env)
   const accounts = Array.isArray(raw?.accounts)
     ? raw.accounts.filter((account: any) => validAccount(account) && typeof account.home === 'string' && account.home.trim().length > 0).map((account: any) => ({ ...account }))
     : []
@@ -494,10 +511,11 @@ export function readGrokBalanceState(env: any = process.env) {
   return { exists: raw !== undefined, loadBalance, accounts, activeId }
 }
 
-/** Raw view of one provider entry in `provider-external-agents.json`. */
+/** Raw view of one provider entry in `provider-agents.json` (or legacy `provider-external-agents.json`). */
 export function readExternalBalanceState(providerId: any, env: any = process.env) {
   const id = typeof providerId === 'string' ? providerId.trim().toLowerCase() : ''
-  const raw = readRawStore(PROVIDER_STORE_FILES.external, env)
+  const unified = readUnifiedRawStore(env)
+  const raw = unified !== undefined ? unified : readRawStore(PROVIDER_STORE_FILES.external, env)
   const entry = id.length > 0 && raw?.providers !== null && typeof raw?.providers === 'object' ? raw.providers[id] : undefined
   const accounts = Array.isArray(entry?.accounts) ? entry.accounts.filter(validAccount).map((account: any) => ({ ...account })) : []
   const loadBalance = entry !== null && typeof entry === 'object' && entry.loadBalance === true
@@ -821,7 +839,8 @@ export function applyExternalLoadBalance({ providerId, args = [], env = process.
   let rule: any = EXTERNAL_AGENT_IDS.includes(id as any) ? externalAgentSpec(id as any) : undefined
   if (rule === undefined && id.length > 0) {
     // Dynamic isolation rule for a stored custom ACP Agent provider.
-    const raw = readRawStore(PROVIDER_STORE_FILES.external, baseEnv)
+    const unified = readUnifiedRawStore(baseEnv)
+    const raw = unified !== undefined ? unified : readRawStore(PROVIDER_STORE_FILES.external, baseEnv)
     const customEntry = raw?.providers !== null && typeof raw?.providers === 'object' ? raw.providers[id] : undefined
     if (customEntry !== null && typeof customEntry === 'object' && customEntry.custom === true && customEntry.loadBalance === true) {
       const rawMode = customEntry.isolation?.mode

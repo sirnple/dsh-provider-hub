@@ -18,6 +18,8 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 	const [renamingId, setRenamingId] = React.useState(null)
 	const [renameValue, setRenameValue] = React.useState('')
 	const [confirmRemoveId, setConfirmRemoveId] = React.useState(null)
+	const [confirmRemoveProvider, setConfirmRemoveProvider] = React.useState(null)
+	const [manualCode, setManualCode] = React.useState('')
 	const [testingId, setTestingId] = React.useState(null)
 	const [testResults, setTestResults] = React.useState({})
 	const [loginFlow, setLoginFlow] = React.useState(null)
@@ -125,6 +127,8 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 		setLoginFlow(null)
 		setCopiedHint('')
 		setNewLabel('')
+		setManualCode('')
+		setConfirmRemoveProvider(null)
 		setNotice({ ok: true, text: info.message ?? '已完成官方登录并添加账号。' })
 		notifyExternalAgentsChanged()
 		notifyAccountsChanged({ provider: provider.id })
@@ -160,6 +164,7 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 					...(prev ?? {}),
 					phase: 'waiting',
 					strategy: info.strategy ?? prev?.strategy ?? provider.loginStrategy ?? 'cli-browser',
+					mode: info.mode ?? prev?.mode ?? '',
 					autoOpensBrowser: info.autoOpensBrowser ?? prev?.autoOpensBrowser ?? provider.loginAutoOpensBrowser === true,
 					browserOpened: info.browserOpened ?? prev?.browserOpened ?? false,
 					accountId: info.accountId ?? prev?.accountId ?? '',
@@ -270,6 +275,7 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 			setLoginFlow({
 				phase: 'waiting',
 				strategy: info.strategy ?? chosen?.strategy ?? provider.loginStrategy ?? 'cli-browser',
+				mode: info.mode ?? '',
 				autoOpensBrowser: info.autoOpensBrowser ?? chosen?.autoOpensBrowser ?? provider.loginAutoOpensBrowser === true,
 				browserOpened: info.browserOpened ?? false,
 				accountId: info.accountId ?? accountId,
@@ -283,7 +289,9 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 				message: info.message ?? '已在浏览器中打开官方登录页，完成后将自动返回。',
 				error: '',
 			})
-			flowPoll.current = setInterval(() => { void pollLoginFlow(token, isNew) }, 600)
+			if (info.mode !== 'manual') {
+				flowPoll.current = setInterval(() => { void pollLoginFlow(token, isNew) }, 600)
+			}
 		} catch (error) {
 			if (mounted.current && token === flowToken.current) {
 				setLoginFlow((prev: any) => ({
@@ -294,6 +302,42 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 			}
 		}
 	}
+	const submitManualAuthCode = async () => {
+		const trimmed = manualCode.trim()
+		if (busy || !trimmed) return
+		setBusy(true)
+		try {
+			const { status, body } = await postExternalAgentAction({
+				action: 'login-flow-submit',
+				provider: provider.id,
+				code: trimmed,
+				label: loginFlow?.label || '',
+			})
+			if (!mounted.current) return
+			adopt(body)
+			const info = body.login !== null && typeof body.login === 'object' ? body.login : {}
+			if (body.duplicate === true || info.status === 'duplicate') {
+				const message = body.error ?? info.error ?? info.message ?? '该账号已添加过，无需重复添加。'
+				setLoginFlow((prev: any) => ({ ...(prev ?? {}), phase: 'duplicate', error: message, message }))
+				return
+			}
+			if (body.ok === true) {
+				finishAuthenticated(info, loginFlow?.isNew ?? true)
+				return
+			}
+			setLoginFlow((prev: any) => ({
+				...(prev ?? {}),
+				phase: 'failed',
+				error: body.error ?? info.error ?? info.message ?? `HTTP ${status}`,
+			}))
+		} catch (error) {
+			if (mounted.current) {
+				setLoginFlow((prev: any) => ({ ...(prev ?? {}), phase: 'failed', error: messageOf(error) }))
+			}
+		} finally {
+			if (mounted.current) setBusy(false)
+		}
+	}
 	const cancelLoginFlow = async () => {
 		const wasActive = loginFlow !== null && (loginFlow.phase === 'starting' || loginFlow.phase === 'waiting')
 		stopFlowPoll()
@@ -302,6 +346,8 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 		setLoginFlow(null)
 		setCopiedHint('')
 		setNewLabel('')
+		setManualCode('')
+		setConfirmRemoveProvider(null)
 		if (wasActive) {
 			try {
 				const { body } = await postExternalAgentAction({ action: 'login-flow-cancel', provider: provider.id })
@@ -411,17 +457,37 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 			if (mounted.current) { setBusy(false); setTestingId(null) }
 		}
 	}
-	const removeProvider = async () => {
+	const removeProvider = async ({ force = false }: { force?: boolean } = {}) => {
 		if (busy) return
+		const activeLogin = loginFlow !== null && (loginFlow.phase === 'starting' || loginFlow.phase === 'waiting')
+		if (activeLogin && !force) {
+			setConfirmRemoveProvider({
+				message: `${provider.name} 当前有登录流程正在进行中，确认移除将取消登录并删除该提供商。`,
+			})
+			return
+		}
 		setBusy(true)
 		setNotice(null)
 		try {
-			const { status, body } = await postExternalAgentAction({ action: 'remove-provider', provider: provider.id })
+			const payload: any = { action: 'remove-provider', provider: provider.id }
+			if (force) payload.force = true
+			const { status, body } = await postExternalAgentAction(payload)
+			if (status === 409 && body?.code === 'LOGIN_IN_PROGRESS' && !force) {
+				if (mounted.current) {
+					setConfirmRemoveProvider({
+						message: body.error ?? `${provider.name} 当前有登录流程正在进行中，确认移除将取消登录并删除该提供商。`,
+					})
+					setBusy(false)
+				}
+				return
+			}
 			if (body.ok !== true) throw new Error(body.error ?? `HTTP ${status}`)
 			adopt(body)
+			setConfirmRemoveProvider(null)
 			stopFlowPoll()
 			flowToken.current += 1
 			closeAuthPopup()
+			setLoginFlow(null)
 			notifyExternalAgentsChanged()
 			notifyAccountsChanged({ provider: provider.id })
 			if (typeof onClose === 'function') onClose()
@@ -515,6 +581,7 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 			h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
 				h('div', { className: 'ps-accountIdentity' },
 					h('span', { className: 'ps-accountName' }, a.label),
+					a.alias && a.email && a.alias !== a.email ? h('span', { className: 'ps-count' }, a.email) : null,
 					a.active ? h('span', { className: 'ps-tag ps-ok' }, '当前') : null,
 					a.inUse === true ? h('span', { className: 'ps-tag', 'data-account-in-use': 'true' }, '使用中') : null,
 					a.authPresent ? h('span', { className: 'ps-tag ps-ok' }, '已登录') : h('span', { className: 'ps-tag' }, '未登录'),
@@ -750,8 +817,17 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 		accounts.length === 0
 			? h('p', { className: 'pa-hint', style: { margin: 0 } }, '暂无账号')
 			: h('div', { className: 'ps-accountsDialog' }, rows),
-		h('div', { style: { display: 'flex', justifyContent: 'flex-end', paddingTop: '8px', borderTop: '1px solid var(--dsw-alias-border-l2, #eef0f3)' } },
-			h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-external-agent-remove-provider': provider.id, style: { color: 'var(--dsw-alias-state-error-primary)' }, onClick: () => { void removeProvider() } }, '移除提供商')))
+		confirmRemoveProvider !== null
+			? h('div', {
+				key: 'confirm-remove-provider',
+				'data-confirm-remove-provider': provider.id,
+				style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--dsw-alias-border-l2, #eef0f3)', minWidth: 0 },
+			},
+				h('p', { className: 'pa-error', role: 'alert', style: { margin: 0, flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' } }, confirmRemoveProvider.message),
+				h('button', { type: 'button', className: 'ps-textBtn danger', disabled: busy, 'data-confirm-remove-provider-submit': provider.id, onClick: () => { void removeProvider({ force: true }) } }, '确认移除'),
+				h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-confirm-remove-provider-cancel': provider.id, onClick: () => setConfirmRemoveProvider(null) }, '取消'))
+			: h('div', { style: { display: 'flex', justifyContent: 'flex-end', paddingTop: '8px', borderTop: '1px solid var(--dsw-alias-border-l2, #eef0f3)' } },
+				h('button', { type: 'button', className: 'ps-textBtn', disabled: busy, 'data-external-agent-remove-provider': provider.id, style: { color: 'var(--dsw-alias-state-error-primary)' }, onClick: () => { void removeProvider() } }, '移除提供商')))
 	const handleClose = () => {
 		if (busy) return
 		setConfirmRemoveId(null)
@@ -810,6 +886,28 @@ export function ExternalAgentAccountsDialog({ t, provider, onClose, onProviders 
 							h('code', { className: 'pah-loginCmd', 'data-external-agent-login-command': 'true' }, loginFlow.loginCommand),
 							h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
 								h('button', { type: 'button', className: 'ps-textBtn accent', 'data-external-agent-copy-command': 'true', onClick: () => { void copyLoginText(loginFlow.loginCommand, 'command') } }, copiedHint === 'command' ? '已复制' : '复制命令')))
+						: null,
+					loginFlow.mode === 'manual'
+						? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', minWidth: 0 } },
+							h('input', {
+								className: 'pa-input',
+								type: 'text',
+								value: manualCode,
+								disabled: busy,
+								placeholder: '粘贴授权码',
+								'aria-label': '粘贴授权码',
+								'data-external-agent-manual-code': 'true',
+								style: { flex: '1 1 180px', minWidth: 0 },
+								onChange: (event: any) => setManualCode(event.target.value),
+								onKeyDown: (event: any) => { if (event.key === 'Enter' && !busy && manualCode.trim()) { event.preventDefault(); void submitManualAuthCode() } },
+							}),
+							h('button', {
+								type: 'button',
+								className: 'ps-add',
+								disabled: busy || !manualCode.trim(),
+								'data-external-agent-manual-submit': 'true',
+								onClick: () => { void submitManualAuthCode() },
+							}, '提交授权码'))
 						: null,
 					h('div', { className: 'pah-loginFooter' },
 						loginFlow.authUrl

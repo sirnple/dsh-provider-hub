@@ -3,23 +3,22 @@
  * official CLI GROK_HOME/auth.json; this module stores only labels, paths,
  * active account and generated ACP route mapping.
  */
-import { readFileSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { readFileSync, rmSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkAccountInUse } from './account-leases.js'
 import { withExternalCompaction } from './external-compaction.js'
-import { atomicWriteJsonSync } from './lib/core/fs-atomic.js'
 import { findAcpAdapterEntry, resolveConfigEditor } from './lib/agents/acp-projection.js'
+import { GROK_PROVIDER_ID, readUnifiedProviderEntry, writeUnifiedProviderEntry } from './lib/agents/agent-store.js'
+import { resolveHostDshHome } from './lib/core/paths.js'
 
 export const ACCOUNT_ID = /^[a-z][a-z0-9-]{0,31}$/
 const PROXY_PATH = fileURLToPath(new URL('./grok-acp-proxy.js', import.meta.url))
 /** Grok accepts --allow only before `agent`; this prefix is reserved by the DSH ACP bridge. */
 export const GROK_DSH_ALLOW_RULE = 'MCPTool(dshteam_*__*)'
-const statePath = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'provider-agent-accounts.json')
 
 export function defaultStore() {
-  return { version: 1, accounts: [], loadBalance: false }
+  return { version: 1, enabled: false, command: '', accounts: [], loadBalance: false }
 }
 
 /** Read only public display identity from official auth.json; never expose credential fields. */
@@ -61,31 +60,78 @@ export function grokIdentityKey(identity: any) {
   return ''
 }
 
-export function loadStore() {
+export function loadStore(env: any = process.env) {
   try {
-    const value = JSON.parse(readFileSync(statePath(), 'utf8'))
-    if (value?.version === 1 && Array.isArray(value.accounts)) {
-      for (const account of value.accounts) {
-        const isAuto = account.autoLabel === true || (account.autoLabel === undefined && /^Grok 账号 \d+$/.test(account.label))
-        const identity = isAuto ? readAuthIdentity(account.home) : undefined
-        if (identity?.name) { account.label = identity.name.slice(0, 120); account.autoLabel = true }
+    const entry = readUnifiedProviderEntry(GROK_PROVIDER_ID, env)
+    if (!entry) return defaultStore()
+    const rawAccounts = Array.isArray(entry.accounts) ? entry.accounts : []
+    const activeId = typeof entry.active === 'string' && rawAccounts.some((a: any) => a?.id === entry.active)
+      ? entry.active
+      : (rawAccounts.find((a: any) => a?.active === true)?.id ?? rawAccounts[0]?.id ?? '')
+    const accounts: any[] = []
+    rawAccounts.forEach((raw: any, index: number) => {
+      if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || raw.id.length === 0) return
+      const account: any = {
+        ...raw,
+        id: raw.id,
+        label: typeof raw.label === 'string' && raw.label.length > 0 ? raw.label : raw.id,
+        home: typeof raw.home === 'string' ? raw.home : '',
+        active: raw.id === activeId,
       }
+      const isAuto = account.autoLabel === true || (account.autoLabel === undefined && /^Grok 账号 \d+$/.test(account.label))
+      const identity = isAuto ? readAuthIdentity(account.home) : undefined
+      if (identity?.name) { account.label = identity.name.slice(0, 120); account.autoLabel = true }
       // The original single-account ledger used GROK_BUILD_OAUTH; keep that
       // reference stable for the migrated first account and suffix later ones.
-      value.accounts.forEach((account: any, index: any) => {
-        if (typeof account.usageRef === 'string' && account.usageRef.length > 0) return
+      if (typeof account.usageRef !== 'string' || account.usageRef.length === 0) {
         const id = String(account.id ?? '').replace(/[^a-z0-9]+/gi, '_').toUpperCase()
         account.usageRef = index === 0 ? 'GROK_BUILD_OAUTH' : `GROK_BUILD_OAUTH_${id}`
-      })
-      value.loadBalance = value.loadBalance === true
-      return value
+      }
+      accounts.push(account)
+    })
+    return {
+      version: 1,
+      enabled: entry.enabled === true || accounts.length > 0,
+      command: typeof entry.command === 'string' ? entry.command.trim() : '',
+      accounts,
+      loadBalance: entry.loadBalance === true,
     }
   } catch {}
   return defaultStore()
 }
 
-export function saveStore(store: any) {
-  atomicWriteJsonSync(statePath(), store, { throwOnError: true })
+export function saveStore(store: any, env: any = process.env) {
+  const accounts = Array.isArray(store?.accounts) ? store.accounts : []
+  const enabled = store?.enabled === true || (store?.enabled !== false && accounts.length > 0)
+  if (!enabled && accounts.length === 0) {
+    writeUnifiedProviderEntry(GROK_PROVIDER_ID, undefined, env)
+    return
+  }
+  const active = accounts.find((a: any) => a?.active === true) ?? accounts[0]
+  writeUnifiedProviderEntry(GROK_PROVIDER_ID, {
+    enabled: true,
+    command: typeof store?.command === 'string' ? store.command.trim() : '',
+    active: active?.id ?? '',
+    accounts: accounts.map((a: any, index: number) => {
+      const id = String(a.id ?? '')
+      const usageId = id.replace(/[^a-z0-9]+/gi, '_').toUpperCase()
+      const usageRef = typeof a.usageRef === 'string' && a.usageRef.length > 0
+        ? a.usageRef
+        : (index === 0 ? 'GROK_BUILD_OAUTH' : `GROK_BUILD_OAUTH_${usageId}`)
+      return {
+        id,
+        label: typeof a.label === 'string' ? a.label : id,
+        source: 'isolated',
+        system: false,
+        home: typeof a.home === 'string' ? a.home : '',
+        usageRef,
+        ...(a.autoLabel !== undefined ? { autoLabel: a.autoLabel === true } : {}),
+        ...(typeof a.identityKey === 'string' && a.identityKey.trim().length > 0 ? { identityKey: a.identityKey.trim() } : {}),
+      }
+    }),
+    dismissedHost: false,
+    loadBalance: store?.loadBalance === true,
+  }, env)
 }
 
 export function routeOf(id: any) { return `acp-${id}` }
@@ -164,9 +210,32 @@ export function listAccounts(store: any) {
 }
 
 /** Pure catalog mutation used by HTTP handler; returns a new store. */
-export function mutateAccounts(store: any, input: any) {
+export function mutateAccounts(store: any, input: any, env: any = process.env) {
   const next = structuredClone(store)
   const action = input?.action
+  if (action === 'enable') {
+    next.enabled = true
+    if (typeof input?.command === 'string') next.command = input.command.trim()
+    return next
+  }
+  if (action === 'set-command') {
+    next.enabled = true
+    next.command = typeof input?.command === 'string' ? input.command.trim() : ''
+    return next
+  }
+  if (action === 'disable' || action === 'remove-provider') {
+    const authBase = join(resolveHostDshHome(env), 'provider-agent-auth')
+    for (const account of next.accounts ?? []) {
+      if (typeof account?.home === 'string' && account.home.startsWith(authBase)) {
+        try { rmSync(account.home, { recursive: true, force: true }) } catch {}
+      }
+    }
+    next.enabled = false
+    next.command = ''
+    next.accounts = []
+    next.loadBalance = false
+    return next
+  }
   if (action === 'load-balance' || action === 'set-load-balance') {
     next.loadBalance = input?.enabled === true
     return next
@@ -186,6 +255,7 @@ export function mutateAccounts(store: any, input: any) {
     const home = String(input.home ?? '').trim()
     if (!home || !isAbsolute(home)) throw new Error('GROK_HOME 必须是绝对路径')
     const usageId = id.replace(/[^a-z0-9]+/gi, '_').toUpperCase()
+    next.enabled = true
     next.accounts.push({ id, label: label.slice(0, 60), home, active: next.accounts.length === 0, usageRef: `GROK_BUILD_OAUTH_${usageId}` })
     return next
   }

@@ -4,11 +4,18 @@
  * Authentication stays owned by each official CLI; this module never reads or
  * stores plaintext tokens or API keys.
  */
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
-import { atomicWriteJsonSync, removeDirIfEmpty } from '../core/fs-atomic.js'
+import { removeDirIfEmpty } from '../core/fs-atomic.js'
 import { resolveHostDshHome } from '../core/paths.js'
+import {
+  GOOGLE_PROVIDER_ID,
+  GROK_PROVIDER_ID,
+  readUnifiedAgentStore,
+  unifiedAgentStorePath,
+  writeUnifiedAgentStore,
+} from './agent-store.js'
 import * as accountLeasesModule from '../../account-leases.js'
 import * as agentClientsModule from '../../agent-clients.js'
 
@@ -38,7 +45,7 @@ import {
 } from './specs.js'
 
 export function externalAgentStatePath(env: any = process.env): string {
-  return join(resolveHostDshHome(env), 'provider-external-agents.json')
+  return unifiedAgentStorePath(env)
 }
 
 export function authRoot(env: any = process.env): string {
@@ -108,12 +115,13 @@ export function syncAllHostExternalAccounts(store: any, { env = process.env, pla
 
 export function loadExternalAgentStore(env: any = process.env, platform = process.platform): any {
   try {
-    const raw = JSON.parse(readFileSync(externalAgentStatePath(env), 'utf8'))
+    const { store: raw } = readUnifiedAgentStore(env)
     if (raw?.version !== 1 || raw.providers === null || typeof raw.providers !== 'object' || Array.isArray(raw.providers)) {
       return defaultExternalAgentStore()
     }
     const providers: Record<string, any> = {}
     for (const [id, entry] of Object.entries(raw.providers) as [string, any][]) {
+      if (id === GROK_PROVIDER_ID || id === GOOGLE_PROVIDER_ID) continue
       let spec = externalAgentSpec(id)
       let customEntry: any
       if (spec === undefined && entry !== null && typeof entry === 'object' && entry.custom === true) {
@@ -205,7 +213,23 @@ export function loadExternalAgentStore(env: any = process.env, platform = proces
 }
 
 export function saveExternalAgentStore(store: any, env: any = process.env): void {
-  atomicWriteJsonSync(externalAgentStatePath(env), store, { throwOnError: true })
+  const { store: existing } = readUnifiedAgentStore(env, { persistMigration: false })
+  const mergedProviders: Record<string, any> = {}
+  for (const preservedId of [GROK_PROVIDER_ID, GOOGLE_PROVIDER_ID]) {
+    const preserved = existing.providers?.[preservedId]
+    if (preserved !== null && preserved !== undefined && typeof preserved === 'object') {
+      mergedProviders[preservedId] = preserved
+    }
+  }
+  for (const [id, entry] of Object.entries(store?.providers ?? {})) {
+    if (id === GROK_PROVIDER_ID || id === GOOGLE_PROVIDER_ID) continue
+    mergedProviders[id] = entry
+  }
+  writeUnifiedAgentStore({
+    version: 1,
+    providers: mergedProviders,
+    managedRouteKeys: Array.isArray(store?.managedRouteKeys) ? store.managedRouteKeys : [],
+  }, env)
 }
 
 function isRegularFile(filePath: string): boolean {
@@ -775,13 +799,7 @@ export function mutateExternalAgentStore(store: any, input: any, env: any = proc
     const label = rawLabel || `${spec.name} 账号 ${entry.accounts.length + 1}`
     let id = String(input.id ?? '').trim().toLowerCase()
     if (!id) {
-      const slug = rawLabel
-        ? rawLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18)
-        : ''
-      id = slug && slug !== 'system' && slug !== 'host' ? slug : ''
-      for (let n = entry.accounts.length + 1; !id || entry.accounts.some((account: any) => account.id === id); n += 1) {
-        id = `acct-${n}`
-      }
+      id = nextAccountIdFor(entry, rawLabel, { providerId: spec.id, env })
     }
     if (!ACCOUNT_ID_PATTERN.test(id) || id === 'system') {
       throw new Error('账号 id 必须使用小写字母、数字或连字符，且不能为 system')
@@ -840,13 +858,23 @@ export function mutateExternalAgentStore(store: any, input: any, env: any = proc
 
 export const duplicateMessage = (display: any) => `账号「${display}」已添加过，无需重复添加。如需添加其他账号，请在浏览器切换账号后重试。`
 
-export function nextAccountIdFor(entry: any, rawLabel: any): string {
+export function nextAccountIdFor(
+  entry: any,
+  rawLabel: any,
+  options: { providerId?: string, env?: any } = {},
+): string {
   const accounts = Array.isArray(entry?.accounts) ? entry.accounts : []
+  const providerDir = typeof options.providerId === 'string' && options.providerId.length > 0
+    ? join(authRoot(options.env ?? process.env), options.providerId)
+    : ''
+  const isTaken = (candidate: string): boolean =>
+    accounts.some((account: any) => account.id === candidate)
+    || (providerDir.length > 0 && existsSync(join(providerDir, candidate)))
   const slug = rawLabel
     ? String(rawLabel).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18)
     : ''
-  let id = slug && slug !== 'system' && slug !== 'host' ? slug : ''
-  for (let n = accounts.length + 1; !id || accounts.some((account: any) => account.id === id); n += 1) {
+  let id = slug && slug !== 'system' && slug !== 'host' && !isTaken(slug) ? slug : ''
+  for (let n = accounts.length + 1; !id || isTaken(id); n += 1) {
     id = `acct-${n}`
   }
   return id

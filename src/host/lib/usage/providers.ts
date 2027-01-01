@@ -8,7 +8,7 @@
 export interface UsageProviderCatalogDeps {
   configuredProviders(config: any): any[]
   listGoogleUsageAccounts(): Array<Record<string, any>>
-  loadGrokUsageStore(): { accounts: Array<Record<string, any>> }
+  loadGrokUsageStore(): { enabled?: boolean; accounts: Array<Record<string, any>> }
   listExternalAgentUsageProviders(): any[]
   googleAgentProvider: string
 }
@@ -37,23 +37,25 @@ export function createUsageProviderCatalog(deps: UsageProviderCatalogDeps): Usag
     }
     try {
       const store = deps.loadGrokUsageStore()
-      const active = store.accounts.find(account => account.active) ?? store.accounts[0]
-      if (active !== undefined) {
-        const accounts = store.accounts.map(account => ({
-          id: account.id,
-          ref: account.usageRef,
-          label: account.label,
-          active: account === active,
-        }))
-        providers.push({
-          id: 'grok-build',
-          name: 'Grok Build',
-          catalog: false,
-          balanceKind: 'grok-build',
-          activeRef: active.usageRef,
-          accounts,
-          usageOnly: true,
-        })
+      if (store.enabled !== false) {
+        const active = store.accounts.find(account => account.active) ?? store.accounts[0]
+        if (active !== undefined) {
+          const accounts = store.accounts.map(account => ({
+            id: account.id,
+            ref: account.usageRef,
+            label: account.label,
+            active: account === active,
+          }))
+          providers.push({
+            id: 'grok-build',
+            name: 'Grok Build',
+            catalog: false,
+            balanceKind: 'grok-build',
+            activeRef: active.usageRef,
+            accounts,
+            usageOnly: true,
+          })
+        }
       }
     } catch {
     }

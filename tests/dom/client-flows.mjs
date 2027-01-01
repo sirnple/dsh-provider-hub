@@ -375,9 +375,50 @@ await flush(12)
 const readOnlyText = text()
 check(readOnlyText.includes('read-only'), 'read-only notice renders', readOnlyText.slice(0, 300))
 const addTrigger = container.querySelector('[data-add-provider-trigger="true"]')
-check(addTrigger?.disabled === true, 'add-provider trigger is disabled while read-only', String(addTrigger?.disabled))
+check(addTrigger?.disabled === false, 'add-provider trigger stays enabled while read-only', String(addTrigger?.disabled))
 check(container.querySelector('[role="switch"]')?.disabled === true, 'failover switch is disabled while read-only')
 check([...container.querySelectorAll('[data-edit-provider]')].every((element) => element.disabled === true), 'provider edit controls are disabled while read-only')
+
+// Agent Providers and Custom ACP write $DSH_HOME/provider-agents.json, not the
+// read-only DSH model settings. Model creation stays locked while their cards
+// and tab remain usable.
+const originalFetch = globalThis.fetch
+globalThis.fetch = async (url) => {
+	const target = String(url)
+	if (target === '/api/provider-agents-catalog') {
+		return { ok: true, status: 200, json: async () => ({ providers: [
+			{ id: 'openai', name: 'OpenAI API', kind: 'model', env: 'OPENAI_API_KEY' },
+			{ id: 'chatgpt', name: 'ChatGPT Subscription', kind: 'model', env: 'CHATGPT_OAUTH', oauth: true },
+			{ id: 'codebuddy', name: 'CodeBuddy / WorkBuddy Code', kind: 'agent', runtime: 'codebuddy' },
+		] }) }
+	}
+	if (target === '/api/provider-external-agents') {
+		return { ok: true, status: 200, json: async () => ({ ok: true, providers: [{ id: 'codebuddy', name: 'CodeBuddy / WorkBuddy Code', enabled: false, command: '', cliPresent: false, launchSource: 'missing' }] }) }
+	}
+	return { ok: false, status: 404, json: async () => ({ ok: false, error: 'not found' }) }
+}
+const readOnlyPanel = () => container.querySelector('[data-add-provider-panel="true"]')
+await click(addTrigger, 'Add provider trigger while read-only')
+check(readOnlyPanel() !== null, 'add-provider composer opens while read-only')
+const readOnlyPresetSelect = readOnlyPanel().querySelector('select[data-provider-preset="true"]')
+check(readOnlyPresetSelect?.disabled === false, 'provider preset select stays usable while read-only')
+check(buttonIn(readOnlyPanel(), 'Add provider')?.disabled === true, 'catalog model submission is disabled before a preset is chosen while read-only')
+await choose(readOnlyPresetSelect, 'openai')
+check(buttonIn(readOnlyPanel(), 'Add provider')?.disabled === true, 'catalog model preset cannot be submitted while read-only')
+await choose(readOnlyPanel().querySelector('select[data-provider-preset="true"]'), 'chatgpt')
+check(buttonIn(readOnlyPanel(), 'Sign in')?.disabled === true, 'OAuth model login stays disabled while read-only')
+await choose(readOnlyPanel().querySelector('select[data-provider-preset="true"]'), 'codebuddy')
+await flush(12)
+check(readOnlyPanel()?.querySelector('[data-provider-kind="agent"]') !== null, 'official Agent preset renders its add card while read-only')
+check(readOnlyPanel()?.querySelector('input[id$="-key"]') === null, 'Agent preset does not render model key fields while read-only')
+check(buttonIn(readOnlyPanel(), 'Add provider') === undefined, 'Agent preset uses its own add action instead of the locked model submit')
+const readOnlyAgentEnable = readOnlyPanel()?.querySelector('[data-external-agent-enable="codebuddy"]')
+check(readOnlyAgentEnable !== null && readOnlyAgentEnable?.disabled === false, 'Agent preset enable action stays usable while read-only', String(readOnlyAgentEnable?.disabled))
+await click(readOnlyPanel()?.querySelector('[data-add-tab="custom-agent"]'), 'Custom Agent (ACP) tab while read-only')
+check(readOnlyPanel()?.querySelector('[data-add-mode="custom-agent"]') !== null, 'Custom ACP tab switches to its panel while read-only')
+check(readOnlyPanel()?.querySelector('[data-custom-agent-command="true"]')?.disabled === false, 'Custom ACP command input stays editable while read-only')
+check(buttonIn(readOnlyPanel(), 'Add provider')?.disabled === false, 'Custom ACP submission stays enabled while read-only')
+globalThis.fetch = originalFetch
 
 console.log('\n' + (failures.length === 0 ? 'FLOWS OK' : `FLOWS FAILED (${failures.length})`))
 for (const failure of failures) console.log(` - ${failure}`)
